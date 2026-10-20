@@ -144,9 +144,11 @@ jobs:
               tar -xzf /tmp/termkey.tar.gz -C /tmp
               make -C /tmp/libtermkey-0.22 PREFIX=/usr
               make -C /tmp/libtermkey-0.22 install PREFIX=/usr
-              # The source is mounted read-only above, so the build's copy of
+              # The source is mounted read-only above, so the copy of
               # compile_commands.json into the source root has nowhere to land.
               # Nothing in the package is built from it, so the copy is off.
+              # No apostrophes in here: this whole block is a single-quoted
+              # string handed to bash -c, and one would end it early.
               cmake -S /src -B /build -G Ninja \
                 -DCMAKE_BUILD_TYPE=Release \
                 -DJOT_CLANGD_COMPILE_COMMANDS=OFF \
