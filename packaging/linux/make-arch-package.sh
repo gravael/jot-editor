@@ -66,10 +66,13 @@ echo "arch package: reading dependencies from ${stage_dir}/bin/jot"
 
 # soname pattern -> Arch package. The core entries are provided by base (glibc)
 # and gcc-libs, which every Arch install has, so they need no dependency line.
-# Keep the table sorted the way the failure message prints it.
+# That includes the dynamic loader itself: a build whose linker puts
+# ld-linux-*.so.* in DT_NEEDED (the Arch toolchain does) is still asking for
+# glibc and nothing more. Keep the table sorted the way the failure message
+# prints it.
 map_soname() {
   case "$1" in
-    libc.so.6 | libm.so.6 | libdl.so.2 | libpthread.so.0 | librt.so.1 | libresolv.so.2 | libnsl.so.1 | libutil.so.1 | libstdc++.so.6 | libgcc_s.so.1)
+    ld-linux*.so.* | libc.so.6 | libm.so.6 | libdl.so.2 | libpthread.so.0 | librt.so.1 | libresolv.so.2 | libnsl.so.1 | libutil.so.1 | libstdc++.so.6 | libgcc_s.so.1)
       printf '%s' ''
       ;;
     libuv.so.*) printf '%s' libuv ;;
