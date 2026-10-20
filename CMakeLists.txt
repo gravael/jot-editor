@@ -30,7 +30,13 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-if(CMAKE_EXPORT_COMPILE_COMMANDS AND NOT CMAKE_GENERATOR MATCHES "Visual Studio")
+# The copy lands next to the sources because that is where clangd and the
+# editor's own C/C++ setup look for it. A build with a read-only source tree
+# (a distro package, a container with the checkout mounted :ro) has nowhere to
+# put it and turns this off instead of failing on the copy.
+option(JOT_CLANGD_COMPILE_COMMANDS "Copy compile_commands.json into the source tree for clangd" ON)
+
+if(CMAKE_EXPORT_COMPILE_COMMANDS AND JOT_CLANGD_COMPILE_COMMANDS AND NOT CMAKE_GENERATOR MATCHES "Visual Studio")
   add_custom_target(clangd_compile_commands ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${CMAKE_BINARY_DIR}/compile_commands.json"
