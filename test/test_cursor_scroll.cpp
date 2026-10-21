@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -197,4 +198,38 @@ TEST_CASE("A block pasted below the fold leaves the caret on screen", "[jot]")
   e.render_for_test();
   REQUIRE(e.buffer_for_test().scroll_x > 0);
   REQUIRE(screen_text(e).find("TAIL") != std::string::npos);
+}
+
+TEST_CASE("The empty editor paints a line and its caret under the hint", "[jot]")
+{
+  probe_editor(); // seeds the scratch config home
+  auto owned = std::make_unique<Editor>();
+  Editor &e = *owned;
+  // A project is open and no file in it is: the state the hint belongs to.
+  char tmpl[] = "/tmp/jot_empty_editor_XXXXXX";
+  REQUIRE(mkdtemp(tmpl) != nullptr);
+  std::ofstream(std::string(tmpl) + "/notes.txt") << "one\n";
+  e.set_home_menu_visible(false);
+  e.open_workspace(tmpl, false);
+  e.apply_resize_for_test(80, 24);
+  // A workspace starts with the explorer focused; Esc hands the caret back.
+  e.editor_input_for_test(27);
+  e.render_for_test();
+
+  // A workspace with nothing open is still an editor: one empty line with its
+  // line number, the caret parked on it, and the hint floating in the middle of
+  // the pane. It used to be a lone line of grey text with no caret at all.
+  REQUIRE(e.buffer_for_test().line_count() == 1);
+  REQUIRE_FALSE(e.ui_for_test()->cursor_is_hidden());
+  const std::string hint = "Open or create empty file to start editing.";
+  REQUIRE(screen_text(e).find(hint) != std::string::npos);
+
+  // The first character lands on that line at the caret, and the hint steps out
+  // of the way as soon as the buffer stops being the untouched placeholder.
+  e.insert_char_for_test('x');
+  e.request_redraw_for_test();
+  e.render_for_test();
+  REQUIRE(e.buffer_for_test().line(0) == "x");
+  REQUIRE(e.buffer_for_test().cursor.y == 0);
+  REQUIRE(screen_text(e).find(hint) == std::string::npos);
 }

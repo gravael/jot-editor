@@ -335,6 +335,11 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   if (w > 3)
     w = std::max(1, w - 1);
 
+  // A workspace with no file open is still an editor: the one empty line, its
+  // line number and the caret are painted like any other buffer. The hint sits
+  // in the middle of the pane on top of that blank space, drawn before the
+  // rows so the caret and the first typed character land over it, and it goes
+  // away as soon as the buffer stops being the untouched placeholder.
   if (buf.is_placeholder && !buf.modified && buf.filepath.empty() && buf.line_count() == 1
       && buf.line(0).empty())
   {
@@ -348,7 +353,6 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
     const int prompt_x = x + std::max(0, (w - (int)prompt.size()) / 2);
     const int prompt_y = y + h / 2;
     ui->draw_text(prompt_x, prompt_y, prompt, theme.fg_comment, theme.bg_default);
-    return;
   }
 
   const int line_num_width = gutter::width(buf.line_count());
