@@ -960,6 +960,8 @@ void Editor::render_sidebar()
     int row_icon_fg = -1;
     int row_icon_col = -1;
     int row_name_col = content_x + 1;
+    int row_name_fg = row_fg;
+    int row_name_bg = row_bg;
     const int guide_cells = std::max(0, row.guide_cells);
     if (!row.guide.empty())
     {
@@ -974,14 +976,17 @@ void Editor::render_sidebar()
       row_name = truncate_cells(sidebar_rename_input,
                                 std::max(0, label_max - guide_cells));
       row_name_col = content_x + 1 + guide_cells;
-      // Ctrl+A paints the whole name as selected, so the next key that replaces
-      // it is visible before it is pressed.
-      const int field_bg = sidebar_rename_select_all ? theme.bg_selection : row_bg;
-      ui->draw_text(row_name_col, tree_y + i, row_name, row_fg, field_bg);
+      // Ctrl+A selects the whole name, and the selection is the row's own
+      // colours swapped. The theme's selection band (Visual) is only a shade
+      // off the sidebar's selected row -- both are dark fills -- so painting
+      // the name with it read as nothing happening; inverted is the one pair
+      // every bundled theme guarantees to contrast, light or dark.
       if (sidebar_rename_select_all)
       {
-        row_bg = field_bg;
+        row_name_fg = row_bg;
+        row_name_bg = row_fg;
       }
+      ui->draw_text(row_name_col, tree_y + i, row_name, row_name_fg, row_name_bg);
     }
     else if (colored_icon)
     {
@@ -1036,9 +1041,15 @@ void Editor::render_sidebar()
     if (editing_row)
     {
       // The Lua sidebar paints these rows itself: hand it the text being typed
-      // in the same place the native paint puts it, with no icon beside it.
+      // in the same place the native paint puts it, with no icon beside it, and
+      // the selected band under that text alone.
       r.text = truncate_cells(sidebar_rename_input, std::max(0, label_max - guide_cells));
       r.text_x = content_x + 1 + guide_cells;
+      if (sidebar_rename_select_all)
+      {
+        r.fg = row_name_fg;
+        r.text_bg = row_name_bg;
+      }
     }
     if (!row.guide.empty())
     {

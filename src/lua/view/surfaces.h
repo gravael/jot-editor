@@ -465,6 +465,10 @@ struct SidebarPanelRowView
   int guide_x = -1;  // absolute column for the guides, -1 = none
   int guide_fg = 0;
   int fg = 0, bg = 0;
+  // Background under `text` alone, when it must differ from the row's: the
+  // inline rename paints a selected name as a band that hugs the characters
+  // instead of the whole row. -1 = the row's bg.
+  int text_bg = -1;
   bool bold = false;
   // A section header (the sidebar's EXPLORER): the chevron is in `symbol`, the
   // uppercase label in `text`, and `detail` is an optional muted right-aligned

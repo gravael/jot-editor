@@ -948,6 +948,7 @@ bool LuaAPI::emit_sidebar(const SidebarPanelView &view)
                          lua_set_int_field(L, ri, "guide_fg", r.guide_fg);
                          lua_set_int_field(L, ri, "fg", r.fg);
                          lua_set_int_field(L, ri, "bg", r.bg);
+                         lua_set_int_field(L, ri, "text_bg", r.text_bg);
                          lua_set_bool_field(L, ri, "bold", r.bold);
                          lua_set_bool_field(L, ri, "section", r.section);
                          lua_set_bool_field(L, ri, "section_open", r.section_open);

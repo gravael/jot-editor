@@ -381,3 +381,48 @@ TEST_CASE("The rename field handles the clipboard chords", "[jot]")
   REQUIRE(fs::exists(root + "/gamma.txt"));
   REQUIRE_FALSE(fs::exists(root + "/alpha.txt"));
 }
+
+TEST_CASE("Ctrl+A paints the rename name as a selected band", "[jot]")
+{
+  // Its own editor: the band is read off the painted cells, and a field left
+  // open by a case above (they share probe_editor) would put those cells
+  // somewhere else.
+  probe_editor();
+  Editor e;
+  char tmpl[] = "/tmp/jot_inline_rename_hl_XXXXXX";
+  mkdtemp(tmpl);
+  const std::string root = tmpl;
+  write_file(root + "/alpha.txt", "one\n");
+
+  e.host().io.open_workspace(root);
+  e.apply_resize_for_test(120, 40);
+  e.render_for_test();
+
+  e.mouse_event_for_test(5, 1, /*bstate=*/1);
+  e.editor_input_for_test('r');
+  e.render_for_test();
+  REQUIRE_FALSE(e.ui_for_test()->cursor_is_hidden());
+
+  const std::string row = row_text(e, 1);
+  const int start = (int)row.find("alpha.txt");
+  REQUIRE(start >= 0);
+  const UICell *name_cell = e.ui_for_test()->cell_at(start, 1);
+  const UICell *rest_cell = e.ui_for_test()->cell_at(start + 11, 1);
+  REQUIRE(name_cell != nullptr);
+  REQUIRE(rest_cell != nullptr);
+  // The unselected field sits on the row's own band.
+  REQUIRE(name_cell->bg == rest_cell->bg);
+  const int row_fg = rest_cell->fg;
+  const int row_bg = rest_cell->bg;
+
+  e.editor_input_for_test(1, /*ctrl=*/true);
+  e.render_for_test();
+
+  const UICell *selected = e.ui_for_test()->cell_at(start, 1);
+  REQUIRE(selected != nullptr);
+  // The selection is the row's own ink and band swapped, so it reads as
+  // selected: the theme's selection band is only a shade off the sidebar's
+  // selected row, which is why painting it that way showed no highlight.
+  REQUIRE(selected->bg == row_fg);
+  REQUIRE(selected->fg == row_bg);
+}

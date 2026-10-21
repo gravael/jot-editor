@@ -319,7 +319,10 @@ settles, so scrolling a long way does not grow the process.
   refresh, and parent-folder navigation.
 - Create, rename, and delete files and folders from the tree. Renaming happens
   in the row itself: the name becomes a field with the caret in it, Enter
-  commits (a folder takes its contents with it) and Esc drops it.
+  commits (a folder takes its contents with it) and Esc drops it. Ctrl+A
+  selects the name, painted in the row's own colours swapped so the band reads
+  on a selected row too, and the next character starts the name over; Ctrl+C
+  copies it and Ctrl+V pastes one in.
 - Recent files and workspace resume, plus a home menu for recent entries and
   quick actions.
 - The home screen opens projects, not just recents: it lists the folders that

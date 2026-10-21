@@ -112,7 +112,10 @@ local function sidebar(p)
         -- placed ahead of the label at the column C++ computed.
         place(r.icon_x, r.y, r.icon, r.icon_fg or r.fg, r.bg or bg, false)
       end
-      place(r.text_x or (r.x + 1), r.y, r.text or "", r.fg or fg, r.bg or bg, r.bold)
+      -- text_bg is the band under the label alone (an inline rename's selected
+      -- name); -1 means the row's own background.
+      local text_bg = (r.text_bg and r.text_bg >= 0) and r.text_bg or (r.bg or bg)
+      place(r.text_x or (r.x + 1), r.y, r.text or "", r.fg or fg, text_bg, r.bold)
       if r.detail and r.detail ~= "" and r.detail_x and r.detail_x >= 0 then
         place(r.detail_x, r.y, r.detail, r.detail_fg or comment, r.bg or bg)
       end
