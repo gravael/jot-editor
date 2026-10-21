@@ -171,6 +171,11 @@ void Editor::poll_lsp_clients()
       lsp_completion_manual_request = false;
       needs_redraw = true;
     }
+    for (auto &resolved : client->consume_completion_resolves())
+    {
+      apply_lsp_completion_resolve(resolved.first, resolved.second);
+    }
+
     auto hovers = client->consume_hover_results();
     for (const auto &hover : hovers)
     {

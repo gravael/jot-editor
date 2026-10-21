@@ -2,6 +2,7 @@
 #include "bracket.h"
 #include "column_utils.h"
 #include "core/editor.h"
+#include "lsp/completion_docs.h"
 #include "lsp/matching.h"
 #include "folding.h"
 #include "lua/api/api.h"
@@ -254,7 +255,41 @@ void Editor::render_lsp_completion()
   }
 
   int box_w = std::clamp(longest_label + longest_right + 8, 28, std::min(visible_w, 82));
-  int box_h = max_items + footer_h;
+
+  // Documentation of the selected row, resolved on its own (see
+  // lsp/completion.cpp): a rule, the signature, then the flattened docs.
+  std::string docs_signature;
+  std::vector<std::string> docs_lines;
+  if (config.get_bool("lsp_completion_docs", true))
+  {
+    const LSPCompletionItem &selected_item = lsp_completion_items[selected];
+    // detail alone is already on the row, so only docs earn the block.
+    if (!selected_item.documentation.empty())
+    {
+      docs_signature = one_line_text(selected_item.detail);
+      docs_lines = lsp_completion_doc_lines(selected_item.documentation, std::max(12, box_w - 2));
+      const int room = docs_signature.empty() ? 6 : 5;
+      if ((int)docs_lines.size() > room)
+      {
+        docs_lines.resize(room);
+      }
+    }
+  }
+  int docs_extra = 0;
+  if (!docs_signature.empty() || !docs_lines.empty())
+  {
+    docs_extra = 1 + (docs_signature.empty() ? 0 : 1) + (int)docs_lines.size();
+  }
+  // The block never costs the list a row and never covers the caret: when
+  // neither side can hold it under the list as it already is, it stays off.
+  if (docs_extra > 0 && space_below < need_h + docs_extra && space_above < need_h + docs_extra)
+  {
+    docs_extra = 0;
+    docs_signature.clear();
+    docs_lines.clear();
+  }
+  const int total_need = need_h + docs_extra;
+  int box_h = max_items + footer_h + docs_extra;
 
   int safe_cursor_y = std::clamp(buf.cursor.y, 0, (int)buf.line_count() - 1);
   const std::string &line = buf.line(safe_cursor_y);
@@ -285,11 +320,11 @@ void Editor::render_lsp_completion()
   // above when the bottom clips. After the shrink above, the box fits the
   // chosen side whenever any side fits at all.
   bool place_below;
-  if (space_below >= need_h)
+  if (space_below >= total_need)
   {
     place_below = true;
   }
-  else if (space_above >= need_h)
+  else if (space_above >= total_need)
   {
     place_below = false;
   }
@@ -333,6 +368,8 @@ void Editor::render_lsp_completion()
     view.filtered = view.all_total > view.total;
     view.prefix = lsp_completion_prefix;
     view.server = lsp_completion_server;
+    view.docs_signature = docs_signature;
+    view.docs_lines = docs_lines;
     for (int row = 0; row < max_items; row++)
     {
       const int item_idx = start_idx + row;
@@ -427,4 +464,34 @@ void Editor::render_lsp_completion()
                 clip_text(footer, std::max(0, box_w - 2)),
                 theme.fg_comment,
                 theme.bg_command);
+
+  if (docs_extra > 0)
+  {
+    const int docs_y = box_y + max_items + footer_h;
+    std::string rule;
+    for (int i = 0; i < box_w; i++)
+    {
+      rule += "─";
+    }
+    ui->draw_text(box_x, docs_y, clip_text(rule, box_w), theme.fg_panel_border, theme.bg_command);
+    int row = docs_y + 1;
+    if (!docs_signature.empty())
+    {
+      ui->draw_text(box_x + 1,
+                    row,
+                    clip_text(docs_signature, std::max(0, box_w - 2)),
+                    theme.fg_type,
+                    theme.bg_command);
+      row++;
+    }
+    for (const auto &line : docs_lines)
+    {
+      ui->draw_text(box_x + 1,
+                    row,
+                    clip_text(line, std::max(0, box_w - 2)),
+                    theme.fg_comment,
+                    theme.bg_command);
+      row++;
+    }
+  }
 }

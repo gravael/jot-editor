@@ -3,6 +3,7 @@
 // live in protocol.cpp.
 #include "lsp/internal.h"
 #include <cctype>
+#include <cstdio>
 #include <map>
 #include <string>
 #include <utility>
@@ -318,6 +319,108 @@ namespace lsp_detail
       return "";
     }
     return value->string_value;
+  }
+
+  namespace
+  {
+    void write_json_string(const std::string &value, std::string &out)
+    {
+      out.push_back('"');
+      for (char c : value)
+      {
+        switch (c)
+        {
+        case '"':
+          out += "\\\"";
+          break;
+        case '\\':
+          out += "\\\\";
+          break;
+        case '\n':
+          out += "\\n";
+          break;
+        case '\r':
+          out += "\\r";
+          break;
+        case '\t':
+          out += "\\t";
+          break;
+        default:
+          if ((unsigned char)c < 0x20)
+          {
+            char buf[8];
+            std::snprintf(buf, sizeof(buf), "\\u%04x", (unsigned)(unsigned char)c);
+            out += buf;
+          }
+          else
+          {
+            out.push_back(c);
+          }
+          break;
+        }
+      }
+      out.push_back('"');
+    }
+
+    void write_json_value(const JsonValue &value, std::string &out)
+    {
+      switch (value.type)
+      {
+      case JsonValue::Null:
+        out += "null";
+        break;
+      case JsonValue::Bool:
+        out += value.bool_value ? "true" : "false";
+        break;
+      case JsonValue::Number:
+        out += std::to_string(value.number_value);
+        break;
+      case JsonValue::String:
+        write_json_string(value.string_value, out);
+        break;
+      case JsonValue::Array:
+      {
+        out.push_back('[');
+        bool first = true;
+        for (const auto &entry : value.array_value)
+        {
+          if (!first)
+          {
+            out.push_back(',');
+          }
+          first = false;
+          write_json_value(entry, out);
+        }
+        out.push_back(']');
+        break;
+      }
+      case JsonValue::Object:
+      {
+        out.push_back('{');
+        bool first = true;
+        for (const auto &entry : value.object_value)
+        {
+          if (!first)
+          {
+            out.push_back(',');
+          }
+          first = false;
+          write_json_string(entry.first, out);
+          out.push_back(':');
+          write_json_value(entry.second, out);
+        }
+        out.push_back('}');
+        break;
+      }
+      }
+    }
+  } // namespace
+
+  std::string json_write_value(const JsonValue &value)
+  {
+    std::string out;
+    write_json_value(value, out);
+    return out;
   }
 
   int json_int_or_default(const JsonValue *value, int fallback)

@@ -105,6 +105,19 @@ struct LspUiState
   bool lsp_completion_preview_was_withheld = false;
   std::vector<LSPCompletionItem> lsp_completion_all_items;
   std::vector<LSPCompletionItem> lsp_completion_items;
+  // Documentation for the selected row, resolved once per popup and keyed by
+  // the row's own text, which survives a re-filter. A row a server had nothing
+  // to add for is marked resolved too, so it is not asked again.
+  struct LspCompletionDocs
+  {
+    bool resolved = false;
+    std::string detail;
+    std::string documentation;
+  };
+  std::map<std::string, LspCompletionDocs> lsp_completion_docs_cache;
+  std::string lsp_completion_docs_identity;
+  std::string lsp_completion_docs_in_flight;
+  long long lsp_completion_docs_deadline_ms = 0;
   // What the popup learned about this user (lsp/completion_rank.h): the
   // names accepted, counted per language, and the words of the buffer being
   // completed. The table is read from the config home on the first completion and

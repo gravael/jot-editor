@@ -264,6 +264,11 @@ struct CompletionView
   // picks per-server label presentation from it, falling back to a generic one.
   std::string server;
   std::vector<CompletionItemView> items; // windowed to max_items rows
+  // The selected row's documentation, resolved on demand
+  // (completionItem/resolve): a one-line signature and already-wrapped plain
+  // text lines. Empty when the server sent none.
+  std::string docs_signature;
+  std::vector<std::string> docs_lines;
 };
 
 struct SignatureLineView

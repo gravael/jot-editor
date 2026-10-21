@@ -622,6 +622,19 @@ keywords of your own, each taking the default family colour, the way upstream's
   of the server's argument placeholders (whether the call arrives as a snippet
   or as plain text). A declaration-shaped item (a body after the parens,
   anything that is not a call) keeps its text.
+
+  The popup fetches documentation on demand. When a row rests under the
+  selection for `lsp_completion_docs_delay_ms` (default 120; 0 asks at once),
+  the editor sends
+  `completionItem/resolve` for that one item and paints the answer as a block
+  under the list inside the same border: a rule, the signature in the type
+  colour, then the documentation flattened from markdown and wrapped to the
+  box, at most six lines. The item goes back exactly as the server sent it,
+  `data` and all, because that opaque field is what a server keys the lookup
+  on; a row the editor built itself (the bundled tag list, the workspace
+  vocabulary) is never asked about, and `lsp_completion_docs=false` turns both
+  the fetch and the block off. Only the selected row is ever resolved, once per
+  popup, so arrowing through a long list costs one request per row at most.
 - Hover on demand or
   on mouse hover; go-to-definition with a return stack (`:lspback`), from the
   keyboard or from `Ctrl+click`; LSP
@@ -1868,7 +1881,9 @@ The Extensions category adds `wakatime=false`, `wakatime_api_key=` and
 named above by default) and `colorizer_exclude_filetypes=` (a comma separated
 list of file-name suffixes to skip, e.g. `.min.css,.map`), plus `truecolor=auto`
 for 24-bit output. LSP completion rows add `completion_rich_labels=true`,
-`completion_align_type=true` and `completion_dim_arguments=true`.
+`completion_align_type=true` and `completion_dim_arguments=true`, plus
+`lsp_completion_docs=true` and `lsp_completion_docs_delay_ms=120` for the
+on-demand documentation block.
 
 The markdown preview adds `markdown_preview_auto_start=false`,
 `markdown_preview_auto_close=true`, `markdown_preview_refresh_interval=100`,

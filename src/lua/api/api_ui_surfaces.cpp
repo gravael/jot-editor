@@ -579,6 +579,17 @@ bool LuaAPI::emit_lsp_completion(const CompletionView &view)
                        lua_set_bool_field(L, t, "filtered", view.filtered);
                        lua_set_str_field(L, t, "prefix", view.prefix);
                        lua_set_str_field(L, t, "server", view.server);
+                       lua_set_str_field(L, t, "docs_signature", view.docs_signature);
+                       lua_newtable(L);
+                       const int docs = lua_gettop(L);
+                       for (size_t i = 0; i < view.docs_lines.size(); i++)
+                       {
+                         lua_pushlstring(L,
+                                         view.docs_lines[i].data(),
+                                         view.docs_lines[i].size());
+                         lua_rawseti(L, docs, (lua_Integer)i + 1);
+                       }
+                       lua_setfield(L, t, "docs");
                        lua_newtable(L);
                        const int arr = lua_gettop(L);
                        for (size_t i = 0; i < view.items.size(); i++)

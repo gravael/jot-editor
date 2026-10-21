@@ -192,6 +192,19 @@ namespace lsp_detail
     return parsed;
   }
 
+  LSPCompletionItem completion_item_from_json(const JsonValue &item)
+  {
+    if (item.type != JsonValue::Object)
+    {
+      return LSPCompletionItem{};
+    }
+    JsonValue single;
+    single.type = JsonValue::Array;
+    single.array_value.push_back(item);
+    auto parsed = completion_items_from_json(single);
+    return parsed.empty() ? LSPCompletionItem{} : std::move(parsed.front());
+  }
+
   std::vector<LSPCompletionItem> completion_items_from_json(const JsonValue &result)
   {
     const JsonValue *items = nullptr;
@@ -219,6 +232,7 @@ namespace lsp_detail
       }
 
       LSPCompletionItem completion;
+      completion.raw_json = json_write_value(item);
       completion.label = json_string_or_empty(json_object_get(item, "label"));
       completion.insert_text = json_string_or_empty(json_object_get(item, "insertText"));
       completion.detail = json_string_or_empty(json_object_get(item, "detail"));

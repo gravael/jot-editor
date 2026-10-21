@@ -1023,6 +1023,32 @@ bool lsp_completion_preview_withheld_for_test() const
 {
   return lsp_completion_preview_withheld();
 }
+// completionItem/resolve state: the row the docs hold is armed for, whether
+// the wait is over, and a way to fold a server answer in without a server.
+std::string lsp_completion_docs_identity_for_test() const
+{
+  return lsp_completion_docs_identity;
+}
+long long lsp_completion_docs_deadline_for_test() const
+{
+  return lsp_completion_docs_deadline_ms;
+}
+void age_lsp_completion_docs_hold_for_test(int ms)
+{
+  if (lsp_completion_docs_deadline_ms > 0)
+  {
+    lsp_completion_docs_deadline_ms -= ms;
+  }
+}
+bool lsp_completion_docs_due_for_test()
+{
+  return lsp_completion_docs_due_soon();
+}
+void apply_lsp_completion_resolve_for_test(const std::string &token,
+                                           const LSPCompletionItem &item)
+{
+  apply_lsp_completion_resolve(token, item);
+}
 // Ages that clock by `ms`, the way a pause would -- the preview lands once it
 // is older than `lsp_completion_ghost_delay_ms`.
 void age_lsp_completion_typing_for_test(int ms)

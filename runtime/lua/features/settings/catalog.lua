@@ -117,6 +117,8 @@ local M = {
     options = {"auto", "kitty", "sixel", "cell", "off"},
   },
   lsp_change_debounce_ms = { label = "LSP change debounce (ms)", type = "int", step = 10, min = 25, max = 1000 },
+  lsp_completion_docs = { label = "LSP completion docs", type = "bool" },
+  lsp_completion_docs_delay_ms = { label = "LSP completion docs delay (ms)", type = "int", step = 10, min = 0, max = 5000 },
   lsp_completion_ghost_delay_ms = { label = "LSP ghost text delay (ms)", type = "int", step = 10, min = 0, max = 5000 },
   lsp_completion_ghost_text = { label = "LSP ghost text", type = "bool" },
   lsp_completion_max_items = { label = "LSP completion max items", type = "int", step = 5, min = 1, max = 1000 },

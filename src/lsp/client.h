@@ -53,6 +53,9 @@ struct LSPCompletionItem
   // resolve. Positions refer to the document as it was when the request went
   // out, so the applier remaps them across the insert (see apply_lsp_completion).
   std::vector<LSPTextEdit> additional_text_edits;
+  // The server's own item object, compact JSON: completionItem/resolve is a
+  // lookup on the opaque `data` it attached, so the whole item goes back.
+  std::string raw_json;
 };
 
 struct LSPLocation
@@ -284,6 +287,9 @@ private:
   std::vector<LSPDefinitionResult> last_definitions_;
   std::vector<LSPDocumentSymbolResult> last_symbols_;
   std::map<int, PendingDocumentRequest> pending_completion_requests;
+  // Resolve replies carry no document version: the token names the row, and the
+  // editor drops a reply that no longer names the popup's row.
+  std::map<int, std::string> pending_completion_resolve_requests;
   std::map<int, PendingPositionRequest> pending_hover_requests;
   std::map<int, PendingPositionRequest> pending_signature_requests;
   std::map<int, PendingPositionRequest> pending_definition_requests;
@@ -299,6 +305,7 @@ private:
   std::map<int, PendingPositionRequest> pending_rename_requests;
   std::map<int, PendingInlayRequest> pending_inlay_hint_requests;
   std::vector<std::pair<std::string, std::vector<LSPCompletionItem>>> pending_completions;
+  std::vector<std::pair<std::string, LSPCompletionItem>> pending_completion_resolves;
   std::vector<LSPHoverResult> pending_hovers;
   std::vector<LSPSignatureHelpResult> pending_signatures;
   std::vector<LSPInlayHintResult> pending_inlay_hints;
@@ -383,6 +390,10 @@ public:
                           int line,
                           int character,
                           char trigger_character = '\0');
+  // Asks for the full form of one item (documentation, and detail a server only
+  // fills on resolve); `token` comes back with the answer to name the row.
+  bool request_completion_resolve(const std::string &item_json, const std::string &token);
+  std::vector<std::pair<std::string, LSPCompletionItem>> consume_completion_resolves();
   bool request_hover(const std::string &filepath, int line, int character);
   bool request_signature_help(const std::string &filepath,
                               int line,

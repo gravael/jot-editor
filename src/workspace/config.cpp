@@ -260,6 +260,10 @@ void Config::load_defaults()
   // How long the typing has to pause before that preview shows. A preview that
   // redraws with every keystroke is a flicker; 0 previews at once.
   settings["lsp_completion_ghost_delay_ms"] = "150";
+  // Docs for the selected row, fetched once it has rested this long. A server
+  // that only fills them on resolve otherwise shows a bare name; 0 asks at once.
+  settings["lsp_completion_docs"] = "true";
+  settings["lsp_completion_docs_delay_ms"] = "120";
   // Rank the popup by the names this user accepts and the words the file already
   // holds (lsp/completion_rank.h). Off means the plain order, and nothing is
   // read from or written to the config home.

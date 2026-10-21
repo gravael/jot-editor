@@ -415,6 +415,13 @@ namespace
     return s.substr(i);
   }
 
+  // Names one popup row across a rebuild: the text the server gave it, which
+  // is what completionItem/resolve is about and what a filter move keeps.
+  std::string completion_docs_identity(const LSPCompletionItem &item)
+  {
+    return item.label + '\x1f' + item.label_detail + '\x1f' + item.insert_text;
+  }
+
   // nvim-cmp ghost text: the insert text minus the already-typed prefix, so the
   // preview reads as the rest of the word being typed.
   //
@@ -478,6 +485,12 @@ void Editor::hide_lsp_completion()
   lsp_completion_filepath.clear();
   lsp_completion_prefix.clear();
   lsp_completion_ghost_text.clear();
+  // The docs belong to this popup: a new list asks again, rather than showing
+  // the previous server's text for a row that happens to share a label.
+  lsp_completion_docs_cache.clear();
+  lsp_completion_docs_identity.clear();
+  lsp_completion_docs_in_flight.clear();
+  lsp_completion_docs_deadline_ms = 0;
 }
 
 bool Editor::refresh_lsp_completion_filter()
@@ -671,6 +684,148 @@ void Editor::update_lsp_completion_ghost()
     lsp_completion_ghost_text =
         ghost_text_for(lsp_completion_items[lsp_completion_selected], lsp_completion_prefix);
   }
+  // A selection move is what starts the docs wait, and a re-filter moves the
+  // selection, so the wait is refreshed from here.
+  update_lsp_completion_docs_hold();
+}
+
+bool Editor::lsp_completion_docs_enabled()
+{
+  return config.get_bool("lsp_completion_docs", true);
+}
+
+int Editor::lsp_completion_docs_delay_ms() const
+{
+  return std::clamp(config.get_int("lsp_completion_docs_delay_ms", 120), 0, 5000);
+}
+
+void Editor::update_lsp_completion_docs_hold()
+{
+  if (lsp_completion_docs_deadline_ms > 0)
+  {
+    // Leave a running wait alone: re-arming on every frame would push the
+    // deadline out and the request would never go.
+    if (lsp_completion_visible && lsp_completion_selected >= 0
+        && lsp_completion_selected < (int)lsp_completion_items.size()
+        && completion_docs_identity(lsp_completion_items[lsp_completion_selected])
+               == lsp_completion_docs_identity)
+    {
+      return;
+    }
+    lsp_completion_docs_deadline_ms = 0;
+  }
+  lsp_completion_docs_identity.clear();
+  if (!lsp_completion_docs_enabled() || !lsp_completion_visible
+      || lsp_completion_selected < 0
+      || lsp_completion_selected >= (int)lsp_completion_items.size())
+  {
+    return;
+  }
+  const LSPCompletionItem &item = lsp_completion_items[lsp_completion_selected];
+  // Builtin rows (tag list, workspace vocabulary) have no server item.
+  if (item.raw_json.empty())
+  {
+    return;
+  }
+  const std::string identity = completion_docs_identity(item);
+  if (identity == lsp_completion_docs_in_flight)
+  {
+    return;
+  }
+  auto cached = lsp_completion_docs_cache.find(identity);
+  if (cached != lsp_completion_docs_cache.end() && cached->second.resolved)
+  {
+    return;
+  }
+  lsp_completion_docs_identity = identity;
+  lsp_completion_docs_deadline_ms = lsp_internal::now_ms() + lsp_completion_docs_delay_ms();
+}
+
+bool Editor::lsp_completion_docs_due_soon()
+{
+  if (lsp_completion_docs_deadline_ms <= 0)
+  {
+    return false;
+  }
+  if (lsp_internal::now_ms() < lsp_completion_docs_deadline_ms)
+  {
+    return false;
+  }
+  lsp_completion_docs_deadline_ms = 0;
+  return true;
+}
+
+void Editor::request_lsp_completion_docs()
+{
+  if (!lsp_completion_docs_enabled() || !lsp_completion_visible
+      || lsp_completion_selected < 0
+      || lsp_completion_selected >= (int)lsp_completion_items.size())
+  {
+    return;
+  }
+  const LSPCompletionItem &item = lsp_completion_items[lsp_completion_selected];
+  if (item.raw_json.empty())
+  {
+    return;
+  }
+  const std::string identity = completion_docs_identity(item);
+  lsp_completion_docs_in_flight = identity;
+  for (auto &client : lsp_clients)
+  {
+    if (!client || !client->has_open_document(lsp_completion_filepath))
+    {
+      continue;
+    }
+    if (client->request_completion_resolve(item.raw_json, identity))
+    {
+      return;
+    }
+  }
+  // No client knows this file: mark the row answered so the wait is not re-armed.
+  LspCompletionDocs answered;
+  answered.resolved = true;
+  lsp_completion_docs_cache[identity] = std::move(answered);
+  lsp_completion_docs_in_flight.clear();
+}
+
+void Editor::apply_lsp_completion_resolve(const std::string &token, const LSPCompletionItem &item)
+{
+  LspCompletionDocs docs;
+  docs.resolved = true;
+  docs.detail = item.detail;
+  docs.documentation = item.documentation;
+  lsp_completion_docs_cache[token] = docs;
+  if (lsp_completion_docs_in_flight == token)
+  {
+    lsp_completion_docs_in_flight.clear();
+  }
+  // Fold into the list the popup filters from, so the text survives a re-filter.
+  auto fold = [&](LSPCompletionItem &candidate)
+  {
+    if (completion_docs_identity(candidate) != token)
+    {
+      return;
+    }
+    if (!item.detail.empty())
+    {
+      candidate.detail = item.detail;
+    }
+    if (!item.documentation.empty())
+    {
+      candidate.documentation = item.documentation;
+    }
+  };
+  for (auto &candidate : lsp_completion_all_items)
+  {
+    fold(candidate);
+  }
+  for (auto &candidate : lsp_completion_items)
+  {
+    fold(candidate);
+  }
+  // The row is cached now, so the hold settles and the painter draws the block.
+  update_lsp_completion_ghost();
+  needs_redraw = true;
 }
 
 // The preview waits for the typing to pause. A preview is the rest of a word

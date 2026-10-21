@@ -34,6 +34,10 @@ namespace lsp_detail
   const JsonValue *json_object_get(const JsonValue &value, const std::string &key);
   std::string json_string_or_empty(const JsonValue *value);
   int json_int_or_default(const JsonValue *value, int fallback);
+  // The compact JSON for a parsed value. Used to hand a completion item back
+  // to its server for completionItem/resolve: only the server understands the
+  // `data` it attached, and it needs the whole item around it.
+  std::string json_write_value(const JsonValue &value);
 
   // --- URI / language conversions (protocol.cpp) ---
   std::string to_file_uri(const std::string &path);
@@ -44,6 +48,8 @@ namespace lsp_detail
   // --- LSP result parsers (protocol.cpp) ---
   std::vector<Diagnostic> diagnostics_from_json(const JsonValue &diagnostics);
   std::vector<LSPCompletionItem> completion_items_from_json(const JsonValue &result);
+  // One CompletionItem object; the array form above loops over these.
+  LSPCompletionItem completion_item_from_json(const JsonValue &item);
   std::string trim_copy(std::string value);
   std::string normalize_hover_text(std::string text);
   std::string hover_content_from_json(const JsonValue &contents);

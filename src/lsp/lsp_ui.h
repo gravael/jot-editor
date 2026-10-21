@@ -147,6 +147,19 @@ bool lsp_completion_preview_withheld() const;
 // reveals it has to be asked for. Carries the "was withheld" half of that
 // state, so it is called once per frame (never from the painter).
 bool lsp_completion_preview_due_soon();
+// Whether docs are fetched (`lsp_completion_docs`) and how long a row rests
+// first (`lsp_completion_docs_delay_ms`; 0 asks at once). Only the selected row
+// is resolved.
+bool lsp_completion_docs_enabled();
+int lsp_completion_docs_delay_ms() const;
+// Arms the wait when the selection moves to a row nothing is known about, and
+// drops it when the row already answered.
+void update_lsp_completion_docs_hold();
+// The wait is over: send the resolve, or mark the row unanswerable.
+bool lsp_completion_docs_due_soon();
+void request_lsp_completion_docs();
+// Folds one resolve answer into the list and the per-popup cache.
+void apply_lsp_completion_resolve(const std::string &token, const LSPCompletionItem &item);
 bool apply_selected_lsp_completion();
 void accept_telescope_selection();
 void render_lsp_completion();

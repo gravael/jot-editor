@@ -214,6 +214,31 @@ bool LSPClient::request_completion(const std::string &filepath,
   return true;
 }
 
+bool LSPClient::request_completion_resolve(const std::string &item_json,
+                                          const std::string &token)
+{
+  if (!running || item_json.empty())
+  {
+    return false;
+  }
+  if (pending_completion_resolve_requests.size() >= 16)
+  {
+    return false;
+  }
+  int request_id = next_request_id++;
+  pending_completion_resolve_requests[request_id] = token;
+
+  std::ostringstream json;
+  json << "{\"jsonrpc\":\"2.0\",\"id\":" << request_id
+       << ",\"method\":\"completionItem/resolve\",\"params\":" << item_json << "}";
+  if (!send_message(json.str()))
+  {
+    pending_completion_resolve_requests.erase(request_id);
+    return false;
+  }
+  return true;
+}
+
 bool LSPClient::request_hover(const std::string &filepath, int line, int character)
 {
   if (!running)
@@ -668,6 +693,13 @@ LSPClient::consume_completion_items()
 {
   auto out = std::move(pending_completions);
   pending_completions.clear();
+  return out;
+}
+
+std::vector<std::pair<std::string, LSPCompletionItem>> LSPClient::consume_completion_resolves()
+{
+  auto out = std::move(pending_completion_resolves);
+  pending_completion_resolves.clear();
   return out;
 }
 

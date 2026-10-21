@@ -130,6 +130,12 @@ void Editor::render_frame()
   {
     needs_redraw = true;
   }
+  // The selected completion row has rested: ask its server for the full item.
+  // Sent between frames, never from the painter.
+  if (lsp_completion_docs_due_soon())
+  {
+    request_lsp_completion_docs();
+  }
   // The occurrence highlight holds back while typing (word_highlight_delay_ms
   // past the buffer's last edit) and is revealed by the frame clock the same
   // way: when the hold ends, ask for the frame that draws it again.

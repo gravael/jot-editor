@@ -351,6 +351,25 @@ local function lsp_completion(p)
     footer = footer .. "  filtered"
   end
   rows[#rows + 1] = { text = footer, fg = comment, bg = bg }
+  -- The selected row's docs, already wrapped and sized by the native side.
+  local docs = p.docs or {}
+  if (p.docs_signature and p.docs_signature ~= "") or #docs > 0 then
+    rows[#rows + 1] = {
+      text = string.rep("─", content_w),
+      fg = colors.border or comment,
+      bg = bg,
+    }
+    if p.docs_signature and p.docs_signature ~= "" then
+      rows[#rows + 1] = {
+        text = trunc_cells(p.docs_signature, content_w),
+        fg = colors.type or accent,
+        bg = bg,
+      }
+    end
+    for _, line in ipairs(docs) do
+      rows[#rows + 1] = { text = trunc_cells(line, content_w), fg = comment, bg = bg }
+    end
+  end
   return present_panel("lsp_completion", f, rows, { border = "single" })
 end
 

@@ -335,6 +335,22 @@ void LSPClient::handle_stdout_data(const std::string &data)
       continue;
     }
 
+    // completionItem/resolve: the reply is one CompletionItem, and it is
+    // delivered even when empty, so the editor remembers the row was asked and
+    // does not ask again for the life of this popup.
+    auto resolve_it = pending_completion_resolve_requests.find(request_id);
+    if (resolve_it != pending_completion_resolve_requests.end())
+    {
+      LSPCompletionItem resolved;
+      if (result)
+      {
+        resolved = completion_item_from_json(*result);
+      }
+      pending_completion_resolves.push_back({resolve_it->second, std::move(resolved)});
+      pending_completion_resolve_requests.erase(resolve_it);
+      continue;
+    }
+
     auto hover_it = pending_hover_requests.find(request_id);
     if (hover_it != pending_hover_requests.end())
     {

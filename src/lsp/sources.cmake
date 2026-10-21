@@ -9,6 +9,7 @@ set(JOT_LSP_SOURCES
   lsp/attach.cpp
   lsp/code_actions.cpp
   lsp/completion.cpp
+  lsp/completion_docs.cpp
   lsp/completion_rank.cpp
   lsp/diagnostics.cpp
   lsp/format.cpp
