@@ -823,44 +823,9 @@ void Editor::render_sidebar()
   const bool sidebar_focused = focus_state == FOCUS_SIDEBAR;
   const bool explorer_focused = sidebar_focused;
 
-  // The section header: a chevron and the uppercase label, which is also the
-  // row that collapses the section.
-  auto paint_section_header = [&](int header_y,
-                                  bool open,
-                                  const std::string &label,
-                                  bool hovered) {
-    if (header_y < 0 || content_w < 3)
-    {
-      return;
-    }
-    const int fg = theme.fg_comment;
-    const int bg = hovered ? theme.bg_sidebar_selected_inactive : theme.bg_sidebar;
-    ui->fill_rect({content_x, header_y, std::max(1, content_w - 1), 1}, " ", fg, bg);
-    ui->draw_text(content_x + 1, header_y, open ? "\u25BE" : "\u25B8", fg, bg);
-    const int label_max = std::max(0, content_w - 3);
-    ui->draw_text(content_x + 3, header_y, truncate_cells(label, label_max), fg, bg, true);
-
-    SidebarPanelRowView r;
-    r.x = content_x;
-    r.y = header_y;
-    r.w = std::max(1, content_w - 1);
-    r.fg = fg;
-    r.bg = bg;
-    r.section = true;
-    r.section_open = open;
-    r.symbol = open ? "\u25BE" : "\u25B8";
-    r.symbol_x = content_x + 1;
-    r.symbol_fg = fg;
-    r.text = truncate_cells(label, label_max);
-    r.text_x = content_x + 3;
-    view.rows.push_back(std::move(r));
-  };
-
-  // The explorer's root row stays pinned on the section's first content row
-  // (file_tree_selected == -1) and the tree scrolls beneath it.
-  const bool explorer_header_hover = sidebar_hover_index == -1;
-  paint_section_header(
-      sections.explorer.header_y, sidebar_explorer_open, "EXPLORER", explorer_header_hover);
+  // The explorer's root row is pinned on the column's first row
+  // (file_tree_selected == -1) and the tree scrolls beneath it. There is no
+  // section header above it: the tree owns the column from its top row.
   const int root_y = sections.explorer.y;
   int header_w = std::min(std::max(6, cell_count(header_label) + 2), std::max(1, content_w - 1));
   if (root_y >= 0 && header_w > 2)

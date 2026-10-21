@@ -51,70 +51,64 @@ namespace
   }
 } // namespace
 
-TEST_CASE("The sidebar is one tree under its header, the footer on the last row", "[jot]")
+TEST_CASE("The sidebar is one tree from its top row, the footer on the last row", "[jot]")
 {
-  // A 20-row column: the header takes row 0, the footer the last row, and the
-  // tree every row between them.
+  // A 20-row column: the tree starts on row 0 (the pinned root row) and the
+  // footer takes the last row.
   const auto layout = jot_sidebar::compute(0, 20, /*explorer_open=*/true, /*show_footer=*/true);
-  REQUIRE(layout.explorer.header_y == 0);
-  REQUIRE(layout.explorer.y == 1);
-  REQUIRE(layout.explorer.h == 18);
+  REQUIRE(layout.explorer.y == 0);
+  REQUIRE(layout.explorer.h == 19);
   REQUIRE(layout.footer_y == 19);
   REQUIRE(layout.explorer.y + layout.explorer.h == layout.footer_y);
 
   // The offset is the column's own: a sidebar pushed down by a tab strip keeps
   // its rows in place.
   const auto offset = jot_sidebar::compute(2, 10, true, true);
-  REQUIRE(offset.explorer.header_y == 2);
-  REQUIRE(offset.explorer.y == 3);
-  REQUIRE(offset.explorer.h == 8);
+  REQUIRE(offset.explorer.y == 2);
+  REQUIRE(offset.explorer.h == 9);
   REQUIRE(offset.footer_y == 11);
 
-  // A collapsed tree keeps its header (the click that reopens it) and shows no
-  // rows at all.
+  // A collapsed tree keeps the pinned root row, the row that reopens it, and
+  // shows nothing under it.
   const auto collapsed = jot_sidebar::compute(0, 20, /*explorer_open=*/false, true);
-  REQUIRE(collapsed.explorer.header_y == 0);
-  REQUIRE(collapsed.explorer.h == 0);
-  REQUIRE(collapsed.explorer.y == -1);
+  REQUIRE(collapsed.explorer.y == 0);
+  REQUIRE(collapsed.explorer.h == 1);
   REQUIRE(collapsed.footer_y == 19);
 
   // With no footer the tree takes the last row too.
   const auto no_footer = jot_sidebar::compute(0, 20, true, /*show_footer=*/false);
   REQUIRE(no_footer.footer_y == -1);
-  REQUIRE(no_footer.explorer.h == 19);
+  REQUIRE(no_footer.explorer.h == 20);
 
   // The footer owns the last row, so a one-row column is the footer and the
-  // header gets no row at all; the same single row is the header when there is
-  // no footer to take it. A column with no rows lays out nothing.
+  // tree gets no row at all; the same single row is the tree when there is no
+  // footer to take it. A column with no rows lays out nothing.
   const auto footer_only = jot_sidebar::compute(0, 1, true, true);
-  REQUIRE(footer_only.explorer.header_y == -1);
+  REQUIRE(footer_only.explorer.y == -1);
   REQUIRE(footer_only.explorer.h == 0);
   REQUIRE(footer_only.footer_y == 0);
-  const auto header_only = jot_sidebar::compute(0, 1, true, /*show_footer=*/false);
-  REQUIRE(header_only.explorer.header_y == 0);
-  REQUIRE(header_only.explorer.h == 0);
-  REQUIRE(header_only.footer_y == -1);
+  const auto tree_only = jot_sidebar::compute(0, 1, true, /*show_footer=*/false);
+  REQUIRE(tree_only.explorer.y == 0);
+  REQUIRE(tree_only.explorer.h == 1);
+  REQUIRE(tree_only.footer_y == -1);
   const auto empty = jot_sidebar::compute(0, 0, true, true);
-  REQUIRE(empty.explorer.header_y == -1);
+  REQUIRE(empty.explorer.y == -1);
   REQUIRE(empty.footer_y == -1);
 }
 
 TEST_CASE("A sidebar row maps to the tree index it paints", "[jot]")
 {
   const auto layout = jot_sidebar::compute(0, 20, true, true);
-  bool header = false;
-  REQUIRE(jot_sidebar::index_in_section(layout.explorer, layout.explorer.header_y, &header) == -1);
-  REQUIRE(header);
-  REQUIRE(jot_sidebar::index_in_section(layout.explorer, layout.explorer.y, &header) == 0);
-  REQUIRE_FALSE(header);
+  // Row 0 is the pinned root row, not a header: the tree's own index -1.
+  REQUIRE(jot_sidebar::index_in_section(layout.explorer, layout.explorer.y) == 0);
   REQUIRE(jot_sidebar::index_in_section(
-              layout.explorer, layout.explorer.y + layout.explorer.h - 1, &header)
+              layout.explorer, layout.explorer.y + layout.explorer.h - 1)
           == layout.explorer.h - 1);
-  REQUIRE(jot_sidebar::index_in_section(layout.explorer, layout.footer_y, &header) == -2);
-  REQUIRE(jot_sidebar::index_in_section(layout.explorer, 999, &header) == -2);
+  REQUIRE(jot_sidebar::index_in_section(layout.explorer, layout.footer_y) == -2);
+  REQUIRE(jot_sidebar::index_in_section(layout.explorer, 999) == -2);
 }
 
-TEST_CASE("The explorer header toggles the tree", "[jot]")
+TEST_CASE("The pinned root row folds and reopens the tree", "[jot]")
 {
   Editor &e = probe_editor();
   char tmpl[] = "/tmp/jot_sidebar_header_XXXXXX";
@@ -126,20 +120,23 @@ TEST_CASE("The explorer header toggles the tree", "[jot]")
   e.apply_resize_for_test(120, 40);
   e.render_for_test();
 
-  const int header_y = e.sidebar_layout_for_test().explorer.header_y;
-  REQUIRE(header_y == 0);
+  REQUIRE(e.sidebar_layout_for_test().explorer.y == 0);
   REQUIRE(e.sidebar_sections_for_test().explorer_open);
 
-  // A click on the header folds the tree away; the same click brings it back.
-  e.mouse_event_for_test(10, header_y, /*bstate=*/1);
+  // With no header row above it, the tree's own first row is the column's
+  // first: clicking it selects the root, and Enter folds the tree to that one
+  // row. The same row is the way back.
+  e.mouse_event_for_test(10, 0, /*bstate=*/1);
+  REQUIRE(e.sidebar_root_selected_for_test());
+  e.editor_input_for_test('\n');
   REQUIRE_FALSE(e.sidebar_sections_for_test().explorer_open);
   e.render_for_test();
-  REQUIRE(e.sidebar_layout_for_test().explorer.y == -1);
+  REQUIRE(e.sidebar_layout_for_test().explorer.h == 1);
 
-  e.mouse_event_for_test(10, header_y, /*bstate=*/1);
+  e.editor_input_for_test('\n');
   REQUIRE(e.sidebar_sections_for_test().explorer_open);
   e.render_for_test();
-  REQUIRE(e.sidebar_layout_for_test().explorer.h > 0);
+  REQUIRE(e.sidebar_layout_for_test().explorer.h > 1);
 }
 
 TEST_CASE("The sidebar footer speaks for the workspace, not the selected row", "[jot]")
@@ -155,9 +152,9 @@ TEST_CASE("The sidebar footer speaks for the workspace, not the selected row", "
   e.apply_resize_for_test(120, 40);
   e.render_for_test();
 
-  // Row 2 is the first tree row (0 is the EXPLORER header, 1 the pinned root):
-  // a click opens alpha.txt and leaves it selected.
-  e.mouse_event_for_test(5, 2, /*bstate=*/1);
+  // Row 1 is the first tree row (row 0 is the pinned root): a click opens
+  // alpha.txt and leaves it selected.
+  e.mouse_event_for_test(5, 1, /*bstate=*/1);
   e.render_for_test();
   REQUIRE(fs::path(e.buffer_for_test().filepath).filename().string() == "alpha.txt");
   REQUIRE_FALSE(e.sidebar_root_selected_for_test());
@@ -200,9 +197,8 @@ TEST_CASE("The explorer's expanded folders come back open", "[jot]")
       }
     }
     REQUIRE(pkg_row >= 0);
-    // Row 0 is the section header and row 1 the pinned root, so the tree's own
-    // rows start on row 2.
-    e.mouse_event_for_test(5, 2 + pkg_row, /*bstate=*/1);
+    // Row 0 is the pinned root, so the tree's own rows start on row 1.
+    e.mouse_event_for_test(5, 1 + pkg_row, /*bstate=*/1);
     e.render_for_test();
     bool opened = false;
     for (const SidebarRenderRow &row : e.sidebar_render_cache().rows)

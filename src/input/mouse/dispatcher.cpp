@@ -922,7 +922,7 @@ void Editor::handle_mouse(void *event_ptr)
       // The double-click id is the row inside the column, so a click on the
       // same screen row after a scroll is not a double click.
       const SidebarHit sidebar_hit = sidebar_hit_test(event->y);
-      const int sidebar_index = sidebar_hit.header ? -1 : sidebar_data_index(sidebar_hit);
+      const int sidebar_index = sidebar_data_index(sidebar_hit);
       const int sidebar_row = sidebar_index + 2;
       bool sidebar_double = (last_sidebar_click_ms > 0) && (now_ms - last_sidebar_click_ms <= 350)
                             && (last_sidebar_click_row == sidebar_row);

@@ -48,12 +48,11 @@ int sidebar_list_rows() const;
 // The left column's geometry (the explorer's header, its list and the footer):
 // the one model the painter, the hit-test and the cursor walk all read.
 jot_sidebar::Layout sidebar_sections_layout() const;
-// The data-row index a sidebar row carries: -1 is the section's header, -2 the
-// footer or the empty space under it.
+// The data-row index a sidebar row carries: -1 is the pinned root row, -2 the
+// footer or the empty space under the tree.
 struct SidebarHit
 {
   int index = -2;
-  bool header = false;
 };
 SidebarHit sidebar_hit_test(int y) const;
 // The data-row index a hit names: the hit-test maps a screen row to its place

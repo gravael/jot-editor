@@ -879,14 +879,12 @@ Editor::SidebarHit Editor::sidebar_hit_test(int y) const
 {
   SidebarHit hit;
   const jot_sidebar::Layout sections = sidebar_sections_layout();
-  bool header = false;
-  const int index = jot_sidebar::index_in_section(sections.explorer, y, &header);
+  const int index = jot_sidebar::index_in_section(sections.explorer, y);
   if (index == -2)
   {
     return hit;
   }
   hit.index = index;
-  hit.header = header;
   return hit;
 }
 
@@ -927,7 +925,9 @@ void Editor::sidebar_update_hover(int x, int y)
 
 int Editor::sidebar_section_row_count() const
 {
-  return sidebar_explorer_open ? 1 + (int)sidebar_render_cache_.rows.size() : 0;
+  // The pinned root row is always there, collapsed or not: it is what reopens
+  // a folded tree, now that no header row sits above it.
+  return 1 + (int)sidebar_render_cache_.rows.size();
 }
 
 int Editor::sidebar_section_cursor() const
@@ -1068,19 +1068,13 @@ void Editor::handle_sidebar_mouse(int x, int y, bool is_click, bool is_double_cl
     return;
   }
 
-  // The column's header toggles the section; the rows under it are the tree,
-  // with the root row pinned on top.
+  // The rows are the tree, with the root row pinned on top.
   const SidebarHit hit = sidebar_hit_test(y);
   if (hit.index == -2)
   {
     return;
   }
   focus_state = FOCUS_SIDEBAR;
-  if (hit.header)
-  {
-    sidebar_toggle_explorer();
-    return;
-  }
   if (hit.index == 0)
   {
     file_tree_selected = -1;

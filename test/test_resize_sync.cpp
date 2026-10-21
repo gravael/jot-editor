@@ -292,12 +292,12 @@ TEST_CASE("Explorer clicks work below the terminal's row count", "[jot]")
   REQUIRE(e.terminal_height_for_test() == 24);
   REQUIRE(e.sidebar_visible_for_test());
 
-  // The column stacks an EXPLORER header on row 0, the pinned root on row 1
-  // and the tree from row 2 down, so the filename index is y - 2, and it stays
-  // y - 2 once a tab appears: the workspace strip spans the pane area between
-  // the explorer and the dock, so the full-height explorer keeps its own top
-  // rows and the column does not shift. The hit test walks the same section
-  // layout, which is what keeps it on the painted row.
+  // The column has no header row: the pinned root takes row 0 and the tree
+  // starts on row 1, so the filename index is y - 1, and it stays y - 1 once a
+  // tab appears: the workspace strip spans the pane area between the explorer
+  // and the dock, so the full-height explorer keeps its own top rows and the
+  // column does not shift. The hit test walks the same section layout, which is
+  // what keeps it on the painted row.
   const auto click_row = [&](int y)
   {
     e.mouse_event_for_test(5, y, /*bstate=*/1); // press
@@ -307,23 +307,23 @@ TEST_CASE("Explorer clicks work below the terminal's row count", "[jot]")
 
   // Control: a row above the old cutoff must keep working. No buffer is open
   // yet, so the outline and timeline sections only carry their one-row notes.
-  REQUIRE(click_row(2) == "f00.txt");
+  REQUIRE(click_row(1) == "f00.txt");
 
   // The regression: row 24 is the first row the old terminal-derived gate
   // rejected, so a click there used to be dropped entirely.
-  REQUIRE(click_row(24) == "f22.txt");
+  REQUIRE(click_row(24) == "f23.txt");
 
-  // The last row the explorer paints (index 32): the outline and timeline
+  // The last row the explorer paints (tree index 32): the outline and timeline
   // sections split the rest of the column with their one-row notes, and the
   // footer closes it on row 38.
-  REQUIRE(click_row(33) == "f31.txt");
+  REQUIRE(click_row(33) == "f32.txt");
 
-  // The root row, under the section header, and it is not stolen by the strip:
+  // The root row, the column's first row, and it is not stolen by the strip:
   // the click guard reads side_column_top(), so it selects the root even though
   // a tab is up. It used to be rejected and left the selection on the last file
   // clicked.
   REQUIRE_FALSE(e.sidebar_root_selected_for_test());
-  e.mouse_event_for_test(5, 1, /*bstate=*/1);
+  e.mouse_event_for_test(5, 0, /*bstate=*/1);
   e.render_for_test();
   REQUIRE(e.sidebar_root_selected_for_test());
 
@@ -487,7 +487,7 @@ TEST_CASE("Sidebar root selection works by mouse and keyboard and survives refre
   e.set_home_menu_visible(false);
   e.open_workspace(scratch_workspace(), false);
   e.render_for_test();
-  e.mouse_event_for_test(8, 1, 1); // the root row, under the EXPLORER header
+  e.mouse_event_for_test(8, 0, 1); // the root row, the column's first row
   REQUIRE(e.sidebar_root_selected_for_test());
   e.editor_input_for_test('R');
   REQUIRE(e.sidebar_root_selected_for_test());
