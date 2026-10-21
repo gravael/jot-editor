@@ -158,6 +158,9 @@ TEST_CASE("The sidebar footer speaks for the workspace, not the selected row", "
   e.render_for_test();
   REQUIRE(fs::path(e.buffer_for_test().filepath).filename().string() == "alpha.txt");
   REQUIRE_FALSE(e.sidebar_root_selected_for_test());
+  // The open file is told apart by its colors alone: the row used to carry a
+  // bar down its left edge, which read as a stray glyph next to the selection.
+  REQUIRE(row_text(e, 1).find("▌") == std::string::npos);
 
   // The footer is the column's last row. It used to repeat the selected row's
   // glyph and name, which read as a stray file label there; it belongs to the

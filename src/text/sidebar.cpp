@@ -861,12 +861,6 @@ void Editor::render_sidebar()
     file_tree_scroll = max_scroll;
   }
 
-  std::string active_file_path;
-  if (current_buffer >= 0 && current_buffer < (int)buffers.size())
-  {
-    active_file_path = normalize_sidebar_path(buffers[current_buffer].filepath);
-  }
-
   for (int i = 0; i < tree_h; i++)
   {
     int idx = i + file_tree_scroll;
@@ -879,8 +873,6 @@ void Editor::render_sidebar()
     const int sev = row.diagnostic_severity;
     const bool has_git = !git_xy.empty();
     const bool selected = idx == file_tree_selected;
-    const bool is_active_file =
-        !row.is_dir && !active_file_path.empty() && row.normalized_path == active_file_path;
 
     int row_fg = row.is_dir ? theme.fg_sidebar_directory : theme.fg_sidebar;
     int row_bg = theme.bg_sidebar;
@@ -915,11 +907,6 @@ void Editor::render_sidebar()
       }
       ui->draw_text(
           content_x, tree_y + i, std::string(std::max(0, content_w - 1), ' '), row_fg, row_bg);
-    }
-
-    if (is_active_file)
-    {
-      ui->draw_text(content_x, tree_y + i, "▌", theme.fg_sidebar_directory, row_bg, true);
     }
 
     const bool show_badges = w >= 16;
@@ -1040,13 +1027,6 @@ void Editor::render_sidebar()
       r.icon = row_icon;
       r.icon_x = row_icon_col;
       r.icon_fg = row_icon_fg;
-    }
-    if (is_active_file)
-    {
-      r.symbol = "▌";
-      r.symbol_x = content_x;
-      r.symbol_fg = theme.fg_sidebar_directory;
-      r.symbol_bold = true;
     }
     if (badge_cells > 0)
     {
