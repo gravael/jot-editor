@@ -457,6 +457,13 @@ void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int 
   {
     if (ch == 27)
     {
+      // An inline rename owns Esc: it drops the field and keeps the explorer's
+      // focus where the typing was. Only a plain Esc leaves the column.
+      if (sidebar_renaming)
+      {
+        handle_sidebar_input(ch);
+        return;
+      }
       focus_state = FOCUS_EDITOR;
       needs_redraw = true;
       return;
@@ -469,6 +476,18 @@ void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int 
     // starts and where clicking any file in the tree leaves the focus -- while
     // Ctrl kept working, so it read as "Alt does not work in this terminal".
     bool ctrl_control_byte = (ch >= 1 && ch <= 26 && ch != 9 && ch != 10 && ch != 13);
+    // Select-all, copy and paste belong to the rename field while it is up:
+    // they are how a name gets replaced, and falling through would run them on
+    // the buffer behind the tree.
+    if (sidebar_renaming && is_ctrl && !is_alt && !is_shift)
+    {
+      const int key = (ch >= 1 && ch <= 26) ? (ch - 1 + 'a') : std::tolower(ch);
+      if (key == 'a' || key == 'c' || key == 'v')
+      {
+        sidebar_handle_rename_ctrl(ch);
+        return;
+      }
+    }
     if (is_ctrl || is_alt || ctrl_control_byte || ch == 23 || ch == 12)
     {
       handle_modeless_input(ch, is_ctrl, is_shift, is_alt);

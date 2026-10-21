@@ -77,6 +77,25 @@ void sidebar_reveal_cursor();
 // Keyboard cursor: moves down the tree, skipping what a collapsed row hides.
 void sidebar_move_cursor(int delta);
 void sidebar_activate_cursor();
+// Inline rename: the selected row's name becomes an edit field painted in the
+// tree itself. `sidebar_begin_rename` starts it on the cursor's row, the key
+// handler takes the keyboard until Enter commits or Esc drops it, and commit
+// renames on disk through rename_path_on_disk and keeps the new row selected.
+void sidebar_begin_rename();
+void sidebar_handle_rename_key(int ch);
+// Ctrl+A / Ctrl+C / Ctrl+V in the field: select the whole name, copy it, or
+// paste a name in (one path component, separators dropped).
+void sidebar_handle_rename_ctrl(int ch);
+void sidebar_commit_rename();
+void sidebar_cancel_rename();
+// Where the rename caret belongs in screen cells. False when no rename is up or
+// its row has scrolled out of the tree's window.
+bool sidebar_rename_caret_cell(int &x, int &y) const;
+void place_sidebar_rename_cursor();
+// Renames `from` (absolute) to `to` on disk, moving the open buffers that point
+// inside it, reloading the tree and reporting into `message`. Returns an empty
+// string when it worked, the failure text otherwise.
+std::string rename_path_on_disk(const std::string &from, const std::string &to);
 // Opens or collapses the explorer section (its header row toggles it).
 void sidebar_toggle_explorer();
 int sidebar_activity_rail_width() const

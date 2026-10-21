@@ -48,6 +48,16 @@ struct WorkspaceState
   // row inside the section (-1 = the header row). Motion sets it; the render
   // paints it and never lets it outrank a cursor.
   int sidebar_hover_index = -2;
+  // Inline rename: the selected row's name is edited where it is painted, not
+  // in a prompt. `path` is the node being renamed, `input` the text so far and
+  // `cursor` a byte offset into it.
+  bool sidebar_renaming = false;
+  std::string sidebar_rename_path;
+  std::string sidebar_rename_input;
+  int sidebar_rename_cursor = 0;
+  // Ctrl+A in the field: the whole name is selected, so the next character
+  // (or Backspace) replaces it instead of editing around the caret.
+  bool sidebar_rename_select_all = false;
   int sidebar_width = 0;
   std::string root_dir;
   bool workspace_session_enabled = false;

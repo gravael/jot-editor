@@ -149,6 +149,61 @@ void Editor::load_file_tree(const std::string &path)
   refresh_file_tree_watch_baseline();
 }
 
+std::string Editor::rename_path_on_disk(const std::string &from, const std::string &to)
+{
+  std::error_code ec;
+  const fs::path from_p = fs::absolute(fs::path(from), ec).lexically_normal();
+  const fs::path to_p = fs::absolute(fs::path(to), ec).lexically_normal();
+  if (!fs::exists(from_p, ec))
+  {
+    return "Rename failed: source not found: " + from_p.string();
+  }
+  if (fs::exists(to_p, ec))
+  {
+    return "Rename failed: destination exists: " + to_p.string();
+  }
+
+  fs::create_directories(to_p.parent_path(), ec);
+  ec.clear();
+  fs::rename(from_p, to_p, ec);
+  if (ec)
+  {
+    return "Rename failed: " + ec.message();
+  }
+
+  // An open buffer follows the entry it was opened from: a renamed file is an
+  // exact match, a renamed folder carries everything below it.
+  const std::string from_s = from_p.string();
+  const std::string to_s = to_p.string();
+  for (auto &b : buffers)
+  {
+    if (b.filepath.empty())
+    {
+      continue;
+    }
+    std::error_code bec;
+    const std::string bp = fs::absolute(fs::path(b.filepath), bec).lexically_normal().string();
+    if (bec)
+    {
+      continue;
+    }
+    if (bp == from_s)
+    {
+      b.filepath = to_s;
+    }
+    else if (bp.size() > from_s.size() && bp.compare(0, from_s.size(), from_s) == 0
+             && (bp[from_s.size()] == '/' || bp[from_s.size()] == '\\'))
+    {
+      b.filepath = to_s + bp.substr(from_s.size());
+    }
+  }
+  if (show_sidebar)
+  {
+    load_file_tree(root_dir);
+  }
+  return std::string();
+}
+
 std::string Editor::telescope_launch_root() const
 {
   // A real workspace root always wins.

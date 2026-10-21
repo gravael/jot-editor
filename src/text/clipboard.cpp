@@ -504,6 +504,15 @@ void Editor::set_clipboard_text(const std::string &text)
   write_system_clipboard(text);
 }
 
+std::string Editor::clipboard_for_paste() const
+{
+  // Same order as paste(): the register, then whatever the OS clipboard has,
+  // so a name copied in another window still lands in the field.
+  std::string text = clipboard;
+  read_xclip_clipboard(text);
+  return text;
+}
+
 void Editor::cut()
 {
   auto &buf = get_buffer();

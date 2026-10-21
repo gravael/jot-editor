@@ -908,12 +908,31 @@ void Editor::handle_mouse(void *event_ptr)
     sidebar_update_hover(-1, -1);
   }
 
+  // A press anywhere but the column ends an inline rename without taking the
+  // click away from what it hit.
+  if (show_sidebar && is_click && sidebar_renaming)
+  {
+    const ContentColumn col = side_column();
+    const bool inside = event->x < effective_sidebar_width() && event->y >= col.top
+                        && event->y < col.bottom;
+    if (!inside)
+    {
+      sidebar_cancel_rename();
+    }
+  }
+
   if (show_sidebar && is_click)
   {
     const ContentColumn col = side_column();
     int sidebar_w = effective_sidebar_width();
     if (event->x < sidebar_w && event->y >= col.top && event->y < col.bottom)
     {
+      // A click inside the column drops an inline rename: the row it belonged to
+      // is no longer the one the pointer is on.
+      if (sidebar_renaming)
+      {
+        sidebar_cancel_rename();
+      }
       sidebar_update_hover(event->x, event->y);
       focus_state = FOCUS_SIDEBAR;
       long long now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(

@@ -317,7 +317,9 @@ settles, so scrolling a long way does not grow the process.
 - A sidebar file explorer with tree indent guides: folders before files, a
   hidden-file toggle, expand/collapse all, reveal the active file (`E`),
   refresh, and parent-folder navigation.
-- Create, rename, and delete files and folders from the tree.
+- Create, rename, and delete files and folders from the tree. Renaming happens
+  in the row itself: the name becomes a field with the caret in it, Enter
+  commits (a folder takes its contents with it) and Esc drops it.
 - Recent files and workspace resume, plus a home menu for recent entries and
   quick actions.
 - The home screen opens projects, not just recents: it lists the folders that

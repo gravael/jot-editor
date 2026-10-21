@@ -231,6 +231,14 @@ void Editor::render()
       ui->flush_cursor();
       return;
     }
+    // An inline rename puts the caret in the tree row itself, so the sidebar's
+    // own cursor-less rule gives way to the field.
+    if (show_sidebar && sidebar_renaming && focus_state == FOCUS_SIDEBAR)
+    {
+      place_sidebar_rename_cursor();
+      ui->flush_cursor();
+      return;
+    }
     if (show_sidebar && focus_state == FOCUS_SIDEBAR)
     {
       ui->hide_cursor();
@@ -536,6 +544,10 @@ void Editor::render()
     else if (show_integrated_terminal && active_terminal && active_terminal->is_focused())
     {
       place_integrated_terminal_cursor();
+    }
+    else if (show_sidebar && sidebar_renaming && focus_state == FOCUS_SIDEBAR)
+    {
+      place_sidebar_rename_cursor();
     }
     else if (show_sidebar && focus_state == FOCUS_SIDEBAR)
     {

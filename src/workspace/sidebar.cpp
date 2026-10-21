@@ -7,6 +7,7 @@
 #include "core/editor.h"
 #include "folding.h"
 #include "lua/api/api.h"
+#include "ui/text.h"
 #include "workspace/workspace_internal.h"
 #include <algorithm>
 #include <chrono>
@@ -44,6 +45,14 @@ namespace
 } // namespace
 void Editor::handle_sidebar_input(int ch)
 {
+  // The rename field owns the keyboard while it is up: its letters are text,
+  // not tree commands, and its Enter/Esc are the only way out.
+  if (sidebar_renaming)
+  {
+    sidebar_handle_rename_key(ch);
+    return;
+  }
+
   static std::string pending_delete_path;
   static long long pending_delete_deadline_ms = 0;
 
@@ -582,19 +591,7 @@ void Editor::handle_sidebar_input(int ch)
   {
     if (ch == 'r')
     {
-      if (!flat.empty() && file_tree_selected >= 0 && file_tree_selected < (int)flat.size())
-      {
-        FileNode *node = flat[file_tree_selected];
-        const std::string old_rel = to_workspace_relative(node->path);
-        show_command_palette = true;
-        command_palette_query = "rename " + old_rel + " ";
-        command_palette_results.clear();
-        command_palette_selected = 0;
-        command_palette_theme_mode = false;
-        command_palette_theme_original.clear();
-        refresh_command_palette();
-        needs_redraw = true;
-      }
+      sidebar_begin_rename();
       return;
     }
 
@@ -1020,6 +1017,293 @@ void Editor::sidebar_activate_cursor()
     }
   }
   needs_redraw = true;
+}
+
+void Editor::sidebar_begin_rename()
+{
+  // The pinned root row is the workspace itself: it has no name to edit.
+  if (file_tree_selected < 0)
+  {
+    return;
+  }
+  std::vector<FileNode *> flat;
+  flatten_nodes_mut(file_tree, flat);
+  if (file_tree_selected >= (int)flat.size())
+  {
+    return;
+  }
+  const FileNode *node = flat[(size_t)file_tree_selected];
+  sidebar_renaming = true;
+  sidebar_rename_path = node->path;
+  sidebar_rename_input = node->name;
+  sidebar_rename_cursor = (int)sidebar_rename_input.size();
+  sidebar_rename_select_all = false;
+  focus_state = FOCUS_SIDEBAR;
+  needs_redraw = true;
+}
+
+void Editor::sidebar_cancel_rename()
+{
+  sidebar_renaming = false;
+  sidebar_rename_select_all = false;
+  sidebar_rename_path.clear();
+  sidebar_rename_input.clear();
+  sidebar_rename_cursor = 0;
+  needs_redraw = true;
+}
+
+void Editor::sidebar_commit_rename()
+{
+  if (!sidebar_renaming)
+  {
+    return;
+  }
+  const std::string from = sidebar_rename_path;
+  const std::string name = sidebar_rename_input;
+  const std::string old_name = fs::path(from).filename().string();
+  if (name.empty())
+  {
+    sidebar_cancel_rename();
+    set_message("Rename cancelled (empty name)");
+    return;
+  }
+  if (name == old_name)
+  {
+    sidebar_cancel_rename();
+    return;
+  }
+  // A tree row names one entry: a separator would move it instead of renaming
+  // it, which is :rename's job, not this field's.
+  if (name == "." || name == ".." || name.find('/') != std::string::npos
+      || name.find('\\') != std::string::npos)
+  {
+    set_message("Rename: a name cannot contain a path separator");
+    needs_redraw = true;
+    return;
+  }
+
+  const std::string to =
+      (fs::path(from).parent_path() / fs::path(name)).lexically_normal().string();
+  const std::string error = rename_path_on_disk(from, to);
+  if (!error.empty())
+  {
+    set_message(error);
+    needs_redraw = true;
+    return;
+  }
+
+  sidebar_renaming = false;
+  sidebar_rename_select_all = false;
+  sidebar_rename_path.clear();
+  sidebar_rename_input.clear();
+  sidebar_rename_cursor = 0;
+
+  // The tree reloaded from disk with the old path gone, so the cursor is put
+  // back on the renamed row by its new path.
+  std::string wanted = to;
+  std::error_code ec;
+  wanted = fs::absolute(fs::path(to), ec).lexically_normal().string();
+  std::vector<FileNode *> flat;
+  flatten_nodes_mut(file_tree, flat);
+  for (int i = 0; i < (int)flat.size(); i++)
+  {
+    std::error_code row_ec;
+    const std::string row_path = fs::absolute(fs::path(flat[(size_t)i]->path), row_ec)
+                                     .lexically_normal()
+                                     .string();
+    if (row_path == wanted)
+    {
+      file_tree_selected = i;
+      break;
+    }
+  }
+  sidebar_reveal_cursor();
+  set_message("Renamed to: " + name);
+  needs_redraw = true;
+}
+
+void Editor::sidebar_handle_rename_key(int ch)
+{
+  std::string &input = sidebar_rename_input;
+  if (ch == 27)
+  {
+    sidebar_cancel_rename();
+    set_message("Rename cancelled");
+    return;
+  }
+  if (ch == '\n' || ch == 13)
+  {
+    sidebar_commit_rename();
+    return;
+  }
+  if (ch == 127 || ch == 8)
+  {
+    if (sidebar_rename_select_all)
+    {
+      input.clear();
+      sidebar_rename_cursor = 0;
+      sidebar_rename_select_all = false;
+      needs_redraw = true;
+    }
+    else if (sidebar_rename_cursor > 0)
+    {
+      input.erase((size_t)sidebar_rename_cursor - 1, 1);
+      sidebar_rename_cursor--;
+      needs_redraw = true;
+    }
+    return;
+  }
+  // Left/right walk the field; the tree's own cursor keys never see the key
+  // while the field is up. Any move drops the select-all highlight.
+  if (ch == 1008 || ch == 1011)
+  {
+    sidebar_rename_cursor = std::max(0, sidebar_rename_cursor - 1);
+    sidebar_rename_select_all = false;
+    needs_redraw = true;
+    return;
+  }
+  if (ch == 1009 || ch == 1010)
+  {
+    sidebar_rename_cursor = std::min((int)input.size(), sidebar_rename_cursor + 1);
+    sidebar_rename_select_all = false;
+    needs_redraw = true;
+    return;
+  }
+  if (ch == 1012)
+  {
+    sidebar_rename_cursor = 0;
+    sidebar_rename_select_all = false;
+    needs_redraw = true;
+    return;
+  }
+  if (ch == 1013)
+  {
+    sidebar_rename_cursor = (int)input.size();
+    sidebar_rename_select_all = false;
+    needs_redraw = true;
+    return;
+  }
+  if (ch >= 32 && ch < 127)
+  {
+    // A selected name is replaced, the way a selected word behaves in the
+    // buffer: the first character typed starts the name over.
+    if (sidebar_rename_select_all)
+    {
+      input.clear();
+      sidebar_rename_cursor = 0;
+      sidebar_rename_select_all = false;
+    }
+    input.insert((size_t)sidebar_rename_cursor, 1, (char)ch);
+    sidebar_rename_cursor++;
+    needs_redraw = true;
+  }
+}
+
+void Editor::sidebar_handle_rename_ctrl(int ch)
+{
+  // Ctrl chords arrive either as the control byte (1, 3, 22) or as the letter
+  // with the modifier flag set; both mean the same key here.
+  int key = (ch >= 1 && ch <= 26) ? (ch - 1 + 'a') : ch;
+  if (key >= 'A' && key <= 'Z')
+  {
+    key = key - 'A' + 'a';
+  }
+  if (key == 'a')
+  {
+    sidebar_rename_select_all = !sidebar_rename_input.empty();
+    needs_redraw = true;
+    return;
+  }
+  if (key == 'c')
+  {
+    if (!sidebar_rename_input.empty())
+    {
+      set_clipboard_text(sidebar_rename_input);
+      set_message("Copied: " + sidebar_rename_input);
+    }
+    return;
+  }
+  if (key == 'v')
+  {
+    std::string text = clipboard_for_paste();
+    // A name is one path component on one line: keep the first non-empty line
+    // and drop the characters a name cannot hold.
+    std::string name;
+    for (char c : text)
+    {
+      if (c == '\n' || c == '\r')
+      {
+        if (!name.empty())
+        {
+          break;
+        }
+        continue;
+      }
+      if (c < 32 || c == '/' || c == '\\')
+      {
+        continue;
+      }
+      name += c;
+    }
+    if (name.empty())
+    {
+      set_message("Paste: the clipboard has no name in it");
+      return;
+    }
+    if (sidebar_rename_select_all)
+    {
+      sidebar_rename_input.clear();
+      sidebar_rename_cursor = 0;
+      sidebar_rename_select_all = false;
+    }
+    sidebar_rename_input.insert((size_t)sidebar_rename_cursor, name);
+    sidebar_rename_cursor += (int)name.size();
+    needs_redraw = true;
+  }
+}
+
+bool Editor::sidebar_rename_caret_cell(int &x, int &y) const
+{
+  if (!sidebar_renaming || file_tree_selected < 0)
+  {
+    return false;
+  }
+  const size_t index = (size_t)file_tree_selected;
+  if (index >= sidebar_render_cache_.rows.size())
+  {
+    return false;
+  }
+  const int window_row = file_tree_selected - file_tree_scroll;
+  if (window_row < 0 || window_row >= sidebar_list_rows())
+  {
+    return false;
+  }
+  const jot_sidebar::Layout sections = sidebar_sections_layout();
+  if (sections.explorer.y < 0)
+  {
+    return false;
+  }
+  // The field starts where the row's guides end, on the row below the pinned
+  // root; the caret sits after the cells of the text before it.
+  const int guide_cells = std::max(0, sidebar_render_cache_.rows[index].guide_cells);
+  y = sections.explorer.y + 1 + window_row;
+  x = sidebar_content_x() + 1 + guide_cells
+      + ui_cell_count(sidebar_rename_input.substr(0, (size_t)sidebar_rename_cursor));
+  return true;
+}
+
+void Editor::place_sidebar_rename_cursor()
+{
+  int x = 0;
+  int y = 0;
+  if (sidebar_rename_caret_cell(x, y))
+  {
+    ui->set_cursor(x, y, UICursorShape::Bar);
+  }
+  else
+  {
+    ui->hide_cursor();
+  }
 }
 
 void Editor::handle_sidebar_mouse(int x, int y, bool is_click, bool is_double_click)

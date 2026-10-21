@@ -227,3 +227,157 @@ TEST_CASE("The explorer's expanded folders come back open", "[jot]")
     REQUIRE_FALSE(shut);
   }
 }
+
+TEST_CASE("Renaming a file types in its own tree row", "[jot]")
+{
+  Editor &e = probe_editor();
+  char tmpl[] = "/tmp/jot_inline_rename_XXXXXX";
+  mkdtemp(tmpl);
+  const std::string root = tmpl;
+  write_file(root + "/alpha.txt", "one\n");
+
+  e.host().io.open_workspace(root);
+  e.apply_resize_for_test(120, 40);
+  e.render_for_test();
+
+  // Row 1 is the file (row 0 is the pinned root). `r` starts the rename on it,
+  // and the caret lives in the row instead of a prompt.
+  e.mouse_event_for_test(5, 1, /*bstate=*/1);
+  e.render_for_test();
+  e.editor_input_for_test('r');
+  e.render_for_test();
+  REQUIRE_FALSE(e.ui_for_test()->cursor_is_hidden());
+
+  // The field starts with the current name and the caret at its end: erase it
+  // and type the new one, which lands in the row (the tree commands below it
+  // never see these keys).
+  for (int i = 0; i < 9; i++)
+  {
+    e.editor_input_for_test(127);
+  }
+  for (const char *ch = "beta.txt"; *ch; ++ch)
+  {
+    e.editor_input_for_test(*ch);
+  }
+  e.render_for_test();
+  // The row paints the name being typed, not the file's name on disk.
+  REQUIRE(row_text(e, 1).find("beta.txt") != std::string::npos);
+  REQUIRE_FALSE(fs::exists(root + "/beta.txt"));
+
+  e.editor_input_for_test('\n');
+  e.render_for_test();
+  REQUIRE(fs::exists(root + "/beta.txt"));
+  REQUIRE_FALSE(fs::exists(root + "/alpha.txt"));
+
+  // The cursor stayed with the row it renamed.
+  const SidebarRenderCache &cache = e.sidebar_render_cache();
+  REQUIRE(e.sidebar_root_selected_for_test() == false);
+  REQUIRE(cache.rows.size() == 1);
+  REQUIRE(cache.rows[0].name == "beta.txt");
+}
+
+TEST_CASE("Esc drops an inline rename without touching the file", "[jot]")
+{
+  Editor &e = probe_editor();
+  char tmpl[] = "/tmp/jot_inline_rename_esc_XXXXXX";
+  mkdtemp(tmpl);
+  const std::string root = tmpl;
+  write_file(root + "/keep.txt", "one\n");
+
+  e.host().io.open_workspace(root);
+  e.apply_resize_for_test(120, 40);
+  e.render_for_test();
+
+  e.mouse_event_for_test(5, 1, /*bstate=*/1);
+  e.editor_input_for_test('r');
+  for (const char *ch = "zzz"; *ch; ++ch)
+  {
+    e.editor_input_for_test(*ch);
+  }
+  e.editor_input_for_test(27);
+  e.render_for_test();
+
+  REQUIRE(fs::exists(root + "/keep.txt"));
+  REQUIRE(row_text(e, 1).find("zzz") == std::string::npos);
+  REQUIRE(row_text(e, 1).find("keep.txt") != std::string::npos);
+}
+
+TEST_CASE("Renaming a folder happens in its row and moves the tree under it", "[jot]")
+{
+  Editor &e = probe_editor();
+  char tmpl[] = "/tmp/jot_inline_rename_dir_XXXXXX";
+  mkdtemp(tmpl);
+  const std::string root = tmpl;
+  fs::create_directories(root + "/pkg");
+  write_file(root + "/pkg/inside.txt", "one\n");
+  write_file(root + "/top.txt", "two\n");
+
+  e.host().io.open_workspace(root);
+  e.apply_resize_for_test(120, 40);
+  e.render_for_test();
+
+  // Folders sort first, so row 1 is pkg.
+  e.mouse_event_for_test(5, 1, /*bstate=*/1);
+  e.editor_input_for_test('r');
+  for (int i = 0; i < 3; i++)
+  {
+    e.editor_input_for_test(127);
+  }
+  for (const char *ch = "lib"; *ch; ++ch)
+  {
+    e.editor_input_for_test(*ch);
+  }
+  e.editor_input_for_test('\n');
+  e.render_for_test();
+
+  REQUIRE(fs::exists(root + "/lib"));
+  REQUIRE(fs::exists(root + "/lib/inside.txt"));
+  REQUIRE_FALSE(fs::exists(root + "/pkg"));
+  REQUIRE(e.sidebar_render_cache().rows[0].name == "lib");
+}
+
+TEST_CASE("The rename field handles the clipboard chords", "[jot]")
+{
+  Editor &e = probe_editor();
+  char tmpl[] = "/tmp/jot_inline_rename_clip_XXXXXX";
+  mkdtemp(tmpl);
+  const std::string root = tmpl;
+  write_file(root + "/alpha.txt", "one\n");
+
+  e.host().io.open_workspace(root);
+  e.apply_resize_for_test(120, 40);
+  e.render_for_test();
+
+  e.mouse_event_for_test(5, 1, /*bstate=*/1);
+  e.editor_input_for_test('r');
+
+  // Ctrl+A selects the whole name, so typing starts it over.
+  e.editor_input_for_test(1, /*ctrl=*/true);
+  for (const char *ch = "gamma.txt"; *ch; ++ch)
+  {
+    e.editor_input_for_test(*ch);
+  }
+  e.render_for_test();
+  REQUIRE(row_text(e, 1).find("gamma.txt") != std::string::npos);
+  REQUIRE(row_text(e, 1).find("alpha") == std::string::npos);
+
+  // Ctrl+C copies the field; after replacing it, Ctrl+V puts the name back.
+  e.editor_input_for_test(3, /*ctrl=*/true);
+  e.editor_input_for_test(1, /*ctrl=*/true);
+  for (const char *ch = "scratch"; *ch; ++ch)
+  {
+    e.editor_input_for_test(*ch);
+  }
+  e.render_for_test();
+  REQUIRE(row_text(e, 1).find("scratch") != std::string::npos);
+
+  e.editor_input_for_test(1, /*ctrl=*/true);
+  e.editor_input_for_test(22, /*ctrl=*/true);
+  e.render_for_test();
+  REQUIRE(row_text(e, 1).find("gamma.txt") != std::string::npos);
+
+  e.editor_input_for_test('\n');
+  e.render_for_test();
+  REQUIRE(fs::exists(root + "/gamma.txt"));
+  REQUIRE_FALSE(fs::exists(root + "/alpha.txt"));
+}

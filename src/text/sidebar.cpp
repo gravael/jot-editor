@@ -951,6 +951,9 @@ void Editor::render_sidebar()
     // Directories keep their folder glyph baked into the label remainder
     // (theme directory color).
     const bool colored_icon = !row.is_dir && !row.icon.empty() && row.icon_fg >= 0;
+    // The row under an inline rename shows the text being typed in place of its
+    // icon and name, on the cursor's own column.
+    const bool editing_row = sidebar_renaming && idx == file_tree_selected;
     std::string row_label = truncate_cells(row.label, label_max);
     std::string row_name;
     std::string row_icon;
@@ -966,7 +969,21 @@ void Editor::render_sidebar()
                     theme.fg_comment,
                     row_bg);
     }
-    if (colored_icon)
+    if (editing_row)
+    {
+      row_name = truncate_cells(sidebar_rename_input,
+                                std::max(0, label_max - guide_cells));
+      row_name_col = content_x + 1 + guide_cells;
+      // Ctrl+A paints the whole name as selected, so the next key that replaces
+      // it is visible before it is pressed.
+      const int field_bg = sidebar_rename_select_all ? theme.bg_selection : row_bg;
+      ui->draw_text(row_name_col, tree_y + i, row_name, row_fg, field_bg);
+      if (sidebar_rename_select_all)
+      {
+        row_bg = field_bg;
+      }
+    }
+    else if (colored_icon)
     {
       // label layout for files: [guides][glyph][" "][name]
       row_icon = row.icon;
@@ -988,7 +1005,7 @@ void Editor::render_sidebar()
       }
       ui->draw_text(content_x + 1 + guide_cells, tree_y + i, rest, row_fg, row_bg);
     }
-    if (colored_icon)
+    if (colored_icon && !editing_row)
     {
       ui->draw_text(row_icon_col, tree_y + i, row_icon, row_icon_fg, row_bg);
       if (!row_name.empty())
@@ -1016,13 +1033,20 @@ void Editor::render_sidebar()
     }
     r.text = colored_icon ? row_name : text_rest;
     r.text_x = colored_icon ? row_name_col : content_x + 1 + guide_cells;
+    if (editing_row)
+    {
+      // The Lua sidebar paints these rows itself: hand it the text being typed
+      // in the same place the native paint puts it, with no icon beside it.
+      r.text = truncate_cells(sidebar_rename_input, std::max(0, label_max - guide_cells));
+      r.text_x = content_x + 1 + guide_cells;
+    }
     if (!row.guide.empty())
     {
       r.guide = truncate_cells(row.guide, guide_cells);
       r.guide_x = content_x + 1;
       r.guide_fg = theme.fg_comment;
     }
-    if (colored_icon)
+    if (colored_icon && !editing_row)
     {
       r.icon = row_icon;
       r.icon_x = row_icon_col;
