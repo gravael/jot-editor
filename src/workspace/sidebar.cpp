@@ -938,6 +938,30 @@ int Editor::sidebar_section_cursor() const
 void Editor::sidebar_set_cursor(int index)
 {
   file_tree_selected = index - 1;
+  sidebar_reveal_cursor();
+}
+
+void Editor::sidebar_reveal_cursor()
+{
+  // The list shows sidebar_list_rows() rows starting at file_tree_scroll. The
+  // pinned root row above it is not one of them, so the cursor sitting there
+  // (-1) needs no scroll. Without this the cursor walked past the last visible
+  // row and kept going: the selection moved, the window stayed put.
+  if (file_tree_selected < 0)
+  {
+    return;
+  }
+  const int view_h = std::max(1, sidebar_list_rows());
+  const int rows = std::max(0, sidebar_section_row_count() - 1);
+  if (file_tree_selected < file_tree_scroll)
+  {
+    file_tree_scroll = file_tree_selected;
+  }
+  else if (file_tree_selected >= file_tree_scroll + view_h)
+  {
+    file_tree_scroll = file_tree_selected - view_h + 1;
+  }
+  file_tree_scroll = std::clamp(file_tree_scroll, 0, std::max(0, rows - view_h));
 }
 
 void Editor::sidebar_move_cursor(int delta)

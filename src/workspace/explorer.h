@@ -72,6 +72,9 @@ void sidebar_update_hover(int x, int y);
 int sidebar_section_row_count() const;
 int sidebar_section_cursor() const;
 void sidebar_set_cursor(int index);
+// Pulls the window to a cursor that moved out of it: the cursor never leaves
+// the list, and the list follows it down to the last row.
+void sidebar_reveal_cursor();
 // Keyboard cursor: moves down the tree, skipping what a collapsed row hides.
 void sidebar_move_cursor(int delta);
 void sidebar_activate_cursor();
