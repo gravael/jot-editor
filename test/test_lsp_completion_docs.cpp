@@ -3,7 +3,7 @@
 // has to go back with its opaque `data`, or the server cannot identify it.
 #include "core/editor.h"
 #include "lsp/client.h"
-#include "lsp/completion_docs.h"
+#include "text/completion_docs.h"
 #include "lsp/internal.h"
 #include "ui/ui.h"
 #include <catch2/catch_test_macros.hpp>
@@ -137,7 +137,7 @@ TEST_CASE("A parsed completion item keeps its server object", "[jot][lsp]")
 
 TEST_CASE("Completion docs reduce markdown to terminal lines", "[jot][lsp]")
 {
-  const std::vector<std::string> lines = lsp_completion_doc_lines(
+  const std::vector<std::string> lines = completion_doc_lines(
       "### Heading\n"
       "\n"
       "- **bold** and `code`\n"
@@ -158,7 +158,7 @@ TEST_CASE("Completion docs reduce markdown to terminal lines", "[jot][lsp]")
   REQUIRE(lines[6] == "int x = 1;");
 
   const std::vector<std::string> wrapped =
-      lsp_completion_doc_lines("alpha beta gamma delta", 12);
+      completion_doc_lines("alpha beta gamma delta", 12);
   REQUIRE(wrapped == std::vector<std::string>{"alpha beta", "gamma delta"});
 }
 

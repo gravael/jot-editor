@@ -5,6 +5,7 @@ set(JOT_TEXT_SOURCES
   text/clipboard.cpp
   text/buffer_stats.cpp
   text/compile_parse.cpp
+  text/completion_docs.cpp
   text/cursor.cpp
   text/datetime.cpp
   text/duplicate.cpp

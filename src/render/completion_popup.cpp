@@ -2,12 +2,12 @@
 #include "bracket.h"
 #include "column_utils.h"
 #include "core/editor.h"
-#include "lsp/completion_docs.h"
 #include "lsp/matching.h"
 #include "folding.h"
 #include "lua/api/api.h"
 #include "render/gutter.h"
 #include "render/overlay_internal.h"
+#include "text/completion_docs.h"
 #include "ui/text.h"
 #include <cctype>
 #include <cstdio>
@@ -267,7 +267,7 @@ void Editor::render_lsp_completion()
     if (!selected_item.documentation.empty())
     {
       docs_signature = one_line_text(selected_item.detail);
-      docs_lines = lsp_completion_doc_lines(selected_item.documentation, std::max(12, box_w - 2));
+      docs_lines = completion_doc_lines(selected_item.documentation, std::max(12, box_w - 2));
       const int room = docs_signature.empty() ? 6 : 5;
       if ((int)docs_lines.size() > room)
       {

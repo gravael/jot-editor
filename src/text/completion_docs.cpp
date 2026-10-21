@@ -1,6 +1,6 @@
 // Completion documentation, from the markdown servers send to the lines a
 // terminal popup can paint.
-#include "lsp/completion_docs.h"
+#include "text/completion_docs.h"
 
 #include <algorithm>
 #include <cctype>
@@ -146,7 +146,7 @@ namespace
   }
 } // namespace
 
-std::vector<std::string> lsp_completion_doc_lines(const std::string &markdown, int width)
+std::vector<std::string> completion_doc_lines(const std::string &markdown, int width)
 {
   const int w = std::max(8, width);
   std::vector<std::string> out;
