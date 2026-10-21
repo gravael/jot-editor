@@ -37,7 +37,7 @@ namespace HttpFile
     std::string lower_copy(std::string s)
     {
       std::transform(
-          s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
       return s;
     }
 

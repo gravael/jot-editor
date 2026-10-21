@@ -4,9 +4,6 @@
 
 void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int original_ch)
 {
-  // Keep the cursor solid while typing: restart the blink clock and
-  // suspend blinking briefly on every keypress.
-  restart_blink();
   // A keypress is the editor's activity signal for the coding-time chip
   // (extras/coding_time/wiring.cpp): it is where the local total learns the user is
   // here, and it is the WakaTime plugin spec's allowed stand-in for a

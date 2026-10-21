@@ -304,6 +304,16 @@ void Editor::render_status_line()
     right_segments.push_back({sel, theme.fg_status_info, theme.bg_status_info, true, true, 90});
   }
 
+  // The caret count is the one thing a block cursor cannot show: how many
+  // places the next key will land in. One caret is the ordinary state and gets
+  // no chip.
+  if (!show_home_menu && active_buf && !active_buf->extra_carets.empty())
+  {
+    const std::string count =
+        " " + std::to_string(active_buf->extra_carets.size() + 1) + " cursors ";
+    right_segments.push_back({count, theme.fg_status_info, theme.bg_status_info, true, true, 89});
+  }
+
   int diag_error = 0;
   int diag_warning = 0;
   int diag_info = 0;

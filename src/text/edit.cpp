@@ -52,6 +52,73 @@ namespace
     return std::isalnum(c) || c == '_';
   }
 
+  // The span Ctrl+Backspace takes at one caret: the spaces before it, then the
+  // word; at a line start the join to the line above, and nothing at the top of
+  // the file. Shared by the single-caret path and the multi-caret one, so both
+  // delete the same text.
+  void word_span_backwards(const FileBuffer &buf, const Cursor &at, Cursor &from, Cursor &to)
+  {
+    from = at;
+    to = at;
+    if (at.x == 0)
+    {
+      if (at.y > 0)
+      {
+        from = {(int)buf.line(at.y - 1).size(), at.y - 1};
+        to = {0, at.y};
+      }
+      return;
+    }
+    const std::string &line = buf.line(at.y);
+    int start = ui_clamp_to_utf8_boundary(line, at.x);
+    while (start > 0)
+    {
+      const int prev = ui_prev_grapheme_boundary(line, start);
+      if (!ascii_space_at(line, prev))
+        break;
+      start = prev;
+    }
+    while (start > 0)
+    {
+      const int prev = ui_prev_grapheme_boundary(line, start);
+      if (!word_grapheme_at(line, prev))
+        break;
+      start = prev;
+    }
+    if (start == at.x)
+    {
+      start = ui_prev_grapheme_boundary(line, at.x);
+    }
+    from = {start, at.y};
+  }
+
+  // The mirror span for Ctrl+Delete: to the end of the word, or the join to the
+  // next line at a line end.
+  void word_span_forwards(const FileBuffer &buf, const Cursor &at, Cursor &from, Cursor &to)
+  {
+    from = at;
+    to = at;
+    const std::string &line = buf.line(at.y);
+    if (at.x >= (int)line.size())
+    {
+      if (at.y + 1 < (int)buf.line_count())
+      {
+        to = {0, at.y + 1};
+      }
+      return;
+    }
+    int end = at.x;
+    while (end < (int)line.size() && ascii_space_at(line, end))
+      end = ui_next_grapheme_boundary(line, end);
+    while (end < (int)line.size() && word_grapheme_at(line, end))
+      end = ui_next_grapheme_boundary(line, end);
+    if (end == at.x)
+    {
+      end = ui_next_grapheme_boundary(line, at.x);
+    }
+    to = {end, at.y};
+  }
+
   bool is_python_buffer(const FileBuffer &buf)
   {
     return Language::is_python_file(buf.filepath);
@@ -218,7 +285,7 @@ bool Editor::insert_char(char c)
     }
   }
 
-  if (buf.selection.active || !buf.extra_carets.empty())
+  if (has_active_selection())
   {
     delete_selection();
   }
@@ -226,13 +293,10 @@ bool Editor::insert_char(char c)
   bool has_extras = !buf.extra_carets.empty();
   if (has_extras)
   {
-    std::string text(1, c);
-    if (c == '\t')
-    {
-      const std::string &line = buf.line(buf.cursor.y);
-      text = std::string(tab_advance(compute_visual_column(line, buf.cursor.x, tab_size), tab_size),
-                         ' ');
-    }
+    // A tab is as wide as the column it starts at: each caret gets its own run
+    // of spaces rather than the primary's, so a staggered column of carets keeps
+    // its stop positions instead of all landing on the same one.
+    const std::string text(1, c);
     struct CaretEdit
     {
       size_t extra_idx;
@@ -278,13 +342,17 @@ bool Editor::insert_char(char c)
         continue;
       }
 
-      std::string insert = text;
+      std::string insert =
+          c == '\t'
+              ? std::string(tab_advance(compute_visual_column(line, ix, tab_size), tab_size), ' ')
+              : text;
       if (AutoClose::should_insert_pair(c, line, ix))
         insert.push_back(AutoClose::get_closing_bracket(c));
 
       buf.line_mut(e.y).insert(ix, insert);
-      // One character forward, so a caret that opened a pair lands inside it.
-      move_caret(e, e.x + (int)text.size());
+      // One typed character forward, so a caret that opened a pair lands inside
+      // it; a tab steps over the run of spaces it just inserted.
+      move_caret(e, ix + (int)(c == '\t' ? insert.size() : text.size()));
 
       // Carets are reached right to left, so what is already placed on this
       // line sits to the right of the text that just went in and moves with
@@ -435,7 +503,7 @@ void Editor::insert_string(const std::string &str)
   auto &buf = get_buffer();
   if (buf.is_lazy())
     buf.materialize();
-  if (buf.selection.active || !buf.extra_carets.empty())
+  if (has_active_selection())
   {
     delete_selection();
   }
@@ -450,33 +518,25 @@ void Editor::insert_string(const std::string &str)
   }
   else
   {
-    struct CaretPoint
+    std::vector<std::string> lines;
+    size_t start = 0;
+    while (start <= text.size())
     {
-      size_t extra_idx;
-      bool is_primary;
-      int y;
-      int x;
-    };
-    std::vector<CaretPoint> points;
-    points.push_back({0, true, buf.cursor.y, buf.cursor.x});
-    for (size_t i = 0; i < buf.extra_carets.size(); i++)
-      points.push_back({i, false, buf.extra_carets[i].end.y, buf.extra_carets[i].end.x});
-    std::sort(points.begin(),
-              points.end(),
-              [](const CaretPoint &a, const CaretPoint &b)
-              { return a.y > b.y || (a.y == b.y && a.x > b.x); });
-    for (const auto &p : points)
-    {
-      int ix = std::clamp(p.x, 0, (int)buf.line(p.y).size());
-      buf.line_mut(p.y).insert(ix, text);
-      if (p.is_primary)
-        buf.cursor.x = ix + (int)text.size();
-      else
+      const size_t end = text.find('\n', start);
+      std::string line =
+          end == std::string::npos ? text.substr(start) : text.substr(start, end - start);
+      if (!line.empty() && line.back() == '\r')
       {
-        buf.extra_carets[p.extra_idx].end.x = ix + (int)text.size();
-        buf.extra_carets[p.extra_idx].start = buf.extra_carets[p.extra_idx].end;
+        line.pop_back();
       }
+      lines.push_back(line);
+      if (end == std::string::npos)
+      {
+        break;
+      }
+      start = end + 1;
     }
+    insert_block_at_carets(lines);
   }
   buf.modified = true;
   buf.is_placeholder = false;
@@ -590,6 +650,34 @@ void Editor::delete_word_backward()
     return;
   }
 
+  if (!buf.extra_carets.empty())
+  {
+    // One word span per caret, then the one deletion pass the delete keys
+    // already use: the spans come out and every caret lands where its word
+    // started.
+    Cursor from{};
+    Cursor to{};
+    word_span_backwards(buf, buf.cursor, from, to);
+    // An empty span (the top of the file) is still an active selection: it
+    // tells the delete pass there is nothing to take there, where a point caret
+    // would mean "one character this way".
+    buf.selection.start = from;
+    buf.selection.end = to;
+    buf.selection.active = true;
+    for (auto &caret : buf.extra_carets)
+    {
+      Cursor caret_from{};
+      Cursor caret_to{};
+      word_span_backwards(buf, caret.end, caret_from, caret_to);
+      caret.start = caret_from;
+      caret.end = caret_to;
+      caret.active = true;
+    }
+    delete_at_all_carets(false);
+    needs_redraw = true;
+    return;
+  }
+
   if (buf.cursor.x == 0 && buf.cursor.y == 0)
     return;
 
@@ -651,6 +739,28 @@ void Editor::delete_word_forward()
   if (buf.selection.active)
   {
     delete_selection();
+    return;
+  }
+
+  if (!buf.extra_carets.empty())
+  {
+    Cursor from{};
+    Cursor to{};
+    word_span_forwards(buf, buf.cursor, from, to);
+    buf.selection.start = from;
+    buf.selection.end = to;
+    buf.selection.active = true;
+    for (auto &caret : buf.extra_carets)
+    {
+      Cursor caret_from{};
+      Cursor caret_to{};
+      word_span_forwards(buf, caret.end, caret_from, caret_to);
+      caret.start = caret_from;
+      caret.end = caret_to;
+      caret.active = true;
+    }
+    delete_at_all_carets(false);
+    needs_redraw = true;
     return;
   }
 
@@ -971,10 +1081,112 @@ void Editor::new_line()
 {
   if (!edit_allowed())
     return;
-  save_state();
   auto &buf = get_buffer();
   if (buf.is_lazy())
     buf.materialize();
+  if (!buf.extra_carets.empty())
+  {
+    // One line break at every caret, bottom-up so the rows inserted at a lower
+    // caret never move a higher one. A caret whose selection is live splits
+    // where that selection started, the way typing does.
+    if (has_active_selection())
+    {
+      delete_selection();
+    }
+    else
+    {
+      save_state();
+    }
+    const bool auto_indent = option_bool(buf, "auto_indent", this->auto_indent);
+    struct Point
+    {
+      int y = 0;
+      int x = 0;
+      bool primary = false;
+      size_t extra_idx = 0;
+    };
+    std::vector<Point> points;
+    points.push_back({buf.cursor.y, buf.cursor.x, true, 0});
+    for (size_t i = 0; i < buf.extra_carets.size(); i++)
+    {
+      points.push_back({buf.extra_carets[i].end.y, buf.extra_carets[i].end.x, false, i});
+    }
+    std::sort(points.begin(),
+              points.end(),
+              [](const Point &a, const Point &b)
+              { return a.y > b.y || (a.y == b.y && a.x > b.x); });
+
+    for (size_t i = 0; i < points.size(); i++)
+    {
+      Point &p = points[i];
+      std::string &line = buf.line_mut(p.y);
+      const int x = ui_clamp_to_utf8_boundary(line, std::clamp(p.x, 0, (int)line.size()));
+      size_t indent_len = 0;
+      if (auto_indent)
+      {
+        while (indent_len < line.size() && (line[indent_len] == ' ' || line[indent_len] == '\t'))
+        {
+          indent_len++;
+        }
+      }
+      const std::string indent = line.substr(0, indent_len);
+      const std::string remaining = line.substr(x);
+      // Splitting in the middle of a line leaves the text that followed the
+      // caret exactly as it was; at the end of a line the new line takes the
+      // line's own indent.
+      const bool keep_remaining_as_is =
+          x > 0 && !remaining.empty()
+          && remaining.find_first_not_of(" \t") != std::string::npos
+          && !std::isspace(static_cast<unsigned char>(line[x - 1]));
+      const std::string next = keep_remaining_as_is ? remaining : indent + remaining;
+      line = line.substr(0, x);
+      buf.lines.insert(buf.lines.begin() + p.y + 1, next);
+
+      const int old_y = p.y;
+      const int old_x = x;
+      p.y = old_y + 1;
+      p.x = keep_remaining_as_is ? 0 : (int)indent.size();
+      for (size_t j = 0; j < i; j++)
+      {
+        if (points[j].y > old_y)
+        {
+          points[j].y++;
+        }
+        else if (points[j].y == old_y && points[j].x > old_x)
+        {
+          // The text that caret sits in moved to the line just created.
+          points[j].y++;
+          points[j].x = points[j].x - old_x + p.x;
+        }
+      }
+    }
+
+    for (const Point &p : points)
+    {
+      if (p.primary)
+      {
+        buf.cursor = {p.x, p.y};
+        buf.preferred_x = p.x;
+      }
+      else
+      {
+        auto &caret = buf.extra_carets[p.extra_idx];
+        caret.start = {p.x, p.y};
+        caret.end = caret.start;
+        caret.active = false;
+        caret.preferred_x = -1;
+      }
+    }
+    buf.modified = true;
+    ensure_cursor_visible();
+    needs_redraw = true;
+    if (lua_api)
+      lua_api->on_buffer_change(buf.filepath, "");
+    if (!buf.filepath.empty())
+      notify_lsp_change(buf.filepath);
+    return;
+  }
+  save_state();
   // This buffer's own indent width and auto-indent choice when it holds them,
   // else the session's: Enter lands where this buffer's own width says.
   const int tab_size = option_int(buf, "tab_size", this->tab_size);

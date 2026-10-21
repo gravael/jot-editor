@@ -1250,6 +1250,23 @@ in `ext.begin()` selects just `ext`), `Ctrl+D` to select the next occurrence
 dividers, jump
 the minimap viewport, navigate the sidebar, and toggle breakpoints.
 
+**Several carets.** `Ctrl+D` selects the next occurrence of the selection (on a
+bare caret the first press selects the word under it), `Alt+Click` drops a caret
+anywhere, `Alt+drag` draws a box: one caret per row from the press to the
+pointer, every row cut at the same screen columns (a tab counts as the cells it
+paints, and a short row gives what it has), with the pointer's row as the
+primary, `Ctrl+Alt+Up` / `Ctrl+Alt+Down` copy the caret onto the line above or
+below, `Alt+V L` puts one caret on every line of a selection and `Alt+V M`
+selects every occurrence in the file in one step. The caret added last is the
+primary one, so the viewport and the column a vertical motion aims for follow
+the place you just clicked. Every edit acts at every caret and is a single undo
+step: typing, Enter (each caret opens its own line), Backspace/Delete,
+`Ctrl+Backspace` / `Ctrl+Delete`, Tab / Shift+Tab (each caret indents or
+outdents its own line), paste (a one-line paste lands at every caret, and a
+block lands whole at every caret), `Ctrl+/` and `Alt+Backspace`. `Esc` keeps the
+primary and drops the rest, `Ctrl+U` drops only the caret added last, and the
+status line shows `N cursors` while more than one is live.
+
 `Ctrl+click` goes to the definition of the symbol under the pointer, and a
 chain is read per element rather than per cell: in `counter.stored`, `p->field`
 and `outer::thing` the receiver answers for itself, `.`/`->` name the member on
@@ -1287,11 +1304,15 @@ it was entered from, and the F12 binding is rebindable via the usual
 | Shortcut | Action |
 | --- | --- |
 | Typing | Insert text at the cursor |
-| `Esc` | Clear selection / close the active floating surface |
+| `Esc` | Clear extra carets, then the selection / close the active floating surface |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo (`Ctrl+Shift+Z` redoes too) |
 | `Ctrl+A` | Select all |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
 | `Ctrl+D` | Select next occurrence (multi-cursor) |
+| `Alt+Click` | Add a caret at the click |
+| `Alt+drag` | Box selection: one caret per row, cut at the same columns |
+| `Ctrl+Alt+Up` / `Ctrl+Alt+Down` | Add a caret on the line above / below |
+| `Ctrl+U` | Drop the caret added last |
 | `Ctrl+Shift+D` | Duplicate current line |
 | `Ctrl+K` | Delete current line |
 | `Ctrl+/` | Toggle comment (138 languages, per-extension comment markers) |
@@ -1824,7 +1845,7 @@ docs/LUA_API.md for the whole surface.
 
 Built-in defaults include `explorer_width=25`, `minimap_width=15`,
 `tab_size=2`, `show_line_numbers=true`, `rainbow_brackets=true`,
-`relative_line_numbers=true`, `cursor_style=block`, `cursor_blink_ms=500`,
+`relative_line_numbers=true`, `cursor_style=block`,
 `render_fps=120`, `idle_fps=60`, `word_highlight=true`,
 `auto_save=false`, `auto_save_interval_ms=2000`, `lsp_enabled=true`,
 `lsp_change_debounce_ms=120`,
@@ -1872,27 +1893,20 @@ empty), `ai_base_url=`, `ai_key_env=` (the variable the token is read from),
 `ai_stream=true`, `ai_temperature=0.2` and `ai_max_tokens=0` (no limit; the
 Anthropic kind uses 4096 when it is 0, since its API requires one).
 
-The caret is configured with two keys:
-
-- `cursor_style` - `block` (the default) or `bar`, both blinking; `steady_bar` /
-  `steady_block` keep that shape without blinking. The shape is emitted with the
-  terminal's steady DECSCUSR form in the TUI and drawn directly in the GUI.
-- `cursor_blink_ms` - half of the blink cycle, in milliseconds: the caret is
-  visible for that long, then hidden for the same. `0` makes it solid. The
-  phase is jot's own clock, shared by the terminal and GUI frontends. Typing
-  lands it solid and holds it there for 700 ms, and the cycle runs from the end
-  of that pause, so the half after it is a whole one rather than whatever
-  fragment a keystroke-timed clock had left. A mouse click is not a typing
-  burst: it re-anchors the phase with no hold, so the caret shows at the clicked
-  cell and blinks a normal half from there. A hidden caret is put back on its
-  own cell first and hidden second: the terminal's cursor is still *somewhere*
-  while DECTCEM hides it, and left at the last cell a row write moved it to (the
-  bottom-right corner of the status row) it flashed up there whenever the
-  terminal repainted the cursor on its own. The same rule covers the size probe
-  that reads the viewport with a cursor-position query: it has to park the cursor
-  in the bottom-right corner to ask, so it hides the cursor for the round trip
-  and puts back exactly the visibility it found, instead of sending the caret to
-  the corner every couple of seconds.
+The caret is solid: it does not blink, in the terminal or the GUI, so the cursor
+never flashes in the middle of a keypress and an idle frame changes nothing.
+`cursor_style` picks its shape, `block` (the default) or `bar`. Both are emitted
+with the terminal's steady DECSCUSR form in the TUI and painted directly by the
+GUI; the old `steady_block` / `steady_bar` spellings are accepted as the same
+two shapes. A hidden caret is put back on its own cell first and hidden second:
+the terminal's cursor is still *somewhere* while DECTCEM hides it, and left at
+the last cell a row write moved it to (the bottom-right corner of the status
+row) it flashed up there whenever the terminal repainted the cursor on its own.
+The same rule covers the size probe that reads the viewport with a
+cursor-position query: it has to park the cursor in the bottom-right corner to
+ask, so it hides the cursor for the round trip and puts back exactly the
+visibility it found, instead of sending the caret to the corner every couple of
+seconds.
 
 The mouse wheel can scroll smoothly. `smooth_scroll` is off by default - the
 wheel jumps a notch per event, as it always has - and `smooth_scroll=true`

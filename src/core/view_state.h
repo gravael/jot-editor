@@ -11,8 +11,8 @@
 
 // How the editor presents itself right now: the layout metrics the renderer
 // reads (status line height, indent guides, line numbers), the paint caches
-// (inline colour spans and their variable definitions), the blink clock, the
-// theme in force, the message line and the dirty flag a frame waits on.
+// (inline colour spans and their variable definitions), the theme in force,
+// the message line and the dirty flag a frame waits on.
 //
 // Split out of editor_state.h (which is now the umbrella over src/core/);
 // the members and their comments moved verbatim.
@@ -47,15 +47,6 @@ struct ViewState
   std::uint64_t colorizer_defs_version = 0;
   std::string colorizer_defs_path;
   bool colorizer_defs_dirty = true;
-
-  // One software blink clock for the terminal cursor and the extra-caret
-  // highlights: anchor in steady-clock ms, the end of the input pause that
-  // keeps the cursor solid (the cycle runs from there, so the half after it is
-  // whole), and the effective visibility applied to both. See ui/cursor_blink.h
-  // for the phase itself.
-  long long blink_anchor_ms;
-  long long blink_suspend_until_ms;
-  bool blink_visible = false;
 
   // The two time labels the last frame asked to paint: the local wall clock and
   // the coding-time chip. The frame loop compares freshly formatted labels

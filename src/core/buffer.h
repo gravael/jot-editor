@@ -71,6 +71,10 @@ struct Selection
   Cursor start;
   Cursor end;
   bool active;
+  // The column a vertical motion aims for, when the caret had to clamp to a
+  // shorter line: without it, stepping down through a short line pulls every
+  // caret in a column to that line's end. -1 = none, use `end.x`.
+  int preferred_x = -1;
 };
 
 struct GlobalMark

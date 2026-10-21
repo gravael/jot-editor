@@ -23,6 +23,11 @@ struct InputState
   int mouse_press_buf_x = 0;
   int mouse_press_buf_y = 0;
   bool mouse_drag_started = false;
+  // Alt+drag box selection: live from the press that started it until the
+  // button comes back up, with the cell the drag started on. A box needs the
+  // pointer to move before it means anything; a plain Alt+click stays one caret.
+  bool mouse_box_selecting = false;
+  Cursor mouse_box_anchor{0, 0};
 
   // Double-click detection per surface: the last press time/position, and how
   // many presses landed in a row (2 = word, 3 = line).

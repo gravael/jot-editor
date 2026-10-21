@@ -333,6 +333,13 @@ bool Editor::execute_ex_command_tail(const std::string &lcmd,
   {
     keep_primary_selection();
   }
+  else if (lcmd == "droplastcaret" || lcmd == "uncaret")
+  {
+    if (!drop_last_caret())
+    {
+      set_message("Only one cursor");
+    }
+  }
   else if (lcmd == "rotatecaret" || lcmd == "rotateselection")
   {
     const std::string arg_l = trim_copy(arg);

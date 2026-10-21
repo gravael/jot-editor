@@ -211,6 +211,7 @@ namespace
         {"nextclass", "Navigation", "Go to the next class or type", 68},
         {"prevclass", "Navigation", "Go to the previous class or type", 67},
         {"keepprimary", "Selection", "Keep only the primary selection", 71},
+        {"droplastcaret", "Selection", "Drop the caret added last", 68},
         {"rotatecaret", "Selection", "Make the next selection the primary one", 69},
         {"addcaretbelow", "Selection", "Copy the selection onto the line below", 70},
         {"addcaretabove", "Selection", "Copy the selection onto the line above", 69},

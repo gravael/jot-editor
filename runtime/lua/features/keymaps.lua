@@ -101,6 +101,14 @@ jot.keymap.set("Alt+V b", ":addcaretbelow", "Add a cursor on the line below")
 jot.keymap.set("Alt+V a", ":addcaretabove", "Add a cursor on the line above")
 jot.keymap.set("Alt+V l", ":splitlines", "One cursor per line of the selection")
 jot.keymap.set("Alt+V m", ":selectoccurrences", "Every occurrence becomes a cursor")
+-- VS Code's caret chords, on the keys its users reach for. Ctrl+U is also the
+-- update chip's key and features/update.lua loads after this file: while an
+-- update is waiting, Ctrl+U runs that instead. Ctrl+Shift+L keeps its own
+-- meaning (select the current line, handled natively) rather than becoming a
+-- second chord for :selectoccurrences -- Alt+V M is that one.
+jot.keymap.set("Ctrl+Alt+Up", ":addcaretabove", "Add a cursor on the line above")
+jot.keymap.set("Ctrl+Alt+Down", ":addcaretbelow", "Add a cursor on the line below")
+jot.keymap.set("Ctrl+U", ":droplastcaret", "Drop the caret added last")
 -- The two selections that come up while reading rather than while deciding:
 -- the word the caret is on and the whole line. They are the shapes an operator
 -- is then pointed at (Alt+D w already names the word as an object), so both

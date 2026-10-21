@@ -73,7 +73,6 @@ local M = {
   completion_rich_labels = { label = "Completion: rich labels", type = "bool" },
   cpp_definitions = { label = "C++ definition checks", type = "bool" },
   cpp_dim_inactive = { label = "Dim inactive #ifdef branches", type = "bool" },
-  cursor_blink_ms = { label = "Cursor blink (ms)", type = "int", step = 50, min = 0, max = 5000 },
   cursor_style = { label = "Cursor style", type = "enum", options = {"block", "bar"} },
   debugger_height = { label = "Debugger panel height", type = "int", step = 1, min = 6, max = 24 },
   decorations_inline_diagnostics = { label = "Inline diagnostics", type = "bool" },

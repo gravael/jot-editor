@@ -41,6 +41,14 @@ void clamp_carets(FileBuffer &buf);
 // drop rows under positions that were valid a moment ago, and the selection is
 // not covered by clamp_carets: Tab walks the selected rows and indexes them.
 void clamp_buffer_positions(FileBuffer &buf);
+// Runs one motion on the primary and on every extra caret, each from its own
+// point, so a column of carets keeps its shape instead of only the primary
+// moving. `motion` gets the column to aim for and returns where that caret
+// lands; `keep_goal_column` is false for the text motions (whose target is a
+// position, not a column) and true for a vertical step.
+void move_all_carets(const std::function<Cursor(const FileBuffer &, const Cursor &, int)> &motion,
+                     bool extend_selection,
+                     bool keep_goal_column);
 void move_word_forward(bool extend_selection = false);
 void move_word_backward(bool extend_selection = false);
 void move_to_line_smart_start(bool extend_selection = false);
@@ -59,6 +67,14 @@ void select_current_line();
 // is this with a count of one.
 void select_lines(int count);
 void clear_selection();
+// Drops the caret added most recently: the current primary goes and the last
+// extra becomes primary again, so a stray Alt+click or an overgrown Ctrl+D is
+// one key back (VS Code's Ctrl+U).
+bool drop_last_caret();
+// Whether the primary or any extra caret holds a selection. Only that state
+// replaces text; a point caret must not eat the character before it when you
+// type or paste.
+bool has_active_selection();
 
 void open_file(const std::string &path, bool preview = false);
 void finish_open_file(FileBuffer fb, const std::string &path_to_open, bool preview);

@@ -127,7 +127,6 @@ bool Editor::handle_pane_tab_mouse(
     pane_tab_hover_pane = -1;
     pane_tab_hover_index = -1;
     focus_state = FOCUS_EDITOR;
-    restart_blink_pointer();
     needs_redraw = true;
     return true;
   }
@@ -146,7 +145,6 @@ bool Editor::handle_pane_tab_mouse(
     pane_tab_drag_moved = false;
     pane_tab_drop = PaneTabDrop{};
     focus_state = FOCUS_EDITOR;
-    restart_blink_pointer();
     needs_redraw = true;
     return true;
   }

@@ -1,26 +1,13 @@
+#include "column_utils.h"
 #include "core/editor.h"
 #include "lua/api/api.h"
 #include "ui/text.h"
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 
 namespace
 {
   constexpr int kMaxExtraCarets = 31;
-
-  // How long input keeps the caret solid before the blink cycle restarts. Vim's
-  // blinkwait, at its GUI default: a burst of typing never sees a blink land
-  // between keys, and a pause to read lets the blink start.
-  constexpr long long kBlinkHoldMs = 700;
-
-  // Now on the millisecond clock the blink phase is measured in.
-  long long blink_now_ms()
-  {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-  }
 
   bool is_word_byte(char c)
   {
@@ -97,25 +84,6 @@ namespace
 bool Editor::multicursor_active()
 {
   return !get_buffer().extra_carets.empty();
-}
-
-void Editor::restart_blink()
-{
-  blink_anchor_ms = blink_now_ms();
-  blink_suspend_until_ms = blink_anchor_ms + kBlinkHoldMs;
-  blink_visible = true;
-  needs_redraw = true;
-}
-
-// A pointer move is not a typing burst: there is nothing to keep the caret
-// solid through, and sitting out the hold made the blink look like it had
-// stopped. The caret shows at the new home and keeps the ordinary rhythm.
-void Editor::restart_blink_pointer()
-{
-  blink_anchor_ms = blink_now_ms();
-  blink_suspend_until_ms = 0;
-  blink_visible = true;
-  needs_redraw = true;
 }
 
 // Deletes at every caret, bottom-up so earlier row shifts never invalidate
@@ -327,6 +295,157 @@ bool Editor::delete_at_all_carets(bool forward)
   return true;
 }
 
+void Editor::select_box(const Cursor &anchor, const Cursor &corner)
+{
+  auto &buf = get_buffer();
+  if (buf.is_lazy())
+  {
+    buf.materialize();
+  }
+  if (buf.line_count() == 0)
+  {
+    return;
+  }
+
+  const int last_line = (int)buf.line_count() - 1;
+  const int anchor_y = std::clamp(anchor.y, 0, last_line);
+  const int corner_y = std::clamp(corner.y, 0, last_line);
+  const int top = std::min(anchor_y, corner_y);
+  const int bottom = std::max(anchor_y, corner_y);
+  const int tab = option_int(buf, "tab_size", this->tab_size);
+
+  // Visual columns, not byte columns: the box is a rectangle on screen, so a
+  // tab or a wide glyph on one row must not tilt it on the others.
+  const int anchor_x = std::clamp(anchor.x, 0, (int)buf.line(anchor_y).size());
+  const int corner_x = std::clamp(corner.x, 0, (int)buf.line(corner_y).size());
+  const int anchor_visual = compute_visual_column(buf.line(anchor_y), anchor_x, tab);
+  const int corner_visual = compute_visual_column(buf.line(corner_y), corner_x, tab);
+  const int lo_visual = std::min(anchor_visual, corner_visual);
+  // The cell under the pointer belongs to the box: a drag across one cell
+  // selects that cell's character rather than an empty span.
+  const int hi_visual = std::max(anchor_visual, corner_visual) + 1;
+
+  Selection primary{};
+  std::vector<Selection> extras;
+  for (int y = top; y <= bottom; y++)
+  {
+    const std::string &line = buf.line(y);
+    const int len = (int)line.size();
+    const int start = std::clamp(visual_to_logical_column(line, lo_visual, tab), 0, len);
+    const int end = std::clamp(visual_to_logical_column(line, hi_visual, tab), start, len);
+    Selection sel{{start, y}, {end, y}, end > start};
+    if (y == corner_y)
+    {
+      primary = sel;
+      continue;
+    }
+    if ((int)extras.size() >= kMaxExtraCarets)
+    {
+      break;
+    }
+    extras.push_back(sel);
+  }
+
+  buf.extra_carets = std::move(extras);
+  buf.selection = primary;
+  // The caret sits at the edge the pointer is on, as it does for a text
+  // selection: rightward and straight-down drags end at the box's right edge,
+  // leftward and straight-up ones at its left edge.
+  buf.cursor = corner_visual < anchor_visual ? primary.start : primary.end;
+  buf.preferred_x = buf.cursor.x;
+  ensure_cursor_visible(false);
+  needs_redraw = true;
+}
+
+void Editor::insert_block_at_carets(const std::vector<std::string> &lines)
+{
+  auto &buf = get_buffer();
+  if (lines.empty())
+  {
+    return;
+  }
+  struct Target
+  {
+    int y = 0;
+    int x = 0;
+    size_t extra_idx = 0;
+    bool primary = false;
+  };
+  std::vector<Target> targets;
+  targets.push_back({buf.cursor.y, buf.cursor.x, 0, true});
+  for (size_t i = 0; i < buf.extra_carets.size(); i++)
+  {
+    targets.push_back({buf.extra_carets[i].end.y, buf.extra_carets[i].end.x, i, false});
+  }
+  std::sort(targets.begin(),
+            targets.end(),
+            [](const Target &a, const Target &b)
+            { return a.y > b.y || (a.y == b.y && a.x > b.x); });
+
+  const int pasted_rows = (int)lines.size() - 1;
+  for (size_t i = 0; i < targets.size(); i++)
+  {
+    Target &t = targets[i];
+    std::string &line_ref = buf.line_mut(t.y);
+    const int insert_x = std::clamp(t.x, 0, (int)line_ref.size());
+    const std::string suffix = line_ref.substr(insert_x);
+    line_ref.erase(insert_x);
+    line_ref += lines.front();
+    if (pasted_rows == 0)
+    {
+      line_ref += suffix;
+    }
+
+    int insert_y = t.y + 1;
+    for (int row = 1; row <= pasted_rows; row++)
+    {
+      std::string next = lines[(size_t)row];
+      if (row == pasted_rows)
+      {
+        next += suffix;
+      }
+      buf.lines.insert(buf.lines.begin() + insert_y, next);
+      insert_y++;
+    }
+
+    // That caret, and the copies already pasted below it, have moved with the
+    // rows that went in; a caret sharing this row to the right moves with the
+    // text its own insert put there.
+    const int old_y = t.y;
+    t.y = old_y + pasted_rows;
+    t.x = pasted_rows == 0 ? insert_x + (int)lines.front().length()
+                           : (int)lines.back().length();
+    for (size_t j = 0; j < i; j++)
+    {
+      if (targets[j].y > old_y)
+      {
+        targets[j].y += pasted_rows;
+      }
+      else if (targets[j].y == old_y && targets[j].x > insert_x)
+      {
+        targets[j].x += (int)lines.front().length();
+      }
+    }
+  }
+
+  for (const Target &t : targets)
+  {
+    if (t.primary)
+    {
+      buf.cursor = {t.x, t.y};
+      buf.preferred_x = t.x;
+    }
+    else
+    {
+      auto &caret = buf.extra_carets[t.extra_idx];
+      caret.start = {t.x, t.y};
+      caret.end = caret.start;
+      caret.active = false;
+      caret.preferred_x = -1;
+    }
+  }
+}
+
 void Editor::delete_selection_for_test()
 {
   delete_selection();
@@ -412,6 +531,43 @@ void Editor::clear_extra_carets()
   needs_redraw = true;
 }
 
+bool Editor::has_active_selection()
+{
+  auto &buf = get_buffer();
+  if (buf.selection.active)
+  {
+    return true;
+  }
+  for (const auto &caret : buf.extra_carets)
+  {
+    if (caret.active)
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Editor::drop_last_caret()
+{
+  auto &buf = get_buffer();
+  if (buf.extra_carets.empty())
+  {
+    return false;
+  }
+  // The newest caret is the primary (Ctrl+D and the add-caret commands make the
+  // new one primary and push the old one onto the list), so the last extra is
+  // what goes back to being the caret.
+  const Selection previous = buf.extra_carets.back();
+  buf.extra_carets.pop_back();
+  buf.selection = previous;
+  buf.cursor = previous.active ? previous.end : previous.start;
+  buf.preferred_x = buf.cursor.x;
+  ensure_cursor_visible();
+  needs_redraw = true;
+  return true;
+}
+
 bool Editor::add_caret_at(int line_y, int x)
 {
   auto &buf = get_buffer();
@@ -427,10 +583,18 @@ bool Editor::add_caret_at(int line_y, int x)
   Selection candidate{pos, pos, false};
   if (caret_present(buf, candidate))
     return false;
-  buf.extra_carets.push_back(candidate);
+  // The caret that was there becomes the extra and the click becomes primary,
+  // the way a second selection looks in helix. Pushing the clicked point alone
+  // left the old caret nowhere and put two carets on one cell.
+  Selection previous{buf.selection.start, buf.selection.end, buf.selection.active};
+  if (!buf.selection.active)
+  {
+    previous = {buf.cursor, buf.cursor, false};
+  }
+  buf.extra_carets.push_back(previous);
+  buf.selection = candidate;
   buf.cursor = pos;
   buf.preferred_x = pos.x;
-  restart_blink();
   ensure_cursor_visible();
   needs_redraw = true;
   return true;
@@ -512,7 +676,6 @@ bool Editor::select_next_occurrence()
           buf.selection.active = true;
           buf.cursor = candidate.end;
           buf.preferred_x = buf.cursor.x;
-          restart_blink();
           ensure_cursor_visible();
           needs_redraw = true;
           return true;
@@ -602,7 +765,6 @@ bool Editor::rotate_primary_selection(int direction)
     buf.cursor = buf.selection.start;
   }
   buf.preferred_x = buf.cursor.x;
-  restart_blink();
   ensure_cursor_visible();
   needs_redraw = true;
   return true;
@@ -652,7 +814,6 @@ bool Editor::add_caret_on_adjacent_line(int direction)
   buf.selection = borrowed;
   buf.cursor = borrowed.active ? borrowed.end : borrowed.start;
   buf.preferred_x = buf.cursor.x;
-  restart_blink();
   ensure_cursor_visible();
   needs_redraw = true;
   return true;
@@ -717,7 +878,6 @@ bool Editor::split_selection_on_newlines()
   buf.selection.active = false;
   buf.cursor = buf.selection.start;
   buf.preferred_x = buf.cursor.x;
-  restart_blink();
   ensure_cursor_visible();
   set_message("Split into " + std::to_string(buf.extra_carets.size() + 1) + " cursors");
   needs_redraw = true;
@@ -806,7 +966,6 @@ bool Editor::select_all_occurrences()
   buf.selection = found.back();
   buf.cursor = buf.selection.end;
   buf.preferred_x = buf.cursor.x;
-  restart_blink();
   ensure_cursor_visible();
   set_message("Selected " + std::to_string(buf.extra_carets.size() + 1) + " occurrences");
   needs_redraw = true;
@@ -879,7 +1038,6 @@ bool Editor::select_word_at_cursor()
   buf.selection.active = true;
   buf.cursor = buf.selection.end;
   buf.preferred_x = buf.cursor.x;
-  restart_blink();
   needs_redraw = true;
   return true;
 }

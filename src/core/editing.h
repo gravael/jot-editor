@@ -241,15 +241,16 @@ private:
   // selection), every active extra-caret span, and every inactive point
   // caret. Backs the delete/backspace keys while multi-cursor is active.
   bool delete_at_all_carets(bool forward);
-  // Restarts the blink clock (cursor and carets show immediately) and
-  // suspends blinking for a short window, so the cursor stays solid right
-  // after any input instead of blinking mid-keystroke.
-  void restart_blink();
-  // Restarts the blink clock for a pointer move. The caret shows at its new
-  // home and then keeps the ordinary rhythm: a click is not a typing burst, so
-  // there is nothing to stay solid through, and the typing hold made the blink
-  // look like it stopped instead of restarting.
-  void restart_blink_pointer();
+  // Alt+drag: a rectangle of selections, one per row between the cell the drag
+  // started on and the cell the pointer is over. Columns are visual, so a tab
+  // or a wide glyph on one row does not shift the box on the others; the row
+  // under the pointer stays the primary one.
+  void select_box(const Cursor &anchor, const Cursor &corner);
+  // Inserts a block (one entry per line) at every caret, bottom-up so the rows
+  // added at a lower caret never move a higher one. Each caret lands at the end
+  // of the copy it inserted; text that followed a caret stays after its block.
+  // Callers have already run the selections out with delete_selection().
+  void insert_block_at_carets(const std::vector<std::string> &lines);
   void delete_word_backward();
   void delete_word_forward();
   void delete_selection();

@@ -45,7 +45,10 @@ namespace
   }
 } // namespace
 
-void Editor::move_cursor(int dx, int dy, bool extend_selection)
+void Editor::move_all_carets(
+    const std::function<Cursor(const FileBuffer &, const Cursor &, int)> &motion,
+    bool extend_selection,
+    bool keep_goal_column)
 {
   auto &buf = get_buffer();
 
@@ -53,63 +56,102 @@ void Editor::move_cursor(int dx, int dy, bool extend_selection)
   {
     clear_selection();
   }
-  if (!extend_selection && !buf.extra_carets.empty())
-  {
-    buf.extra_carets.clear();
-  }
-
   if (extend_selection && !buf.selection.active)
   {
     buf.selection.start = buf.cursor;
     buf.selection.active = true;
   }
 
-  int max_y = buf.line_count() > 0 ? (int)buf.line_count() - 1 : 0;
+  const auto apply = [&](const Cursor &from, int goal, Cursor &out)
+  {
+    out = motion(buf, from, goal);
+    out.y = std::max(0, std::min((int)buf.line_count() - 1, out.y));
+    out.x = ui_clamp_to_utf8_boundary(buf.line(out.y), out.x);
+  };
 
-  if (dy != 0 && dx == 0)
-  {
-    int target_y =
-        Folding::advance_visible_lines(buf.fold_ranges, buf.cursor.y, dy, (int)buf.line_count());
-    int desired_x = std::max(buf.cursor.x, std::max(0, buf.preferred_x));
-    buf.cursor.y = target_y;
-    int line_len = (int)buf.line(buf.cursor.y).length();
-    buf.cursor.x = ui_clamp_to_utf8_boundary(buf.line(buf.cursor.y), std::min(desired_x, line_len));
-  }
-  else
-  {
-    buf.cursor.y = std::max(0, std::min(max_y, buf.cursor.y + dy));
-    const std::string &line = buf.line(buf.cursor.y);
-    if (dx > 0 && dy == 0)
-    {
-      for (int i = 0; i < dx; i++)
-        buf.cursor.x = ui_next_grapheme_boundary(line, buf.cursor.x);
-    }
-    else if (dx < 0 && dy == 0)
-    {
-      for (int i = 0; i < -dx; i++)
-        buf.cursor.x = ui_prev_grapheme_boundary(line, buf.cursor.x);
-    }
-    else
-    {
-      buf.cursor.x = ui_clamp_to_utf8_boundary(line, buf.cursor.x + dx);
-    }
-    // Horizontal movement (or mixed dx/dy) sets new preferred column.
-    buf.preferred_x = buf.cursor.x;
-  }
-  clamp_cursor(get_pane().buffer_id);
-  if (dy == 0 && dx == 0)
-  {
-    buf.preferred_x = buf.cursor.x;
-  }
-  ensure_cursor_visible();
-
+  Cursor moved{};
+  apply(buf.cursor, std::max(buf.cursor.x, std::max(0, buf.preferred_x)), moved);
+  buf.cursor = moved;
+  buf.preferred_x = keep_goal_column ? std::max(buf.preferred_x, buf.cursor.x) : buf.cursor.x;
   if (extend_selection)
   {
     buf.selection.end = buf.cursor;
   }
+  else
+  {
+    buf.selection.start = buf.cursor;
+  }
+
+  // Each extra caret runs the same motion from its own point, with the column
+  // it was aiming for: a caret clamped to a short line does not forget the
+  // column the user was building.
+  for (auto &caret : buf.extra_carets)
+  {
+    const Cursor from = caret.end;
+    const int goal = caret.preferred_x >= 0 ? std::max(from.x, caret.preferred_x) : from.x;
+    apply(from, goal, moved);
+    if (extend_selection)
+    {
+      if (!caret.active)
+      {
+        caret.start = from;
+        caret.active = true;
+      }
+      caret.end = moved;
+      caret.preferred_x = keep_goal_column ? std::max(goal, moved.x) : moved.x;
+    }
+    else
+    {
+      caret.start = moved;
+      caret.end = moved;
+      caret.active = false;
+      caret.preferred_x = keep_goal_column ? goal : moved.x;
+    }
+  }
+
+  clamp_cursor(get_pane().buffer_id);
+  ensure_cursor_visible();
   needs_redraw = true;
   if (lua_api)
     lua_api->fire_autocmd("CursorMoved", buf.filepath, current_buffer);
+}
+
+void Editor::move_cursor(int dx, int dy, bool extend_selection)
+{
+  auto &buf = get_buffer();
+  const int max_y = buf.line_count() > 0 ? (int)buf.line_count() - 1 : 0;
+  const bool vertical = dy != 0 && dx == 0;
+  move_all_carets(
+      [&](const FileBuffer &b, const Cursor &p, int goal)
+      {
+        Cursor out = p;
+        if (vertical)
+        {
+          out.y = Folding::advance_visible_lines(b.fold_ranges, p.y, dy, (int)b.line_count());
+          const int line_len = (int)b.line(out.y).length();
+          out.x = ui_clamp_to_utf8_boundary(b.line(out.y), std::min(goal, line_len));
+          return out;
+        }
+        out.y = std::max(0, std::min(max_y, p.y + dy));
+        const std::string &line = b.line(out.y);
+        if (dx > 0 && dy == 0)
+        {
+          for (int i = 0; i < dx; i++)
+            out.x = ui_next_grapheme_boundary(line, out.x);
+        }
+        else if (dx < 0 && dy == 0)
+        {
+          for (int i = 0; i < -dx; i++)
+            out.x = ui_prev_grapheme_boundary(line, out.x);
+        }
+        else
+        {
+          out.x = ui_clamp_to_utf8_boundary(line, out.x + dx);
+        }
+        return out;
+      },
+      extend_selection,
+      vertical);
 }
 
 void Editor::clamp_cursor(int buffer_id)
@@ -297,246 +339,201 @@ void Editor::reveal_cursor_centered()
 // punctuation, the end of the line, blank lines), and stopping on the first
 // character of what it found. A caret sitting on a separator moves to the word
 // after it, and one with nothing after it ends at the last line's end.
+namespace
+{
+  Cursor word_forward_from(const FileBuffer &buf, const Cursor &from)
+  {
+    const int line_count = (int)buf.line_count();
+    Cursor out = from;
+    out.y = std::clamp(out.y, 0, line_count - 1);
+    out.x = ui_clamp_to_utf8_boundary(buf.line(out.y), out.x);
+
+    int x = out.x;
+    int y = out.y;
+
+    // Leave the word the caret is standing on, hump by hump.
+    while (!word_separator_at(buf.line(y), x))
+    {
+      const int next = ui_next_grapheme_boundary(buf.line(y), x);
+      if (next <= x)
+        break;
+      const bool boundary = word_separator_at(buf.line(y), next)
+                            || subword_break_between(buf.line(y), x, next);
+      x = next;
+      if (boundary)
+        break;
+    }
+
+    // Cross the separator run -- lines, indentation and blank lines included --
+    // to the next word. A file that runs out of words leaves the caret at its end.
+    while (true)
+    {
+      const std::string &line = buf.line(y);
+      while (x < (int)line.size() && word_separator_at(line, x))
+        x = ui_next_grapheme_boundary(line, x);
+      if (x < (int)line.size())
+        break;
+      const int next_y = Folding::advance_visible_lines(buf.fold_ranges, y, 1, line_count);
+      if (next_y == y)
+      {
+        x = (int)line.size();
+        break;
+      }
+      y = next_y;
+      x = 0;
+    }
+
+    out.x = x;
+    out.y = y;
+    return out;
+  }
+
+  // Backward word motion: the start of the word before the caret, in the same
+  // sense -- backwards over separators (the start of the line and blank lines
+  // included), then back to the start of the word, hump by hump. From inside a
+  // word this reaches that word's own start, which is what makes it the mirror of
+  // the motion above.
+  Cursor word_backward_from(const FileBuffer &buf, const Cursor &from)
+  {
+    const int line_count = (int)buf.line_count();
+    Cursor out = from;
+    out.y = std::clamp(out.y, 0, line_count - 1);
+    out.x = ui_clamp_to_utf8_boundary(buf.line(out.y), out.x);
+
+    int x = out.x;
+    int y = out.y;
+
+    // Cross separators (and line starts) leftwards, stopping on the first word
+    // character, which is the end of the previous word.
+    while (true)
+    {
+      if (x == 0)
+      {
+        const int prev_y = Folding::advance_visible_lines(buf.fold_ranges, y, -1, line_count);
+        if (prev_y == y)
+          break; // the start of the buffer: nowhere left to go
+        y = prev_y;
+        x = (int)buf.line(y).size();
+        continue;
+      }
+      const int prev = ui_prev_grapheme_boundary(buf.line(y), x);
+      if (!word_separator_at(buf.line(y), prev))
+      {
+        x = prev;
+        break;
+      }
+      x = prev;
+    }
+
+    // Then walk back to the start of that word's own hump.
+    while (x > 0)
+    {
+      const int prev = ui_prev_grapheme_boundary(buf.line(y), x);
+      if (word_separator_at(buf.line(y), prev) || subword_break_between(buf.line(y), prev, x))
+        break;
+      x = prev;
+    }
+
+    out.x = x;
+    out.y = y;
+    return out;
+  }
+} // namespace
+
 void Editor::move_word_forward(bool extend_selection)
 {
-  auto &buf = get_buffer();
-  Cursor anchor = buf.cursor;
-  const int line_count = (int)buf.line_count();
-  if (line_count <= 0)
+  if ((int)get_buffer().line_count() <= 0)
     return;
-
-  buf.cursor.y = std::clamp(buf.cursor.y, 0, line_count - 1);
-  buf.cursor.x = ui_clamp_to_utf8_boundary(buf.line(buf.cursor.y), buf.cursor.x);
-
-  int x = buf.cursor.x;
-  int y = buf.cursor.y;
-
-  // Leave the word the caret is standing on, hump by hump.
-  while (!word_separator_at(buf.line(y), x))
-  {
-    const int next = ui_next_grapheme_boundary(buf.line(y), x);
-    if (next <= x)
-      break;
-    const bool boundary = word_separator_at(buf.line(y), next)
-                          || subword_break_between(buf.line(y), x, next);
-    x = next;
-    if (boundary)
-      break;
-  }
-
-  // Cross the separator run -- lines, indentation and blank lines included --
-  // to the next word. A file that runs out of words leaves the caret at its end.
-  while (true)
-  {
-    const std::string &line = buf.line(y);
-    while (x < (int)line.size() && word_separator_at(line, x))
-      x = ui_next_grapheme_boundary(line, x);
-    if (x < (int)line.size())
-      break;
-    const int next_y = Folding::advance_visible_lines(buf.fold_ranges, y, 1, line_count);
-    if (next_y == y)
-    {
-      x = (int)line.size();
-      break;
-    }
-    y = next_y;
-    x = 0;
-  }
-
-  buf.cursor.x = x;
-  buf.cursor.y = y;
-  clamp_cursor(get_pane().buffer_id);
-  buf.preferred_x = buf.cursor.x;
-  ensure_cursor_visible();
-  if (extend_selection)
-  {
-    if (!buf.selection.active)
-    {
-      buf.selection.start = anchor;
-      buf.selection.active = true;
-    }
-    buf.selection.end = buf.cursor;
-  }
+  move_all_carets([](const FileBuffer &buf, const Cursor &from, int) {
+    return word_forward_from(buf, from);
+  }, extend_selection, false);
 }
 
-// Backward word motion: the start of the word before the caret, in the same
-// sense -- backwards over separators (the start of the line and blank lines
-// included), then back to the start of the word, hump by hump. From inside a
-// word this reaches that word's own start, which is what makes it the mirror of
-// the motion above.
 void Editor::move_word_backward(bool extend_selection)
 {
-  auto &buf = get_buffer();
-  Cursor anchor = buf.cursor;
-  const int line_count = (int)buf.line_count();
-  if (line_count <= 0)
+  if ((int)get_buffer().line_count() <= 0)
     return;
-
-  buf.cursor.y = std::clamp(buf.cursor.y, 0, line_count - 1);
-  buf.cursor.x = ui_clamp_to_utf8_boundary(buf.line(buf.cursor.y), buf.cursor.x);
-
-  int x = buf.cursor.x;
-  int y = buf.cursor.y;
-
-  // Cross separators (and line starts) leftwards, stopping on the first word
-  // character, which is the end of the previous word.
-  while (true)
-  {
-    if (x == 0)
-    {
-      const int prev_y = Folding::advance_visible_lines(buf.fold_ranges, y, -1, line_count);
-      if (prev_y == y)
-        break; // the start of the buffer: nowhere left to go
-      y = prev_y;
-      x = (int)buf.line(y).size();
-      continue;
-    }
-    const int prev = ui_prev_grapheme_boundary(buf.line(y), x);
-    if (!word_separator_at(buf.line(y), prev))
-    {
-      x = prev;
-      break;
-    }
-    x = prev;
-  }
-
-  // Then walk back to the start of that word's own hump.
-  while (x > 0)
-  {
-    const int prev = ui_prev_grapheme_boundary(buf.line(y), x);
-    if (word_separator_at(buf.line(y), prev) || subword_break_between(buf.line(y), prev, x))
-      break;
-    x = prev;
-  }
-
-  buf.cursor.x = x;
-  buf.cursor.y = y;
-  clamp_cursor(get_pane().buffer_id);
-  buf.preferred_x = buf.cursor.x;
-  ensure_cursor_visible();
-  if (extend_selection)
-  {
-    if (!buf.selection.active)
-    {
-      buf.selection.start = anchor;
-      buf.selection.active = true;
-    }
-    buf.selection.end = buf.cursor;
-  }
+  move_all_carets([](const FileBuffer &buf, const Cursor &from, int) {
+    return word_backward_from(buf, from);
+  }, extend_selection, false);
 }
 
 void Editor::move_to_line_smart_start(bool extend_selection)
 {
-  auto &buf = get_buffer();
-  Cursor anchor = buf.cursor;
-
-  const std::string &line = buf.line(buf.cursor.y);
-  int first_non_ws = 0;
-  while (first_non_ws < (int)line.size()
-         && (line[first_non_ws] == ' ' || line[first_non_ws] == '\t'))
-  {
-    first_non_ws++;
-  }
-  if (first_non_ws >= (int)line.size())
-  {
-    first_non_ws = 0;
-  }
-
-  int target_x = (buf.cursor.x == first_non_ws) ? 0 : first_non_ws;
-  buf.cursor.x = target_x;
-  buf.preferred_x = buf.cursor.x;
-  ensure_cursor_visible();
-
-  if (extend_selection)
-  {
-    if (!buf.selection.active)
-    {
-      buf.selection.start = anchor;
-      buf.selection.active = true;
-    }
-    buf.selection.end = buf.cursor;
-  }
+  move_all_carets(
+      [](const FileBuffer &buf, const Cursor &from, int)
+      {
+        const std::string &line = buf.line(from.y);
+        int first_non_ws = 0;
+        while (first_non_ws < (int)line.size()
+               && (line[first_non_ws] == ' ' || line[first_non_ws] == '\t'))
+        {
+          first_non_ws++;
+        }
+        if (first_non_ws >= (int)line.size())
+        {
+          first_non_ws = 0;
+        }
+        Cursor out = from;
+        out.x = (from.x == first_non_ws) ? 0 : first_non_ws;
+        return out;
+      },
+      extend_selection,
+      false);
 }
 
 void Editor::move_to_line_start(bool extend_selection)
 {
-  auto &buf = get_buffer();
-  Cursor anchor = buf.cursor;
-  buf.cursor.x = 0;
-  buf.preferred_x = buf.cursor.x;
-  ensure_cursor_visible();
-  if (extend_selection)
-  {
-    if (!buf.selection.active)
-    {
-      buf.selection.start = anchor;
-      buf.selection.active = true;
-    }
-    buf.selection.end = buf.cursor;
-  }
+  move_all_carets(
+      [](const FileBuffer &, const Cursor &from, int)
+      {
+        Cursor out = from;
+        out.x = 0;
+        return out;
+      },
+      extend_selection,
+      false);
 }
 
 void Editor::move_to_line_end(bool extend_selection)
 {
-  auto &buf = get_buffer();
-  Cursor anchor = buf.cursor;
-  buf.cursor.x = buf.line(buf.cursor.y).length();
-  clamp_cursor(get_pane().buffer_id);
-  buf.preferred_x = buf.cursor.x;
-  ensure_cursor_visible();
-  if (extend_selection)
-  {
-    if (!buf.selection.active)
-    {
-      buf.selection.start = anchor;
-      buf.selection.active = true;
-    }
-    buf.selection.end = buf.cursor;
-  }
+  move_all_carets(
+      [](const FileBuffer &buf, const Cursor &from, int)
+      {
+        Cursor out = from;
+        out.x = (int)buf.line(from.y).length();
+        return out;
+      },
+      extend_selection,
+      false);
 }
 
 void Editor::move_to_file_start(bool extend_selection)
 {
-  auto &buf = get_buffer();
-  Cursor anchor = buf.cursor;
-  buf.cursor.y = 0;
-  buf.cursor.x = 0;
-  buf.preferred_x = buf.cursor.x;
-  ensure_cursor_visible();
-  if (extend_selection)
-  {
-    if (!buf.selection.active)
-    {
-      buf.selection.start = anchor;
-      buf.selection.active = true;
-    }
-    buf.selection.end = buf.cursor;
-  }
+  move_all_carets(
+      [](const FileBuffer &, const Cursor &from, int)
+      {
+        (void)from;
+        return Cursor{0, 0};
+      },
+      extend_selection,
+      false);
 }
 
 void Editor::move_to_file_end(bool extend_selection)
 {
-  auto &buf = get_buffer();
-  Cursor anchor = buf.cursor;
-  if (buf.line_count() == 0)
-  {
-    buf.cursor.y = 0;
-    buf.cursor.x = 0;
-  }
-  else
-  {
-    buf.cursor.y = buf.line_count() - 1;
-    buf.cursor.x = buf.line(buf.cursor.y).length();
-  }
-  buf.preferred_x = buf.cursor.x;
-  ensure_cursor_visible();
-  if (extend_selection)
-  {
-    if (!buf.selection.active)
-    {
-      buf.selection.start = anchor;
-      buf.selection.active = true;
-    }
-    buf.selection.end = buf.cursor;
-  }
+  move_all_carets(
+      [](const FileBuffer &buf, const Cursor &from, int)
+      {
+        if (buf.line_count() == 0)
+        {
+          return Cursor{0, 0};
+        }
+        Cursor out{0, (int)buf.line_count() - 1};
+        out.x = (int)buf.line(out.y).length();
+        (void)from;
+        return out;
+      },
+      extend_selection,
+      false);
 }

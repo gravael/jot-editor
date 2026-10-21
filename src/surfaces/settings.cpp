@@ -73,7 +73,6 @@ namespace
       {"completion_rich_labels", "Completion: rich labels", SettingsEntry::Type::Bool},
       {"completion_align_type", "Completion: align type", SettingsEntry::Type::Bool},
       {"completion_dim_arguments", "Completion: dim arguments", SettingsEntry::Type::Bool},
-      {"cursor_blink_ms", "Cursor blink (ms)", SettingsEntry::Type::Int},
       {"cursor_style", "Cursor style", SettingsEntry::Type::String},
       {"debugger_height", "Debugger panel height", SettingsEntry::Type::Int},
       {"decorations_inline_diagnostics", "Inline diagnostics", SettingsEntry::Type::Bool},
@@ -279,7 +278,6 @@ namespace
   const IntRange kIntRanges[] = {
       {"auto_save_interval_ms", 100, 100, 600000},
       {"bible_context_verses", 1, 0, 10},
-      {"cursor_blink_ms", 50, 0, 5000},
       {"debugger_height", 1, 6, 24},
       {"discord_idle_timeout", 5, 5, 3600},
       {"explorer_width", 1, 16, 200},
@@ -340,8 +338,8 @@ namespace
       "word_wrap",
   };
   const char *const kAppearanceKeys[] = {
-      "color_scheme",       "cursor_blink_ms",
-      "cursor_style",       "gui_font_family",
+      "color_scheme",       "cursor_style",
+      "gui_font_family",
       "gui_font_size",      "gui_ligatures",
       "highlight_cursor_line",
       "minimap_width",      "pane_tabs",

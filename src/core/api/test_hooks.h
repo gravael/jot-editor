@@ -42,6 +42,18 @@ bool select_word_at_cursor();
 // The in-place edits: the word span the caret is on, and the inside of the
 // literal or the bracket pair it is in. Driven here so the span and the
 // caret that follows the erase are pinned without a real terminal.
+void delete_word_backward_for_test()
+{
+  delete_word_backward();
+}
+void delete_word_forward_for_test()
+{
+  delete_word_forward();
+}
+void toggle_comment_for_test()
+{
+  toggle_comment();
+}
 bool delete_word_at_cursor_for_test()
 {
   return delete_word_at_cursor();
@@ -53,6 +65,10 @@ bool change_inside_any_quote_for_test()
 bool change_inside_bracket_for_test()
 {
   return change_inside_bracket();
+}
+void select_box_for_test(int anchor_x, int anchor_y, int corner_x, int corner_y)
+{
+  select_box({anchor_x, anchor_y}, {corner_x, corner_y});
 }
 void delete_selection_for_test();
 void delete_char_for_test(bool forward);
@@ -135,6 +151,16 @@ const std::string &message_for_test() const
 // the real handle_mouse path (pane hit-test, selection, edge-panning).
 void mouse_event_for_test(int x, int y, int bstate);
 void mouse_event_for_test(int x, int y, int bstate, bool ctrl);
+// Alt held: a press seeds a caret and a drag grows it into a box.
+void mouse_alt_event_for_test(int x, int y, int bstate)
+{
+  struct TestMouseEvent
+  {
+    int x, y, bstate;
+    bool ctrl, shift, alt;
+  } ev{x, y, bstate, false, false, true};
+  handle_mouse(&ev);
+}
 // The wheel's own entry point (handle_mouse_input), which the terminal
 // backend calls for a scroll notch -- a separate path from the clicks above,
 // so a modal that swallows the pointer has to be pinned on both.
@@ -154,6 +180,14 @@ void move_word_backward_for_test(bool extend_selection = false)
 {
   move_word_backward(extend_selection);
 }
+void move_cursor_for_test(int dx, int dy, bool extend_selection = false)
+{
+  move_cursor(dx, dy, extend_selection);
+}
+bool drop_last_caret_for_test()
+{
+  return drop_last_caret();
+}
 // One key through the real modeless dispatch, so a case pins which chord a
 // motion is bound to rather than only the motion itself.
 void modeless_input_for_test(int ch, bool ctrl = false, bool shift = false, bool alt = false)
@@ -161,8 +195,8 @@ void modeless_input_for_test(int ch, bool ctrl = false, bool shift = false, bool
   handle_modeless_input(ch, ctrl, shift, alt);
 }
 void render_for_test();
-// One full frame-loop step (the per-frame blink/scheduling logic plus a
-// render), for tests that need to observe behaviour over time.
+// One full frame-loop step (the per-frame scheduling logic plus a render),
+// for tests that need to observe behaviour over time.
 void render_frame_for_test();
 // The frame loop's ask for the repaint that ends the occurrence highlight's
 // typing hold (the method itself is private in api/paint.h): a case drives an
@@ -360,22 +394,6 @@ const SettingsEntry *settings_entry_for_test(const std::string &key) const
       return &e;
   }
   return nullptr;
-}
-// Re-anchors the blink phase without the input-pause hold restart_blink()
-// applies (which would keep the caret solid through the whole measurement).
-// A test that watches the caret flip needs a known phase to start from; this
-// is the clock restart a pointer move uses.
-void reset_blink_phase_for_test()
-{
-  restart_blink_pointer();
-}
-// Moves the end of the input pause without waiting it out: a case that pins
-// the half after a pause would otherwise sit through the real hold first.
-void set_blink_pause_end_for_test(long long until_ms)
-{
-  blink_suspend_until_ms = until_ms;
-  blink_visible = true;
-  needs_redraw = true;
 }
 // The choices drop-down state, and the cells the render pass recorded for a
 // visible row (what the mouse hit test reads).

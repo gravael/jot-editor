@@ -550,11 +550,8 @@ void UI::render()
   constexpr int kSelfHealFrames = 90;
   const bool self_heal = renders_since_full_paint_ >= kSelfHealFrames;
 
-  // Keep intermediate row cursor moves invisible. Only the final cursor
-  // state below should reach the terminal as visible state. Blinking
-  // DECSCUSR shapes are immune to DECTCEM: the blink cycle keeps running
-  // on any compositor while the cursor is hidden, so toggling here can
-  // never stall or desync the blink phase.
+  // Keep intermediate row cursor moves invisible: only the final cursor state
+  // below should reach the terminal as visible state.
   term->hide_cursor();
   term->disable_autowrap();
 
@@ -1128,9 +1125,9 @@ void UI::set_cursor(int x, int y, UICursorShape shape)
 {
   cursor_x = std::clamp(x, 0, std::max(0, width - 1));
   cursor_y = std::clamp(y, 0, std::max(0, height - 1));
-  // Remembered so a later frame that hides the cursor (a menu, the blink's
-  // hidden half) can still park it on the caret instead of on whatever cell the
-  // last row write happened to leave it. See last_caret_x.
+  // Remembered so a later frame that hides the cursor (a menu, a prompt) can
+  // still park it on the caret instead of on whatever cell the last row write
+  // happened to leave it. See last_caret_x.
   last_caret_x = cursor_x;
   last_caret_y = cursor_y;
   cursor_shape = shape;
@@ -1151,19 +1148,6 @@ void UI::reset_cursor_state()
   cursor_shape = UICursorShape::Block;
   cursor_hidden = true;
   cursor_dirty = true;
-}
-
-// Applies the current software-blink visibility to the terminal cursor.
-// The editor drives one blink clock for the terminal cursor and the
-// extra-caret highlights, so everything blinks in phase instead of the
-// terminal's own unsynchronized blink timer.
-void UI::set_cursor_blink_visible(bool visible)
-{
-  if (visible != cursor_blink_visible)
-  {
-    cursor_blink_visible = visible;
-    cursor_dirty = true;
-  }
 }
 
 // Where the cursor goes before it is hidden. Hidden is not "nowhere": the
@@ -1193,9 +1177,8 @@ void UI::cursor_park_cell(int &x, int &y) const
 std::string UI::cursor_shape_sequence(UICursorShape shape) const
 {
   // Steady DECSCUSR shapes: bar -> steady bar (6), block -> steady block (2).
-  // The blink phase is jot's own (cursor_blink_ms, see cursor_blink.h) and is
-  // applied by hiding/showing the cursor, so juggling shapes in software would
-  // only add show/hide churn. A blinking shape here would give two clocks.
+  // The caret does not blink; a blinking shape here would hand it back to the
+  // emulator's clock.
   if (shape == UICursorShape::Bar)
   {
     return "\033[?25h\033[6 q";
@@ -1204,13 +1187,13 @@ std::string UI::cursor_shape_sequence(UICursorShape shape) const
 }
 
 // Whether the caret is on screen: nothing is hiding it -- a menu, a palette, a
-// popup, the blink's hidden half -- and this frame placed one (-1 is the
-// sentinel reset_cursor_state leaves). The one predicate behind both the bytes
-// cursor_sequence() returns and the visibility the terminal is told about, so
-// the two cannot disagree about a caret that is or is not there.
+// popup -- and this frame placed one (-1 is the sentinel reset_cursor_state
+// leaves). The one predicate behind both the bytes cursor_sequence() returns
+// and the visibility the terminal is told about, so the two cannot disagree
+// about a caret that is or is not there.
 bool UI::cursor_shown() const
 {
-  return !cursor_hidden && cursor_blink_visible && cursor_x >= 0 && cursor_y >= 0;
+  return !cursor_hidden && cursor_x >= 0 && cursor_y >= 0;
 }
 
 // The caret's bytes for the current state. Composed in one place because the
@@ -1227,9 +1210,8 @@ std::string UI::cursor_sequence() const
 }
 
 // Emit only the current cursor state to the terminal buffer and flush.
-// Used by the !needs_redraw path in Editor::render() when the frame's
-// grid is unchanged and the only thing that needs updating is the
-// blinking cursor / selection caret.
+// Used by the !needs_redraw path in Editor::render() when the frame's grid is
+// unchanged and only the caret needs updating.
 void UI::flush_cursor()
 {
   term->disable_autowrap();

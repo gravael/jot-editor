@@ -19,7 +19,7 @@
 
 void UIGui::paint_cursor()
 {
-  if (cursor_hidden || !cursor_blink_visible)
+  if (cursor_hidden)
   {
     return;
   }

@@ -5,6 +5,7 @@
 #include "text_features.h"
 #include <algorithm>
 #include <cctype>
+#include <map>
 
 namespace
 {
@@ -148,6 +149,45 @@ void Editor::apply_default_shift_tab()
   needs_redraw = true;
 }
 
+namespace
+{
+  // Every line a selection covers or a caret sits on, once. A column of carets
+  // indents every line of the column in one pass, and the primary's selection
+  // keeps the range behavior it had.
+  std::vector<int> affected_lines(const FileBuffer &buf)
+  {
+    std::vector<int> lines;
+    auto add_line = [&](int y)
+    {
+      if (y >= 0 && y < (int)buf.line_count()
+          && std::find(lines.begin(), lines.end(), y) == lines.end())
+      {
+        lines.push_back(y);
+      }
+    };
+    auto add_selection = [&](const Selection &sel)
+    {
+      if (!sel.active)
+      {
+        add_line(sel.end.y);
+        return;
+      }
+      const int lo = std::max(0, std::min(sel.start.y, sel.end.y));
+      const int hi = std::min((int)buf.line_count() - 1, std::max(sel.start.y, sel.end.y));
+      for (int y = lo; y <= hi; y++)
+      {
+        add_line(y);
+      }
+    };
+    add_selection(buf.selection.active ? buf.selection : Selection{buf.cursor, buf.cursor, false});
+    for (const auto &caret : buf.extra_carets)
+    {
+      add_selection(caret);
+    }
+    return lines;
+  }
+} // namespace
+
 void Editor::indent_selection()
 {
   if (!edit_allowed())
@@ -155,19 +195,17 @@ void Editor::indent_selection()
   auto &buf = get_buffer();
   if (buf.is_lazy())
     buf.materialize();
-  if (!buf.selection.active)
+  if (!buf.selection.active && buf.extra_carets.empty())
     return;
 
   save_state();
 
-  const int start_y = std::min(buf.selection.start.y, buf.selection.end.y);
-  const int end_y = std::max(buf.selection.start.y, buf.selection.end.y);
   // One indent level is this buffer's own width when it holds one, so indenting
   // a 4-space file by 4 moves it one level, not two.
   const int tab_size = option_int(buf, "tab_size", this->tab_size);
   const std::string indent(tab_size, ' ');
 
-  for (int y = start_y; y <= end_y; y++)
+  for (int y : affected_lines(buf))
   {
     buf.lines[y].insert(0, indent);
   }
@@ -175,6 +213,13 @@ void Editor::indent_selection()
   buf.selection.start.x += tab_size;
   buf.selection.end.x += tab_size;
   buf.cursor.x += tab_size;
+  for (auto &caret : buf.extra_carets)
+  {
+    caret.start.x += tab_size;
+    caret.end.x += tab_size;
+    if (caret.preferred_x >= 0)
+      caret.preferred_x += tab_size;
+  }
 
   clamp_cursor(get_pane().buffer_id);
   ensure_cursor_visible();
@@ -195,7 +240,7 @@ void Editor::outdent_selection()
     buf.materialize();
   const int tab_size = option_int(buf, "tab_size", this->tab_size);
 
-  if (!buf.selection.active)
+  if (!buf.selection.active && buf.extra_carets.empty())
   {
     int y = std::clamp(buf.cursor.y, 0, (int)buf.line_count() - 1);
     int removed = count_one_indent_level(buf.lines[y], tab_size);
@@ -219,29 +264,49 @@ void Editor::outdent_selection()
     return;
   }
 
-  save_state();
-
-  const int start_y = std::min(buf.selection.start.y, buf.selection.end.y);
-  const int end_y = std::max(buf.selection.start.y, buf.selection.end.y);
-
-  int removed_start = 0;
-  int removed_end = 0;
-  int removed_cursor = 0;
-
-  for (int y = start_y; y <= end_y; y++)
+  // One level off every line the selections cover and every caret sits on; each
+  // caret then moves back by what its own line lost.
+  std::map<int, int> removed_on_line;
+  bool any = false;
+  for (int y : affected_lines(buf))
   {
-    int removed = remove_one_indent_level(buf.lines[y], tab_size);
-    if (y == buf.selection.start.y)
-      removed_start = removed;
-    if (y == buf.selection.end.y)
-      removed_end = removed;
-    if (y == buf.cursor.y)
-      removed_cursor = removed;
+    const int removed = count_one_indent_level(buf.lines[y], tab_size);
+    removed_on_line[y] = removed;
+    any = any || removed > 0;
+  }
+  if (!any)
+  {
+    return;
   }
 
-  buf.selection.start.x = std::max(0, buf.selection.start.x - removed_start);
-  buf.selection.end.x = std::max(0, buf.selection.end.x - removed_end);
-  buf.cursor.x = std::max(0, buf.cursor.x - removed_cursor);
+  save_state();
+
+  for (auto &[y, removed] : removed_on_line)
+  {
+    if (removed > 0)
+    {
+      remove_one_indent_level(buf.lines[y], tab_size);
+    }
+  }
+
+  auto shift = [&](Cursor &p)
+  {
+    const auto it = removed_on_line.find(p.y);
+    if (it != removed_on_line.end())
+    {
+      p.x = std::max(0, p.x - it->second);
+    }
+  };
+  shift(buf.selection.start);
+  shift(buf.selection.end);
+  shift(buf.cursor);
+  for (auto &caret : buf.extra_carets)
+  {
+    shift(caret.start);
+    shift(caret.end);
+    if (caret.preferred_x >= 0)
+      caret.preferred_x = std::max(0, caret.preferred_x - removed_on_line[caret.end.y]);
+  }
 
   clamp_cursor(get_pane().buffer_id);
   ensure_cursor_visible();
@@ -284,6 +349,45 @@ void Editor::toggle_comment()
     block_close = policy_str(kCommentStyleProvider, extension, "block_close", native_block_close);
   }
   const commenting::Style style{prefix, suffix, block_open, block_close};
+
+  // With several carets, every caret's line decides for itself: a plain line is
+  // commented, a commented one comes back. That is what turns one key into a
+  // commented column. Line-prefix styles only -- a language that comments by
+  // wrapping has no per-line form to put on each caret.
+  if (!buf.extra_carets.empty() && !style.prefix.empty())
+  {
+    std::vector<int> lines;
+    auto add_range = [&](const Selection &sel)
+    {
+      const int lo = sel.active ? std::min(sel.start.y, sel.end.y) : sel.end.y;
+      const int hi = sel.active ? std::max(sel.start.y, sel.end.y) : sel.end.y;
+      for (int y = std::max(0, lo); y <= std::min(hi, (int)buf.line_count() - 1); y++)
+      {
+        if (std::find(lines.begin(), lines.end(), y) == lines.end())
+        {
+          lines.push_back(y);
+        }
+      }
+    };
+    add_range(buf.selection.active ? buf.selection
+                                   : Selection{buf.cursor, buf.cursor, false});
+    for (const auto &caret : buf.extra_carets)
+    {
+      add_range(caret);
+    }
+    for (int y : lines)
+    {
+      commenting::toggle_lines(buf.lines, style, y, y, false, false);
+    }
+    buf.modified = true;
+    buf.last_comment_start = -1;
+    buf.last_comment_end = -1;
+    needs_redraw = true;
+    clamp_cursor(get_pane().buffer_id);
+    if (!buf.filepath.empty())
+      notify_lsp_change(buf.filepath);
+    return;
+  }
 
   const bool multi_line = buf.selection.active && buf.selection.start.y != buf.selection.end.y;
   int start_y =

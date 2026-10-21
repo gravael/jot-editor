@@ -2,7 +2,6 @@
 #include "base/signal_exit.h"
 #include "core/editor.h"
 #include "lua/api/api.h"
-#include "ui/cursor_blink.h"
 #include <cstdlib>
 #include <exception>
 
@@ -108,56 +107,12 @@ void Editor::render_frame()
   {
     needs_redraw = true;
   }
-  // One blink clock for both frontends. The phase comes from cursor_blink_ms and
-  // is re-anchored by restart_blink() on every caret move and keystroke, so the
-  // caret lands solid and holds through the input pause. The cycle runs from the
-  // pause's end, so the first half after a pause is a whole one. The terminal
-  // applies the phase by hiding/showing the hardware cursor; the GUI paints the
-  // caret from the same flag and needs a repaint to show the flip.
-  {
-    bool any_carets = false;
-    for (const auto &pane : panes)
-    {
-      if (pane.buffer_id >= 0 && pane.buffer_id < (int)buffers.size()
-          && !buffers[(size_t)pane.buffer_id].extra_carets.empty())
-      {
-        any_carets = true;
-        break;
-      }
-    }
-    const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                            std::chrono::steady_clock::now().time_since_epoch())
-                            .count();
-    const int period_ms = std::clamp(config.get_int("cursor_blink_ms", 500), 0, 2000);
-    const std::string style = config.get("cursor_style", "block");
-    const bool steady = style == "steady_block" || style == "steadyblock" || style == "steady_bar"
-                        || style == "steadybar";
-    // The cycle runs from the end of the input pause, not from the keystroke
-    // that opened it: a future origin reads as the start of a visible half, so
-    // the caret stays solid through the pause and then blinks a whole half.
-    // Anchored at the keystroke, the first half was the fragment left when the
-    // pause ended -- a 300 ms flash at the default 500 ms half.
-    const long long phase_origin = std::max(blink_anchor_ms, blink_suspend_until_ms);
-    const bool want_visible = jot_ui::blink_phase_visible(now_ms, phase_origin, period_ms, steady);
-    if (want_visible != blink_visible)
-    {
-      blink_visible = want_visible;
-      ui->set_cursor_blink_visible(want_visible);
-      // The GUI paints the caret only inside a render, and extra carets are
-      // painted cells -- both need a repaint. The terminal's hardware cursor
-      // needs only its flush (cursor_needs_flush), which costs no grid walk.
-      if (gui_mode || any_carets)
-      {
-        needs_redraw = true;
-      }
-    }
-  }
   // The status line carries two labels that move on their own -- the local
   // clock and the session duration -- and nothing else on screen changes without
   // input. Asking before the paint is what puts a rolled-over label on the frame
   // it rolls over on; a label that would come out identical buys nothing, so an
-  // idle editor still paints only when the blink's own clock calls for a cursor
-  // flush. See status_time_due_soon in status_line.cpp.
+  // idle editor still paints only when the caret needs a flush.
+  // See status_time_due_soon in status_line.cpp.
   if (status_time_due_soon())
   {
     needs_redraw = true;

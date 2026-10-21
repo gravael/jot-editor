@@ -125,26 +125,6 @@ TEST_CASE("UI cursor changes request an idle refresh", "[jot]")
   REQUIRE(ui.cursor_needs_flush());
 }
 
-TEST_CASE("UI cursor blink visibility forces a flush only on change", "[jot][ui]")
-{
-  Terminal term;
-  UI ui(&term);
-  // The blink clock flips visibility: the cursor must flush so the
-  // terminal gets the show/hide sequence even when position did not move.
-  ui.set_cursor(2, 2);
-  ui.set_cursor_blink_visible(false);
-  REQUIRE(ui.cursor_needs_flush());
-  ui.flush_cursor();
-  // Idle frames with the same visibility never re-emit cursor bytes.
-  REQUIRE_FALSE(ui.cursor_needs_flush());
-  ui.set_cursor_blink_visible(false);
-  REQUIRE_FALSE(ui.cursor_needs_flush());
-  // Back to visible: flush again, and the emitted sequence shows the
-  // steady shape (blinking is software-side now).
-  ui.set_cursor_blink_visible(true);
-  REQUIRE(ui.cursor_needs_flush());
-}
-
 // A frame the terminal did not take leaves the screen in an unknown state: the
 // bytes that never went out are dropped rather than replayed, so the cells they
 // carried are missing while the retained baseline believes they were painted.
@@ -285,22 +265,20 @@ TEST_CASE("A hidden cursor is parked on the caret rather than on the last row wr
   REQUIRE(py == 9);
   term.set_render_margin(0);
 
-  // The blink's idle half is a cursor-only frame, and it carries the move as well
-  // as the hide: a bare hide leaves the cursor wherever the last frame's rows put
-  // it.
+  // A cursor-only frame carries the move as well as the hide: a bare hide leaves
+  // the cursor wherever the last frame's rows put it.
   ui.set_cursor(3, 2);
-  ui.set_cursor_blink_visible(true);
   ui.flush_cursor();
   CHECK(term.render_capture_bytes_since_last_flush()
         == (int)std::string("\033[?7l\033[3;4H\033[?25h\033[2 q").size());
-  ui.set_cursor_blink_visible(false);
+  ui.hide_cursor();
   ui.flush_cursor();
   CHECK(term.render_capture_bytes_since_last_flush()
         == (int)std::string("\033[?7l\033[3;4H\033[?25l").size());
   // The terminal is told which of the two it just got: the DSR size probe parks
   // the cursor in the corner and has to put that visibility back.
   CHECK_FALSE(term.cursor_visible());
-  ui.set_cursor_blink_visible(true);
+  ui.set_cursor(3, 2);
   ui.flush_cursor();
   CHECK(term.cursor_visible());
 
@@ -318,12 +296,11 @@ TEST_CASE("A hidden cursor is parked on the caret rather than on the last row wr
     }
   };
   ui.set_cursor(3, 2);
-  ui.set_cursor_blink_visible(true);
   paint_all(30);
   ui.render();
   const int rows_shown = term.render_capture_bytes_since_last_flush();
   ui.set_cursor(3, 2);
-  ui.set_cursor_blink_visible(false);
+  ui.hide_cursor();
   paint_all(50);
   ui.render();
   const int rows_hidden = term.render_capture_bytes_since_last_flush();
@@ -377,8 +354,7 @@ TEST_CASE("Cursor sequences hide, or show with a steady shape", "[jot][ui]")
   ui.resize(40, 10);
 
   // Visible: show plus the STEADY DECSCUSR shape. A blinking shape (1/5 q) here
-  // would blink at the terminal's rate, on top of jot's own cursor_blink_ms
-  // clock -- two clocks, which is the glitchy blink being fixed.
+  // would hand the caret a clock of its own, which is the blink this replaced.
   ui.set_cursor(3, 3, UICursorShape::Bar);
   REQUIRE(ui.cursor_sequence() == "\033[?25h\033[6 q");
   ui.set_cursor(3, 3, UICursorShape::Block);
@@ -388,15 +364,13 @@ TEST_CASE("Cursor sequences hide, or show with a steady shape", "[jot][ui]")
   ui.hide_cursor();
   REQUIRE(ui.cursor_sequence() == "\033[?25l");
 
-  // Blink phase off overrides the shape, and never emits a show.
-  ui.set_cursor(3, 3, UICursorShape::Bar);
-  ui.set_cursor_blink_visible(false);
+  // Hidden overrides the shape, and never emits a show.
+  ui.hide_cursor();
   REQUIRE(ui.cursor_sequence() == "\033[?25l");
-  // The hidden sequence must not contain a re-show anywhere in it.
   REQUIRE(ui.cursor_sequence().find("?25h") == std::string::npos);
 
-  // Phase back on: the shape returns, and it is never a blinking DECSCUSR.
-  ui.set_cursor_blink_visible(true);
+  // Back on: the shape returns, and it is never a blinking DECSCUSR.
+  ui.set_cursor(3, 3, UICursorShape::Bar);
   REQUIRE(ui.cursor_sequence() == "\033[?25h\033[6 q");
   REQUIRE(ui.cursor_sequence().find("1 q") == std::string::npos);
   REQUIRE(ui.cursor_sequence().find("5 q") == std::string::npos);

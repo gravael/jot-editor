@@ -162,7 +162,6 @@ bool Editor::select_byte_range(uint32_t start, uint32_t end)
   buf.selection.active = end > start;
   buf.cursor = to;
   buf.preferred_x = to.x;
-  restart_blink();
   ensure_cursor_visible();
   needs_redraw = true;
   return true;

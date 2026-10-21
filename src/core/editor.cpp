@@ -524,9 +524,9 @@ void Editor::initialize_state_defaults()
   lsp_enabled = config.get_bool("lsp_enabled", true);
   last_cursor_shape = -1;
   cancel_smooth_scroll();
-  blink_anchor_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::steady_clock::now().time_since_epoch())
-                        .count();
+  const long long now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now().time_since_epoch())
+                              .count();
   // The coding-time chip's own clock (extras/coding_time/probe.h): the local store`
   // total for this workspace and day, carried over from earlier sessions today,
   // with the credit window opened at this session's start so the first minutes
@@ -536,10 +536,8 @@ void Editor::initialize_state_defaults()
   coding_time_key = coding_time::key_for(root_dir, coding_time::local_date(std::time(nullptr)));
   coding_time::load_totals(coding_time::store_path(), coding_time_totals);
   coding_time.total_ms = coding_time::total_for(coding_time_totals, coding_time_key);
-  coding_time.last_activity_ms = blink_anchor_ms;
-  coding_time.last_credit_ms = blink_anchor_ms;
-  blink_suspend_until_ms = 0;
-  blink_visible = true;
+  coding_time.last_activity_ms = now_ms;
+  coding_time.last_credit_ms = now_ms;
   show_context_menu = false;
   context_menu_surface = CONTEXT_MENU_NONE;
   context_menu_items.clear();

@@ -155,10 +155,6 @@ protected:
   UICursorShape cursor_shape;
   bool cursor_hidden;
   bool cursor_dirty = true;
-  // Software blink visibility for the terminal cursor (set by the editor's
-  // unified blink clock each frame): visible emits the show sequence with the
-  // steady DECSCUSR shape, hidden emits the hide sequence.
-  bool cursor_blink_visible = true;
   // The last cell a caret was placed on (set_cursor), kept so a *hidden* cursor
   // still has somewhere correct to be. DECTCEM makes the terminal draw no
   // cursor, but the cursor itself is only ever *somewhere*: every row write
@@ -174,9 +170,8 @@ protected:
   // terminal leaves the hardware cursor's colour to the emulator, which owns it.
   int cursor_fg = 0;
   int cursor_bg = 7;
-  // Builds the DECSCUSR sequence for `shape`. Steady shapes only: the blink is
-  // jot's own clock (cursor_blink_ms), and a blinking shape would blink at the
-  // terminal's rate on top of it.
+  // Builds the DECSCUSR sequence for `shape`. Always the steady form: the caret
+  // does not blink, and the emulator must not give it a clock of its own.
   std::string cursor_shape_sequence(UICursorShape shape) const;
   int default_fg = 7;
   int default_bg = 0;
@@ -367,12 +362,8 @@ public:
   void set_cursor(int x, int y, UICursorShape shape = UICursorShape::Block);
   void hide_cursor();
   void reset_cursor_state();
-  // Applies the current software-blink visibility to the terminal cursor.
-  // Only marks the cursor dirty when the state actually changed, so idle
-  // frames never re-emit cursor bytes.
-  void set_cursor_blink_visible(bool visible);
-  // Whether the caret is on screen: nothing hides it (a menu, a popup, the
-  // blink's hidden half) and this frame placed one. The single predicate behind
+  // Whether the caret is on screen: nothing hides it (a menu, a popup) and this
+  // frame placed one. The single predicate behind
   // both cursor_sequence()'s bytes and the visibility the terminal records for
   // the DSR probe's restore.
   bool cursor_shown() const;
@@ -395,8 +386,7 @@ public:
     return cursor_dirty;
   }
   // Whether the last frame left the terminal cursor hidden (palette open,
-  // popup covering the editor, etc.) - used to skip blink repaints when
-  // nothing visible would blink anyway.
+  // popup covering the editor, etc.).
   bool cursor_is_hidden() const
   {
     return cursor_hidden;

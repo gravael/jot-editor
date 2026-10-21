@@ -555,7 +555,7 @@ void Editor::paste_text(const std::string &text)
   // when it holds them (jot.buffer.set_option), else the session's.
   const int tab_size = option_int(buf, "tab_size", this->tab_size);
   const bool auto_indent = option_bool(buf, "auto_indent", this->auto_indent);
-  if (buf.selection.active || !buf.extra_carets.empty())
+  if (has_active_selection())
   {
     delete_selection();
   }
@@ -567,27 +567,13 @@ void Editor::paste_text(const std::string &text)
           : text;
 
   std::vector<std::string> paste_lines = split_paste_lines(paste_text);
-  if (!buf.extra_carets.empty() && paste_lines.size() == 1)
+
+  // With several carets every one of them gets the paste (see
+  // insert_block_at_carets), and the frame ends here: the single-cursor paths
+  // below only know about one.
+  if (!buf.extra_carets.empty())
   {
-    std::vector<Cursor> points = {buf.cursor};
-    for (const auto &c : buf.extra_carets)
-      points.push_back(c.end);
-    std::sort(points.begin(),
-              points.end(),
-              [](const Cursor &a, const Cursor &b)
-              { return a.y > b.y || (a.y == b.y && a.x > b.x); });
-    for (const auto &p : points)
-    {
-      std::string &line_ref = buf.line_mut(p.y);
-      const int insert_x = std::clamp(p.x, 0, (int)line_ref.size());
-      line_ref.insert(insert_x, paste_lines[0]);
-    }
-    buf.cursor.x += (int)paste_lines[0].length();
-    for (auto &c : buf.extra_carets)
-    {
-      c.end.x += (int)paste_lines[0].length();
-      c.start = c.end;
-    }
+    insert_block_at_carets(paste_lines);
     buf.modified = true;
     ensure_cursor_visible();
     needs_redraw = true;

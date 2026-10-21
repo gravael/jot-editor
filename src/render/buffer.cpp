@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <sstream>
+#include <unordered_set>
 
 using namespace buffer_internal;
 
@@ -1621,6 +1622,18 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
           int tail_x = current_x + (tail_start - start_visual);
           int max_tail = std::max(0, visible_len - (tail_start - start_visual));
           int draw_cells = std::min(tail_cells, max_tail);
+          // Point carets on this row, in visual columns: they are painted as
+          // cursor cells on top of the selection fill below.
+          std::unordered_set<int> point_caret_visuals;
+          for (const auto &caret : buf.extra_carets)
+          {
+            if (!caret.active && caret.end.y == line_idx)
+            {
+              point_caret_visuals.insert(
+                  compute_visual_column(line, caret.end.x, tab_size)
+                  + hint_cells_at_byte(caret.end.x) - start_visual);
+            }
+          }
           // The tail repaint only fixes the BACKGROUND of the selected range:
           // the glyphs were already painted by the walk above, so repainting them
           // would draw a blank over the code and hide it behind the box.
@@ -1629,31 +1642,15 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
                   ? compute_visual_column(line, buf.cursor.x, tab_size)
                         + hint_cells_at_byte(buf.cursor.x) - start_visual
                                              : -1;
-          // Extra carets blink in software (they are painted cells, not
-          // terminal cursors): during the hidden half of the phase the
-          // point-caret highlight drops back to the normal text colors.
-          std::vector<int> point_caret_visuals;
-          if (!blink_visible)
-          {
-            for (const auto &caret : buf.extra_carets)
-            {
-              if (!caret.active && caret.end.y == line_idx)
-              {
-                point_caret_visuals.push_back(
-                  compute_visual_column(line, caret.end.x, tab_size)
-                    + hint_cells_at_byte(caret.end.x) - start_visual);
-              }
-            }
-          }
           for (int fill = 0; fill < draw_cells; fill++)
           {
             const int cell_visual = (tail_start - start_visual) + fill;
             const bool cursor_cell = block_cursor && pane.active
                                      && cell_visual == cursor_cell_visual;
-            const bool blink_hidden =
-                std::find(point_caret_visuals.begin(), point_caret_visuals.end(), cell_visual)
-            != point_caret_visuals.end();
-            if (cursor_cell || blink_hidden)
+            const UICell *existing = ui->cell_at(tail_x + fill, draw_y);
+            const std::string glyph =
+                (existing && !existing->ch.empty()) ? existing->ch : " ";
+            if (cursor_cell)
             {
               ui->draw_text(tail_x + fill,
                             draw_y,
@@ -1661,15 +1658,24 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
                             theme.fg_default,
                             theme.bg_default);
             }
+            else if (point_caret_visuals.count(cell_visual) != 0)
+            {
+              // An extra point caret is a painted cell, so it takes the cursor
+              // pair rather than the selection fill: it has to read as a caret
+              // you can type at, not as a one-character selection.
+              ui->draw_text(tail_x + fill,
+                            draw_y,
+                            glyph,
+                            theme.fg_cursor,
+                            theme.bg_cursor,
+                            existing ? existing->bold : false);
+            }
             else
             {
               // Preserve the glyph painted by the character walk; only
               // ensure the selection background on this cell. draw_text
               // with the cell's own character keeps fg/bold/underline from
               // the syntax pass and just swaps in the selection bg.
-              const UICell *existing = ui->cell_at(tail_x + fill, draw_y);
-              const std::string glyph =
-                  (existing && !existing->ch.empty()) ? existing->ch : " ";
               const int glyph_fg = existing ? existing->fg : theme.fg_selection;
               ui->draw_text(tail_x + fill,
                             draw_y,

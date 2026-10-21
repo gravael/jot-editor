@@ -282,7 +282,6 @@ void Editor::render()
       {
         ui->hide_cursor();
       }
-      ui->set_cursor_blink_visible(blink_visible);
       ui->flush_cursor();
     }
     return;
@@ -591,7 +590,6 @@ void Editor::render()
       }
     }
 
-    ui->set_cursor_blink_visible(blink_visible);
     // The panes have stamped everything they drew, so this is where a tree a
     // file no longer on screen is holding gets released (see
     // evict_stale_syntax_trees). Before ui->render() so the sweep is part of
