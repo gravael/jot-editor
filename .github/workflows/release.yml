@@ -250,6 +250,14 @@ jobs:
       contents: write
 
     steps:
+      # The notes live in the tag annotation, which only exists in a clone. The
+      # full history rather than the shallow default, so a tag pointing at an
+      # older commit is present too.
+      - name: Check out the tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download packages
         uses: actions/download-artifact@v5
         with:
@@ -260,6 +268,23 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # An annotated tag's message is the release note. A lightweight tag
+          # has none (its %(contents) is the commit message), so the tag object
+          # type decides, and the commit list is the fallback.
+          notes=(--generate-notes)
+          kind="$(git for-each-ref --format='%(objecttype)' "refs/tags/$GITHUB_REF_NAME")"
+          message="$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")"
+          if [ "$kind" = tag ] && [ -n "${message//[[:space:]]/}" ]; then
+            previous="$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)"
+            {
+              printf '%s\n' "$message"
+              if [ -n "$previous" ]; then
+                printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+                  "$GITHUB_REPOSITORY" "$previous" "$GITHUB_REF_NAME"
+              fi
+            } > release-notes.md
+            notes=(--notes-file release-notes.md)
+          fi
           # A release can outlive its tag (e.g. tag deleted then re-pushed), which
           # makes gh release create fail. Delete any stale release first, keeping
           # the tag so it still points at the commit that triggered this run.
@@ -267,4 +292,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "jot $GITHUB_REF_NAME" \
-            --generate-notes
+            "${notes[@]}"
