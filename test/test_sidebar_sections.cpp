@@ -9,7 +9,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -28,6 +30,17 @@ namespace
     }
     static Editor e;
     return e;
+  }
+
+  // A case that reads the painted frame owns its editor: the shared probe
+  // carried the previous case's frame and click history into the next, and a
+  // rename reads both.
+  Editor &own_editor()
+  {
+    probe_editor(); // seeds the config home once
+    static std::vector<std::unique_ptr<Editor>> editors;
+    editors.push_back(std::make_unique<Editor>());
+    return *editors.back();
   }
 
   void write_file(const std::string &path, const std::string &text)
@@ -228,9 +241,42 @@ TEST_CASE("The explorer's expanded folders come back open", "[jot]")
   }
 }
 
+TEST_CASE("A fresh workspace's click is not the last one's second click", "[jot]")
+{
+  Editor &e = own_editor();
+  char first[] = "/tmp/jot_click_ws_a_XXXXXX";
+  mkdtemp(first);
+  const std::string root_a = first;
+  write_file(root_a + "/one.txt", "one\n");
+
+  char second[] = "/tmp/jot_click_ws_b_XXXXXX";
+  mkdtemp(second);
+  const std::string root_b = second;
+  write_file(root_b + "/two.txt", "two\n");
+
+  e.host().io.open_workspace(root_a);
+  e.apply_resize_for_test(120, 40);
+  e.render_for_test();
+  e.mouse_event_for_test(5, 1, /*bstate=*/1);
+  REQUIRE(e.buffer_for_test().is_preview);
+
+  // The same row again, inside the double-click window: that is a double
+  // click, and it opens the file for good.
+  e.mouse_event_for_test(5, 1, /*bstate=*/1);
+  REQUIRE_FALSE(e.buffer_for_test().is_preview);
+
+  // The next workspace's row 1 holds a different entry, so its first press is
+  // a single click even though it lands on the same screen row.
+  e.host().io.open_workspace(root_b);
+  e.apply_resize_for_test(120, 40);
+  e.render_for_test();
+  e.mouse_event_for_test(5, 1, /*bstate=*/1);
+  REQUIRE(e.buffer_for_test().is_preview);
+}
+
 TEST_CASE("Renaming a file types in its own tree row", "[jot]")
 {
-  Editor &e = probe_editor();
+  Editor &e = own_editor();
   char tmpl[] = "/tmp/jot_inline_rename_XXXXXX";
   mkdtemp(tmpl);
   const std::string root = tmpl;
@@ -278,7 +324,7 @@ TEST_CASE("Renaming a file types in its own tree row", "[jot]")
 
 TEST_CASE("Esc drops an inline rename without touching the file", "[jot]")
 {
-  Editor &e = probe_editor();
+  Editor &e = own_editor();
   char tmpl[] = "/tmp/jot_inline_rename_esc_XXXXXX";
   mkdtemp(tmpl);
   const std::string root = tmpl;
@@ -304,7 +350,7 @@ TEST_CASE("Esc drops an inline rename without touching the file", "[jot]")
 
 TEST_CASE("Renaming a folder happens in its row and moves the tree under it", "[jot]")
 {
-  Editor &e = probe_editor();
+  Editor &e = own_editor();
   char tmpl[] = "/tmp/jot_inline_rename_dir_XXXXXX";
   mkdtemp(tmpl);
   const std::string root = tmpl;
@@ -338,7 +384,7 @@ TEST_CASE("Renaming a folder happens in its row and moves the tree under it", "[
 
 TEST_CASE("The rename field handles the clipboard chords", "[jot]")
 {
-  Editor &e = probe_editor();
+  Editor &e = own_editor();
   char tmpl[] = "/tmp/jot_inline_rename_clip_XXXXXX";
   mkdtemp(tmpl);
   const std::string root = tmpl;

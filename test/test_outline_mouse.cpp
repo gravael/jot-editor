@@ -36,17 +36,16 @@ namespace
     return root;
   }
 
-  // Opens the workspace, clicks the file's explorer row (row 0 is the
-  // EXPLORER header, row 1 the pinned root, row 2 the tree's first row), puts
-  // the outline dock up and paints a frame, so the geometry a case clicks in
-  // is the geometry the renderer used.
+  // Opens the workspace, clicks the file's explorer row (row 0 is the pinned
+  // root, so the tree starts on row 1), puts the outline dock up and paints a
+  // frame, so the geometry a case clicks in is the geometry the renderer used.
   void open_with_outline(Editor &e, const std::string &root, const std::string &file_name)
   {
     e.set_home_menu_visible(false);
     e.apply_resize_for_test(120, 32);
     e.host().io.open_workspace(root);
     e.render_for_test();
-    e.mouse_event_for_test(5, 2, /*bstate=*/1);
+    e.mouse_event_for_test(5, 1, /*bstate=*/1);
     REQUIRE(fs::path(e.buffer_for_test().filepath).filename().string() == file_name);
     e.open_right_panel_tab(RIGHT_PANEL_SYMBOLS);
     e.render_for_test();

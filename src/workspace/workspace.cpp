@@ -224,6 +224,10 @@ void Editor::open_workspace(const std::string &path, bool restore_session)
   workspace_session_enabled = true;
   workspace_session_root = root_dir;
   show_home_menu = false;
+  // A press on a fresh workspace's row 1 cannot continue a click on the
+  // previous workspace's row 1, which held a different entry.
+  last_sidebar_click_ms = 0;
+  last_sidebar_click_row = -1;
 
   // Reset editor buffers when entering a workspace so sessions do not mix.
   stop_all_lsp_clients();
