@@ -20,7 +20,9 @@ jobs:
       matrix:
         include:
           - name: Linux x86_64
-            os: ubuntu-latest
+            # The AppImage bundles every library except the host's glibc, so
+            # the runner picks the floor: 22.04's 2.35, not latest's 2.38.
+            os: ubuntu-22.04
             platform: linux
             archive: jot-linux-x86_64.tar.gz
             # The same staged tree, packaged for the two Linux install paths
@@ -93,6 +95,10 @@ jobs:
         run: |
           cmake --install build --prefix stage
           tar -C stage -czf "${{ matrix.archive }}" .
+
+      - name: Check the glibc floor
+        if: matrix.platform == 'linux'
+        run: packaging/linux/check-glibc-floor.sh "${GITHUB_WORKSPACE}/stage/bin/jot" 2.35
 
       # Both of the next two pack the tree just staged, so all three Linux
       # artifacts hold the same binary and the same share/jot data. Each script

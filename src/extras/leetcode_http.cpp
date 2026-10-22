@@ -131,8 +131,14 @@ namespace LeetCodeHttp
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, request.timeout_seconds);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+#if CURL_AT_LEAST_VERSION(7, 85, 0)
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+#else
+    // The AppImage is built on 22.04, whose curl predates the _STR options.
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+#endif
     if (!request.body.empty())
     {
       curl_easy_setopt(curl, CURLOPT_POSTFIELDS, request.body.data());
