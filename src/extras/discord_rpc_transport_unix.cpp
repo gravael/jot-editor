@@ -103,6 +103,17 @@ namespace discord_ipc
       return kInvalidHandle;
     }
 
+    // Close-on-exec. jot starts detached jobs (a build, a parser install, a
+    // task) that outlive the editor by design; a child that inherited this
+    // socket would keep the IPC connection open after jot exited, and Discord
+    // would go on showing the old presence until that child finished. A socket
+    // that cannot be kept off the children is not opened at all.
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) == -1)
+    {
+      close(fd);
+      return kInvalidHandle;
+    }
+
     struct sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
     std::strncpy(addr.sun_path, endpoint.c_str(), sizeof(addr.sun_path) - 1);

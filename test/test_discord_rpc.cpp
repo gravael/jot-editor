@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -225,6 +226,32 @@ TEST_CASE("Discord IPC finds the socket in a non-default directory", "[jot]")
   rpc.poll(now + 30);
   REQUIRE_FALSE(rpc.is_connected());
 
+  close(listener);
+  unlink(endpoint.c_str());
+  fs::remove_all(dir);
+}
+
+TEST_CASE("Discord IPC socket is close-on-exec", "[jot]")
+{
+  // The bug this pins down: the socket was created without FD_CLOEXEC, so the
+  // detached jobs jot starts (a build, a parser install) inherited it. A job
+  // that outlived the editor kept the IPC connection open, and Discord went on
+  // showing the presence after jot had quit. The transport itself is tested
+  // here: the descriptor must never reach a child.
+  char tmpl[] = "/tmp/jot_discord_rpc_XXXXXX";
+  REQUIRE(mkdtemp(tmpl) != nullptr);
+  const std::string dir = tmpl;
+  const std::string endpoint = dir + "/discord-ipc-0";
+  const int listener = make_listener(endpoint);
+  REQUIRE(listener >= 0);
+
+  const discord_ipc::Handle handle = discord_ipc::connect_endpoint(endpoint);
+  REQUIRE(handle != discord_ipc::kInvalidHandle);
+  const int handle_flags = fcntl(static_cast<int>(handle), F_GETFD);
+  REQUIRE(handle_flags >= 0);
+  REQUIRE((handle_flags & FD_CLOEXEC) != 0);
+
+  discord_ipc::close_handle(handle);
   close(listener);
   unlink(endpoint.c_str());
   fs::remove_all(dir);

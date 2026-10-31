@@ -19,6 +19,7 @@ import socket
 import struct
 import sys
 import threading
+import time
 
 
 def read_frame(conn):
@@ -44,6 +45,10 @@ def send_frame(conn, opcode, payload):
 
 
 def record(out_path, entry):
+    # Every line carries when it was written: a probe that checks the presence
+    # was dropped when the editor quit needs to tell that close apart from one
+    # during startup.
+    entry.setdefault("at", time.time())
     with open(out_path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
 
@@ -69,6 +74,7 @@ def main():
         while True:
             frame = read_frame(conn)
             if frame is None:
+                record(out_path, {"closed": True})
                 return
             opcode, body = frame
             try:

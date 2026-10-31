@@ -731,6 +731,10 @@ const EditorHostAPI &Editor::host() const
 
 Editor::~Editor()
 {
+  // The presence leaves with the window: a clear frame on the way out is what
+  // Discord needs to drop the profile now instead of waiting for the socket to
+  // close somewhere else.
+  discord.shutdown();
   // The coding total last: what this session earned is only in memory until it
   // is written, and a force flush takes whatever the live window holds.
   flush_coding_time(std::chrono::duration_cast<std::chrono::milliseconds>(

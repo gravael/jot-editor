@@ -106,6 +106,19 @@ void DiscordController::note_focus(bool focused, long long now_ms)
   last_signature_.clear();
 }
 
+void DiscordController::shutdown()
+{
+  // Clearing first, closing second: Discord drops the profile when the frame
+  // arrives, and a session that could only be dropped by the socket closing
+  // used to depend on nothing else holding it open.
+  if (rpc_.is_connected() || rpc_.has_pending_activity())
+  {
+    rpc_.clear_presence();
+  }
+  rpc_.disconnect();
+  set_status("off");
+}
+
 bool DiscordController::workspace_excluded()
 {
   const std::vector<std::string> patterns = editor_.config.get_list("discord_exclude_workspaces");

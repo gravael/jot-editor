@@ -35,6 +35,9 @@ public:
   // Terminal focus in/out. Landing back from an idle stretch that cleared the
   // presence forgets the sent signature so the next poll restores it.
   void note_focus(bool focused, long long now_ms);
+  // Leaves the session on the way out: sends the clear frame, then closes the
+  // socket, so the profile goes away when the editor does.
+  void shutdown();
   // Backing of the `:discord` command (enable/disable/reconnect/disconnect/
   // assets/status) and what the Lua command surface returns.
   std::string command(const std::string &argument);

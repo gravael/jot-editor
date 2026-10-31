@@ -14,6 +14,11 @@
 #   seconds default: 8
 set -u
 
+# The harness has no terminal to answer the kitty graphics handshake, so the
+# editor would refuse to start before Discord is ever reached. This is the
+# documented override for a session behind a harness (see main.cpp).
+export JOT_KITTY_PROTOCOL=1
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="${1:-$ROOT/build/apps/jot/jot}"
 SECS="${2:-8}"

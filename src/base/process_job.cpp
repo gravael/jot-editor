@@ -246,6 +246,38 @@ namespace process_job
     return static_cast<int>(pid);
   }
 
+  namespace
+  {
+    // A forked helper that never execs keeps every descriptor the editor had
+    // open for as long as it runs, and the drainer runs exactly as long as the
+    // job. The Discord IPC socket was one of those: the job inherited it, the
+    // editor's own copy closing at exit was not the last one, and Discord went
+    // on showing the presence. Close everything the drainer does not use.
+    void close_inherited_fds(const int *keep, int keep_count)
+    {
+      const long reported = sysconf(_SC_OPEN_MAX);
+      // A cap keeps a host that reports a million descriptors from turning one
+      // fork into a million close calls; nothing here opens fds that high.
+      const long limit = reported > 0 && reported < 65536 ? reported : 65536;
+      for (int fd = 3; fd < limit; fd++)
+      {
+        bool kept = false;
+        for (int i = 0; i < keep_count; i++)
+        {
+          if (fd == keep[i])
+          {
+            kept = true;
+            break;
+          }
+        }
+        if (!kept)
+        {
+          ::close(fd);
+        }
+      }
+    }
+  } // namespace
+
   int spawn_background_pty_shell(const std::string &shell_command, const std::string &output_path)
   {
     // The colour environment goes into the command line rather than through
@@ -311,6 +343,8 @@ namespace process_job
           _exit(1);
         }
       }
+      const int keep[] = {master, sink};
+      close_inherited_fds(keep, 2);
       // The editor's terminal is not this process's business; a stray write to
       // it would land on the screen the editor is drawing.
       ::close(STDIN_FILENO);
