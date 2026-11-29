@@ -716,19 +716,18 @@ bool Editor::save_buffer_at(int index, bool announce)
   const bool trim_whitespace = config.get_bool("trim_trailing_whitespace_on_save", true)
                                && !SaveHygiene::preserves_trailing_whitespace(buf.filepath);
   int trimmed_lines = 0;
-  if (rebase_indent || trim_whitespace)
+  if (rebase_indent || (trim_whitespace && std::any_of(buf.lines.begin(), buf.lines.end(),
+                                                      SaveHygiene::has_trailing_whitespace)))
   {
-    std::vector<std::string> cleaned = buf.lines;
+    std::vector<std::string> cleaned;
     if (rebase_indent)
     {
-      // Rebased on the width this buffer indents by: its own when it holds one
-      // (jot.buffer.set_option), else the session's.
-      std::vector<std::string> rebased =
-          SaveHygiene::reindent_lines(cleaned, buf.filepath, option_int(buf, "tab_size", tab_size));
-      if (rebased.size() == cleaned.size())
-      {
-        cleaned.swap(rebased);
-      }
+      cleaned = SaveHygiene::reindent_lines(buf.lines, buf.filepath,
+                                           option_int(buf, "tab_size", tab_size));
+    }
+    if (!rebase_indent || cleaned.size() != buf.lines.size())
+    {
+      cleaned = buf.lines;
     }
     if (trim_whitespace)
     {
@@ -772,18 +771,7 @@ bool Editor::save_buffer_at(int index, bool announce)
     }
   }
 
-  std::string text;
-  text.reserve(buf.lines.size() * 32);
-  for (const auto &line : buf.lines)
-  {
-    text += line;
-    text += '\n';
-  }
-
-  // Through a temporary and a rename (base/file_util.h): a save that fails
-  // part way must leave the file that was on disk intact, not truncated to
-  // whatever got through before the disk filled or the process died.
-  const std::string write_error = file_util::write_file_atomic(buf.filepath, text);
+  const std::string write_error = file_util::write_lines_atomic(buf.filepath, buf.lines);
   if (!write_error.empty())
   {
     if (announce)

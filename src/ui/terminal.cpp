@@ -1204,13 +1204,15 @@ Event Terminal::check_resize_event()
   Event ev;
   ev.type = EVENT_REDRAW;
 
-  // Always attempt a live size refresh. SIGWINCH is a fast signal that
-  // tells us a resize is likely pending, but it is not required: the cached
-  // size can be stale (or stuck at the 80x24 constructor fallback) even
-  // when no signal has been delivered. Reset g_resize_pending so a single
-  // signal doesn't keep forcing resizes after we've already absorbed it.
   const bool resize_pending = g_resize_pending != 0;
-  g_resize_pending = 0;
+  if (resize_pending)
+    g_resize_pending = 0;
+  const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now().time_since_epoch()).count();
+  // Some PTYs resize without SIGWINCH. Poll those without querying every frame.
+  if (!resize_pending && now_ms < next_resize_poll_ms_)
+    return ev;
+  next_resize_poll_ms_ = now_ms + 100;
   if (refresh_size(/*force_probe=*/resize_pending))
   {
     ev.type = EVENT_RESIZE;

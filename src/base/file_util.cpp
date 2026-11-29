@@ -8,7 +8,8 @@ namespace fs = std::filesystem;
 
 namespace file_util
 {
-  std::string write_file_atomic(const std::string &path, const std::string &content)
+  template <typename Write>
+  static std::string write_atomic(const std::string &path, Write write)
   {
     const fs::path target(path);
     const fs::path temporary = fs::path(path + ".jot-saving");
@@ -20,11 +21,10 @@ namespace file_util
       {
         return "cannot write " + temporary.string();
       }
-      out.write(content.data(), static_cast<std::streamsize>(content.size()));
-      out.flush();
+      write(out);
+      out.close();
       if (!out.good())
       {
-        out.close();
         std::error_code ignored;
         fs::remove(temporary, ignored);
         return "write error";
@@ -56,5 +56,26 @@ namespace file_util
       return "cannot replace " + path + ": " + ec.message();
     }
     return {};
+  }
+  std::string write_file_atomic(const std::string &path, const std::string &content)
+  {
+    return write_atomic(path, [&](std::ofstream &out)
+    {
+      out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    });
+  }
+
+  std::string write_lines_atomic(const std::string &path, const std::vector<std::string> &lines)
+  {
+    return write_atomic(path, [&](std::ofstream &out)
+    {
+      for (const auto &line : lines)
+      {
+        out.write(line.data(), static_cast<std::streamsize>(line.size()));
+        out.put('\n');
+        if (!out)
+          break;
+      }
+    });
   }
 } // namespace file_util

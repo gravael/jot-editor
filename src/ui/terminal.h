@@ -150,6 +150,9 @@ private:
   // pixels, and an image shown at its own resolution is measured through this.
   int cell_px_w_ = 0;
   int cell_px_h_ = 0;
+#ifndef _WIN32
+  int64_t next_resize_poll_ms_ = 0;
+#endif
 
   void enable_raw_mode();
   void disable_raw_mode();

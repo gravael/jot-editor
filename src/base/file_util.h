@@ -2,6 +2,7 @@
 #define FILE_UTIL_H
 
 #include <string>
+#include <vector>
 
 namespace file_util
 {
@@ -17,6 +18,7 @@ namespace file_util
   //
   // Returns an empty string on success, or the reason it failed.
   std::string write_file_atomic(const std::string &path, const std::string &content);
+  std::string write_lines_atomic(const std::string &path, const std::vector<std::string> &lines);
 } // namespace file_util
 
 #endif
