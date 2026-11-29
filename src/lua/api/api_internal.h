@@ -276,6 +276,7 @@ namespace jot_lua
   inline const char *const *bundled_lib_modules(size_t &count)
   {
     static const char *kModules[] = {
+        "async",
         "json", "base64", "text", "fs", "inspect", "iter", "version", "table",
     };
     count = sizeof(kModules) / sizeof(kModules[0]);

@@ -4,6 +4,9 @@
 #include "lua/api/api.h"
 #include "lua/bindings/bindings_internal.h"
 
+#include <atomic>
+#include <cstdint>
+
 namespace lua_bind
 {
 
@@ -27,7 +30,9 @@ namespace lua_bind
     luaL_checktype(L, cb, LUA_TFUNCTION);
     lua_pushvalue(L, cb);
     int ref = luaL_ref(L, LUA_REGISTRYINDEX);
-    std::string id = "job." + std::to_string(ref);
+    // A job can outlive reload, where Lua registry refs are reused.
+    static std::atomic<std::uint64_t> next_job_id{0};
+    std::string id = "job." + std::to_string(next_job_id.fetch_add(1, std::memory_order_relaxed));
     a.lua_callbacks[id] = ref;
     if (!a.run_job_capture(cmd, cwd, id))
     {

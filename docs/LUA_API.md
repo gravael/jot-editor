@@ -62,6 +62,7 @@ jot.lib.iter     each, list, map, filter, count, find, for_each, reduce,
                  sorted, reverse, slice, concat, lines
 jot.lib.version  parse, compare, eq, lt, le, gt, ge, tostring, range
 jot.lib.table    deepcopy, is_list, keys, values, count, has, append, defaults
+jot.lib.async    run, await, sleep, capture
 ```
 
 What is worth knowing before using it:
@@ -692,6 +693,49 @@ autocmd("BufChange", function()
   end)
 end)
 ```
+
+### Async workflows
+
+`jot.lib.async` lets a plugin sequence timers, background jobs, and its own
+callback APIs without nesting callbacks. Lua still runs on the editor thread:
+only a wait suspends the coroutine, so do not do blocking I/O or long CPU work
+in it.
+
+```lua
+local async = require("jot.lib.async")
+local task = async.run(function()
+  async.sleep(100)
+  return async.capture("git diff --stat", jot.workspace.path())
+end, function(ok, result)
+  if not ok then
+    jot.notify(tostring(result))
+  elseif result.ok then
+    jot.notify(result.output)
+  else
+    jot.notify("git exited with code " .. result.exit_code)
+  end
+end)
+```
+
+- `run(fn[, done])` starts `fn` immediately and returns a task. On completion
+  `done(true, ...)` receives its return values or `done(false, error)` receives
+  its error. Without `done`, errors propagate to the caller or native callback.
+- `task:status()` returns `running`, `waiting`, `done`, `failed`, or `cancelled`.
+  `task:cancel()` returns `true` only when it cancels a wait. It suppresses
+  completion and clears a pending timer, but cannot stop a queued shell job.
+- `await(start)` calls `start(resolve)` on the caller's Lua stack. The first
+  `resolve(...)` supplies the return values, including nils. `start` may
+  resolve immediately or register a callback and return a cancellation
+  function. That function runs only on explicit cancellation; a plugin that
+  installs a persistent listener must also remove it when it resolves.
+- `sleep(ms)` and `capture(command[, cwd])` require a workflow started by
+  `run`. `capture` returns the same result table as `jot.job.capture`.
+  A nonzero process exit is a result, not a Lua exception. Pass trusted shell
+  commands only.
+
+Reloading plugins drops native timers and job callbacks. A plugin that keeps a
+workflow in its own module across reloads should cancel it before reusing that
+module's state.
 
 ### Debugger live state
 
