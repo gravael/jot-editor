@@ -365,10 +365,8 @@ bool LuaAPI::float_input(int ch, bool ctrl, bool shift, bool alt)
     lua_setfield(L, -2, "alt");
     lua_pushinteger(L, handle);
     lua_setfield(L, -2, "window");
-    int ok = lua_pcall(L, 1, 1, 0) == LUA_OK;
+    int ok = protected_call(L, 1, 1, "Lua float key callback error") == LUA_OK;
     bool consume = ok && lua_toboolean(L, -1);
-    if (!ok)
-      std::cerr << "Lua float key callback error: " << lua_tostring(L, -1) << "\n";
     lua_settop(L, top);
     if (consume)
     {
@@ -407,10 +405,7 @@ bool LuaAPI::float_paste(const std::string &text)
     lua_rawgeti(L, LUA_REGISTRYINDEX, callback);
     lua_pushlstring(L, text.data(), text.size());
     lua_pushinteger(L, handle);
-    if (lua_pcall(L, 2, 0, 0) != LUA_OK)
-    {
-      std::cerr << "Lua float paste callback error: " << lua_tostring(L, -1) << "\n";
-    }
+    protected_call(L, 2, 0, "Lua float paste callback error");
     lua_settop(L, top);
     current_float_window = handle;
     return true;
@@ -467,10 +462,8 @@ bool LuaAPI::float_mouse(int x,
     lua_setfield(L, -2, "shift");
     lua_pushboolean(L, alt);
     lua_setfield(L, -2, "alt");
-    int ok = lua_pcall(L, 1, 1, 0) == LUA_OK;
+    int ok = protected_call(L, 1, 1, "Lua float mouse callback error") == LUA_OK;
     bool consume = ok && lua_toboolean(L, -1);
-    if (!ok)
-      std::cerr << "Lua float mouse callback error: " << lua_tostring(L, -1) << "\n";
     lua_settop(L, top);
     if (consume)
     {

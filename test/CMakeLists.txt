@@ -73,6 +73,7 @@ add_executable(jot_tests
   test_tree_sitter_install.cpp
   test_telescope.cpp
   test_ui_text.cpp
+  test_lua_api_stub.cpp
   test_lua_float.cpp
   test_lua_hover_ui.cpp
   test_lua_keybind_helper.cpp

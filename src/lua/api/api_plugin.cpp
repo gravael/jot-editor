@@ -477,10 +477,7 @@ void LuaAPI::autocmd_exec_from_lua(lua_State *L)
       lua_settop(S, top);
       continue;
     }
-    if (lua_pcall(S, 1, 0, 0) != LUA_OK)
-    {
-      std::cerr << "Lua event callback error: " << lua_tostring(S, -1) << "\n";
-    }
+    protected_call(S, 1, 0, "Lua event callback error");
     lua_settop(S, top);
     if (hook.once)
     {
@@ -564,9 +561,8 @@ LuaAPI::plugin_panel_rows(const std::string &name, const std::string &action, in
         lua_pushinteger(L, index);
         lua_setfield(L, -2, "index");
       }
-      if (lua_pcall(L, 2, 1, 0))
+      if (protected_call(L, 2, 1, "Lua plugin panel error") != LUA_OK)
       {
-        std::cerr << "Lua plugin panel error: " << lua_tostring(L, -1) << "\n";
         lua_settop(L, top);
         return {};
       }
@@ -631,9 +627,8 @@ bool LuaAPI::plugin_panel_key(
       lua_setfield(L, -2, "shift");
       lua_pushboolean(L, alt ? 1 : 0);
       lua_setfield(L, -2, "alt");
-      if (lua_pcall(L, 2, 1, 0))
+      if (protected_call(L, 2, 1, "Lua plugin panel error") != LUA_OK)
       {
-        std::cerr << "Lua plugin panel error: " << lua_tostring(L, -1) << "\n";
         lua_settop(L, top);
         return false;
       }
@@ -659,7 +654,7 @@ std::vector<std::string> LuaAPI::plugin_panel_lines(const std::string &name)
       lua_State *L = static_cast<lua_State *>(lua_state);
       lua_rawgeti(L, LUA_REGISTRYINDEX, i->second);
       lua_pushstring(L, name.c_str());
-      if (lua_pcall(L, 1, 1, 0))
+      if (protected_call(L, 1, 1, "Lua plugin panel error") != LUA_OK)
       {
         lua_pop(L, 1);
         return {};
@@ -687,7 +682,7 @@ std::vector<PluginPickerRow> LuaAPI::plugin_picker_items(const std::string &call
   lua_State *L = static_cast<lua_State *>(lua_state);
   lua_rawgeti(L, LUA_REGISTRYINDEX, i->second);
   lua_pushstring(L, "");
-  if (lua_pcall(L, 1, 1, 0))
+  if (protected_call(L, 1, 1, "Lua picker callback error") != LUA_OK)
   {
     lua_pop(L, 1);
     return {};

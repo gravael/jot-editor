@@ -286,5 +286,6 @@ namespace lua_bind
   int l_lua_path(lua_State *L);
   int l_lua_dir(lua_State *L);
   int l_lua_reload(lua_State *L);
+  int l_lua_eval(lua_State *L);
   const char *syntax_token_kind_name(int token);
 } // namespace lua_bind

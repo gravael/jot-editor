@@ -5,179 +5,597 @@
 -- scripts (init.lua, config.lua, plugins). It mirrors docs/LUA_API.md and
 -- the bindings in src/lua/; keep the three in sync.
 --
--- The editor registers the directory containing this file as
--- `Lua.workspace.library` for the lua language server, which turns the
--- top-level `jot = {}` below into a known global and kills the
--- "Undefined global `jot`" diagnostics.
+-- Each callable the build registers has a field here. The editor registers
+-- the directory containing this file as `Lua.workspace.library` for the lua
+-- language server, which turns the top-level `jot = {}` below into a known
+-- global and kills the "Undefined global `jot`" diagnostics.
+--
+-- A signature that reads `fun(...)` is a call whose arguments are not
+-- described yet; the name and the namespace are still checked, which is
+-- what catches a typo or a call the build does not have.
 
----@class jot.api.editor
----@field execute fun(command: string) Execute a native ex command (e.g. ":reload").
----@field request_redraw fun()
+---@class jot.api
+---@field api jot.api.api
+---@field bookmarks jot.api.bookmarks
+---@field buffer jot.api.buffer
+---@field clipboard jot.api.clipboard
+---@field config jot.api.config
+---@field cursor jot.api.cursor
+---@field debugger jot.api.debugger
+---@field decoration jot.api.decoration
+---@field diagnostics jot.api.diagnostics
+---@field edit jot.api.edit
+---@field editor jot.api.editor
+---@field emmet jot.api.emmet
+---@field events jot.api.events
+---@field file jot.api.file
+---@field filetree jot.api.filetree
+---@field folds jot.api.folds
+---@field git jot.api.git
+---@field harpoon jot.api.harpoon
+---@field html_preview jot.api.html_preview
+---@field image jot.api.image
+---@field input jot.api.input
+---@field job jot.api.job
+---@field keymap jot.api.keymap
+---@field leetcode jot.api.leetcode
+---@field leetcode_feature jot.api.leetcode_feature
+---@field lib jot.api.lib
+---@field lsp jot.api.lsp
+---@field lua jot.api.lua
+---@field marks jot.api.marks
+---@field md jot.api.md
+---@field motion jot.api.motion
+---@field pane jot.api.pane
+---@field picker jot.api.picker
+---@field policy jot.api.policy
+---@field preview jot.api.preview
+---@field process jot.api.process
+---@field screen jot.api.screen
+---@field search jot.api.search
+---@field sidebar jot.api.sidebar
+---@field snip jot.api.snip
+---@field status jot.api.status
+---@field symbols jot.api.symbols
+---@field syntax jot.api.syntax
+---@field tasks jot.api.tasks
+---@field term jot.api.term
+---@field terminal jot.api.terminal
+---@field theme jot.api.theme
+---@field timer jot.api.timer
+---@field toast jot.api.toast
+---@field treesitter jot.api.treesitter
+---@field ui jot.api.ui
+---@field undo jot.api.undo
+---@field viewport jot.api.viewport
+---@field window jot.api.window
+---@field workspace jot.api.workspace
+---@field autocmd fun(event: string, fn: fun(...)) Register an event handler.
+---@field capabilities fun(): table<string, boolean>
+---@field command fun(name: string, fn: fun()) Register a command.
+---@field execute fun(command: string) Execute a native ex command (":reload", ...).
+---@field notify fun(message: string) Show a status message.
+---@field notify_transient fun(message: string) Show a transient status message.
+---@field open_file fun(path: string) Open a file in a new buffer.
+---@field register_keymap fun(chords: string, fn: fun()|string, detail?: string)
+---@field register_panel fun(name: string, fn: fun(name: string, event: table?): table[])
+---@field register_update_handler fun(fn: fun(arg: string))
+---@field restart fun(force?: boolean): boolean
+---@field save fun() Save the current buffer.
+---@field show_panel fun(name: string, focus?: boolean)
+---@field show_picker fun(title: string, items: string[], on_select: fun(item: string))
+
+---@class jot.api.api
+---@field functions fun(): string[]
+---@field has fun(name: string): boolean
 ---@field info fun(): table
+---@field namespaces fun(): string[]
+
+---@class jot.api.autocmd
+---@field exec fun(event: string, data?: table)
+---@field list fun(event?: string): table[]
+
+---@class jot.api.bookmarks
+---@field execute fun(command: string)
+---@field next fun()
+---@field previous fun()
+---@field toggle fun()
 
 ---@class jot.api.buffer
----@field get_text fun(): string
----@field set_text fun(text: string)
----@field get_selection fun(): table
----@field replace_selection fun(text: string)
----@field insert fun(text: string)
----@field cursor fun(): integer, integer Current (line, column), 1-based.
----@field set_cursor fun(line: integer, column: integer)
----@field list fun(): table[]
----@field current fun(): integer 1-based index of the current buffer.
----@field count fun(): integer
----@field text fun(index: integer): string
----@field lines fun(index: integer): string[]
----@field meta fun(index: integer): table
----@field selection fun(index: integer): table
+---@field apply_edit fun(edits: table)
 ---@field bookmarks fun(index: integer): table
----@field folds fun(index: integer): table
----@field tokens fun(index: integer): table
----@field select fun(start_line: integer, start_col: integer, end_line: integer, end_col: integer)
 ---@field clear_selection fun()
----@field switch fun(index: integer)
----@field filetype fun(index: integer): string
----@field get_line fun(line: integer): string
----@field set_var fun(key: string, value: any)
----@field get_var fun(key: string): any
+---@field count fun(): integer
+---@field current fun(): integer 1-based index of the current buffer.
+---@field current_file fun(): string?
+---@field cursor fun(): integer, integer Current (line, column), 1-based.
 ---@field del_var fun(key: string)
-
----@class jot.api.cursor
----@field get fun(): integer, integer
----@field set fun(line: integer, column: integer)
----@field select_all fun()
----@field select_line fun()
+---@field filetype fun(index: integer): string
+---@field folds fun(index: integer): table
+---@field get_line fun(line: integer): string
+---@field get_option fun(name: string): any
+---@field get_selection fun(): table
+---@field get_text fun(): string
+---@field get_var fun(key: string): any
+---@field insert_text fun(text: string)
+---@field lines fun(index: integer): string[]
+---@field list fun(): table[]
+---@field meta fun(index: integer): table
+---@field replace_selection fun(text: string)
+---@field select fun(start_line: integer, start_col: integer, end_line: integer, end_col: integer)
+---@field selection fun(index: integer): table
+---@field set_cursor fun(line: integer, column: integer)
+---@field set_option fun(name: string, value: any)
+---@field set_text fun(text: string)
+---@field set_var fun(key: string, value: any)
+---@field switch fun(index: integer)
+---@field text fun(index: integer): string
+---@field tokens fun(index: integer): table
+---@field unset_option fun(name: string)
 
 ---@class jot.api.clipboard
 ---@field copy fun()
 ---@field cut fun()
----@field paste fun()
 ---@field get fun(): string
-
----@class jot.api.motion
----@field word_next fun()
----@field word_prev fun()
----@field line_start fun()
----@field line_end fun()
----@field file_start fun()
----@field file_end fun()
----@field matching_bracket fun()
----@field select_function fun()
-
----@class jot.api.sidebar
----@field info fun(): table
----@field set_view fun(view: string)
-
----@class jot.api.picker
----@field active fun(): boolean
----@field info fun(): table
----@field items fun(): table[]
----@field accept fun()
----@field close fun()
-
----@class jot.api.events
----@field subscribe fun(event: string, fn: fun(...)): string
----@field unsubscribe fun(id: string)
-
----@class jot.api.timer
----@field set_timeout fun(ms: integer, fn: fun()) timer handle
----@field set_interval fun(ms: integer, fn: fun()) timer handle
----@field clear fun(id: any)
-
----@class jot.api.viewport
----@field info fun(): table
----@field line_at fun(x: integer, y: integer): integer
----@field scroll_top fun(lines: integer)
----@field scroll_lines fun(lines: integer)
----@field scroll_col fun(cols: integer)
----@field reveal fun(line: integer)
-
----@class jot.api.filetree
----@field root fun(): string
----@field tree fun(): table
----@field children fun(path: string): table
-
----@class jot.api.file
----@field current_file fun(): string?
----@field open fun(path: string)
----@field save fun()
----@field save_buffer fun(index: integer)
----@field close fun()
----@field new fun()
----@field open_workspace fun(path: string)
----@field recent fun(): table
-
----@class jot.api.pane
----@field layout fun(): table
----@field list fun(): table
----@field split_horizontal fun()
----@field split_vertical fun()
----@field focus_next fun()
----@field focus_previous fun()
----@field resize fun(width: integer, height: integer)
-
----@class jot.api.workspace
----@field open fun(path: string)
----@field path fun(): string
----@field recent fun(): table
----@field execute fun(command: string)
-
----@class jot.api.symbols
----@field list fun(buffer?: integer): table[]
+---@field paste fun()
+---@field set fun(text: string)
 
 ---@class jot.api.config
 ---@field get fun(key: string, default?: any): any
----@field get_number fun(key: string, default?: number): number?
 ---@field get_bool fun(key: string, default?: boolean): boolean?
+---@field get_number fun(key: string, default?: number): number?
+---@field has fun(key: string): boolean
+---@field info fun(): table
+---@field keys fun(): string[]
+---@field list fun(filter?: string): table
+---@field path fun(): string
 ---@field set fun(key: string, value: string|number|boolean)
 ---@field unset fun(key: string)
----@field has fun(key: string): boolean
----@field keys fun(): string[]
----@field path fun(): string
 
----@class jot.api.theme
----@field list fun(): table[]
----@field apply fun(name: string)
----@field current fun(): string
----@field set_color fun(group: string, fg: integer, bg: integer)
----@field palette fun(): table
+---@class jot.api.cursor
+---@field get fun(): integer, integer
+---@field select_all fun()
+---@field select_line fun()
+---@field set fun(line: integer, column: integer)
+
+---@class jot.api.debugger
+---@field breakpoints fun(): table
+---@field configs fun(): table
+---@field continue fun()
+---@field cycle_frame fun(delta: integer)
+---@field cycle_thread fun(delta: integer)
+---@field execute fun(command: string)
+---@field has_breakpoint fun(): boolean
+---@field pause fun()
+---@field request_stack fun()
+---@field request_threads fun()
+---@field request_variables fun()
+---@field run_config fun(name: string)
+---@field scroll_output fun(delta: integer)
+---@field state fun(): table
+---@field step_in fun()
+---@field step_out fun()
+---@field step_over fun()
+---@field stop fun()
+---@field toggle_breakpoint fun()
+
+---@class jot.api.decoration
+---@field clear fun(buffer: integer)
+---@field delete fun(id: integer)
+---@field list fun(buffer: integer): table[]
+---@field set fun(buffer: integer, decoration: table)
 
 ---@class jot.api.diagnostics
 ---@field get fun(): table
 
----@class jot.api.marks
----@field set fun(name: string, line?: integer)
----@field get fun(name: string): table
----@field jump fun(name: string)
----@field del fun(name: string)
----@field list fun(): table
-
----@class jot.api.status
----@field register fun(name: string, spec: table)
----@field unregister fun(name: string)
-
 ---@class jot.api.edit
----@field execute fun(command: string)
----@field undo fun()
----@field redo fun()
----@field insert_newline fun()
----@field delete fun()
----@field indent fun()
----@field outdent fun()
 ---@field comment fun()
+---@field delete fun()
 ---@field duplicate fun()
----@field move_up fun()
----@field move_down fun()
----@field join fun()
----@field uppercase fun()
----@field lowercase fun()
----@field replace fun()
----@field surround fun()
+---@field execute fun(command: string)
+---@field format fun()
 ---@field increment fun()
+---@field indent fun()
+---@field insert_line_above fun()
+---@field insert_line_below fun()
+---@field insert_newline fun()
+---@field join fun()
+---@field lowercase fun()
+---@field move_down fun()
+---@field move_up fun()
+---@field outdent fun()
+---@field redo fun()
+---@field replace fun()
+---@field request_redraw fun()
+---@field search fun()
 ---@field select_all fun()
 ---@field select_line fun()
----@field search fun()
----@field format fun()
+---@field shift_tab fun()
+---@field surround fun()
+---@field tab fun()
+---@field undo fun()
+---@field uppercase fun()
+
+---@class jot.api.editor
+---@field execute fun(command: string) Execute a native ex command (e.g. ":reload").
+---@field info fun(): table
+---@field request_redraw fun()
+
+---@class jot.api.emmet
+---@field expand fun()
+
+---@class jot.api.events
+---@field emit fun(name: string, data?: table)
+---@field list fun(): table[]
+---@field subscribe fun(event: string, fn: fun(...)): string
+---@field unsubscribe fun(id: string)
+
+---@class jot.api.file
+---@field close fun()
+---@field current_file fun(): string?
+---@field execute fun(command: string)
+---@field list fun(): string[]
+---@field mkdir fun(path: string): boolean
+---@field new fun()
+---@field open fun(path: string)
+---@field open_workspace fun(path: string)
+---@field read fun(path: string): string?
+---@field recent fun(): table
+---@field remove fun(path: string): boolean
+---@field save fun()
+---@field save_buffer fun(index: integer)
+---@field write fun(path: string, text: string): boolean
+
+---@class jot.api.filetree
+---@field children fun(path: string): table
+---@field root fun(): string
+---@field tree fun(): table
+
+---@class jot.api.folds
+---@field all fun()
+---@field execute fun(command: string)
+---@field fold fun()
+---@field toggle fun()
+---@field unfold fun()
+
+---@class jot.api.git
+---@field commit fun()
+---@field diff fun(): table
+---@field execute fun(command: string)
+---@field info fun(): table?
+---@field refresh fun()
+---@field stage fun(path?: string)
+---@field stage_all fun()
+---@field status fun(path?: string): table
+---@field unstage fun(path?: string)
+---@field unstage_all fun()
+
+---@class jot.api.harpoon
+---@field ui jot.api.harpoon.ui
+---@field add fun(path?: string)
+---@field clear fun()
+---@field jump fun(index: integer)
+---@field list fun(): string[]
+---@field next fun()
+---@field prev fun()
+---@field remove fun(index: integer)
+
+---@class jot.api.harpoon.ui
+---@field toggle_quick_menu fun()
+
+---@class jot.api.html_preview
+---@field is_running fun(): boolean
+---@field refresh fun()
+---@field setup fun(opts?: table)
+---@field start fun(path?: string)
+---@field state fun(): table
+---@field stop fun()
+---@field toggle fun(path?: string)
+---@field url fun(): string?
+
+---@class jot.api.image
+---@field execute fun(command: string)
+---@field open fun(path: string)
+
+---@class jot.api.input
+---@field modes fun(): table[]
+---@field on_key fun(fn: fun(event: table): boolean?)
+---@field on_mouse fun(fn: fun(event: table): boolean?)
+---@field pop_mode fun(name?: string): boolean
+---@field push_mode fun(name: string, opts: table)
+
+---@class jot.api.job
+---@field capture fun(command: string, cwd?: string): string, integer
+---@field run fun(command: string, cwd?: string): table
+
+---@class jot.api.keymap
+---@field register fun(chords: string, fn: fun()|string, detail?: string)
+---@field remove fun(chords: string)
+---@field set fun(chords: string, fn: fun()|string, detail?: string)
+
+---@class jot.api.leetcode
+---@field credential_delete fun()
+---@field credential_get fun(): table
+---@field credential_set fun(session: string, csrf: string)
+---@field request fun(op: string, payload: table, on_done: fun(...))
+
+---@class jot.api.leetcode_feature
+---@field cache jot.api.leetcode_feature.cache
+---@field client jot.api.leetcode_feature.client
+---@field config jot.api.leetcode_feature.config
+---@field actions fun(...): any
+---@field active_question fun(...): any
+---@field console fun(...): any
+---@field daily fun(...): any
+---@field list fun(...): any
+---@field random fun(...): any
+---@field setup fun(...): any
+---@field status fun(...): any
+---@field tabs fun(...): any
+---@field yank fun(...): any
+
+---@class jot.api.leetcode_feature.cache
+---@field clear fun(...): any
+---@field get fun(...): any
+---@field put fun(...): any
+
+---@class jot.api.leetcode_feature.client
+---@field auth fun(...): any
+---@field companies fun(...): any
+---@field daily fun(...): any
+---@field favorite_lists fun(...): any
+---@field favorite_questions fun(...): any
+---@field feedback fun(...): any
+---@field judge fun(...): any
+---@field latest fun(...): any
+---@field list fun(...): any
+---@field pending fun(...): any
+---@field profile fun(...): any
+---@field question fun(...): any
+---@field random fun(...): any
+---@field set_feedback fun(...): any
+---@field tags fun(...): any
+
+---@class jot.api.leetcode_feature.config
+---@field get fun(...): any
+---@field graphql_url fun(...): any
+---@field problem_url fun(...): any
+---@field setup fun(...): any
+
+---@class jot.api.lib
+---@field base64 jot.api.lib.base64
+---@field fs jot.api.lib.fs
+---@field inspect jot.api.lib.inspect
+---@field iter jot.api.lib.iter
+---@field json jot.api.lib.json
+---@field table jot.api.lib.table
+---@field text jot.api.lib.text
+---@field ui jot.api.lib.ui
+---@field version jot.api.lib.version
+
+---@class jot.api.lib.base64
+---@field decode fun(text: string): string?
+---@field encode fun(text: string): string
+
+---@class jot.api.lib.fs
+---@field exists fun(path: string): boolean
+---@field extension fun(path: string): string
+---@field glob fun(pattern: string, opts?: table): string[]
+---@field is_absolute fun(path: string): boolean
+---@field is_dir fun(path: string): boolean
+---@field join fun(...): string
+---@field mkdir fun(path: string): boolean
+---@field name fun(path: string): string
+---@field normalize fun(path: string): string
+---@field parent fun(path: string): string
+---@field read fun(path: string): string?
+---@field relative fun(path: string): string
+---@field remove fun(path: string): boolean
+---@field workspace fun(): string?
+---@field write fun(path: string, text: string): boolean
+
+---@class jot.api.lib.inspect
+---@field inspect fun(value: any, opts?: table): string
+
+---@class jot.api.lib.iter
+---@field concat fun(first: table, second: table): table
+---@field count fun(source: any, pred?: fun(value: any): boolean): integer
+---@field each fun(source: any): fun(...)
+---@field filter fun(source: any, pred: fun(value: any): boolean): table
+---@field find fun(source: any, pred: fun(value: any): boolean): any
+---@field for_each fun(source: any, fn: fun(value: any))
+---@field lines fun(text: string): string[]
+---@field list fun(source: any): table
+---@field map fun(source: any, fn: fun(value: any): any): table
+---@field reduce fun(source: any, fn: fun(acc: any, value: any): any, init?: any): any
+---@field reverse fun(source: any): table
+---@field slice fun(source: any, first: integer, last?: integer): table
+---@field sorted fun(source: any, cmp?: fun(a: any, b: any): boolean): table
+
+---@class jot.api.lib.json
+---@field decode fun(text: string, opts?: table): any, string?
+---@field encode fun(value: any, opts?: table): string
+
+---@class jot.api.lib.table
+---@field append fun(list: table, value: any): table
+---@field count fun(value: table): integer
+---@field deepcopy fun(value: any): any
+---@field defaults fun(target: table, fallback: table): table
+---@field has fun(value: table, key: any): boolean
+---@field is_list fun(value: any): boolean
+---@field keys fun(value: table): any[]
+---@field values fun(value: table): any[]
+
+---@class jot.api.lib.text
+---@field diff fun(before: string, after: string, opts?: table): table, string?
+---@field ends_with fun(text: string, suffix: string): boolean
+---@field hexdecode fun(text: string): string?
+---@field hexencode fun(text: string): string
+---@field join_lines fun(lines: table): string
+---@field split fun(text: string, sep: string): table
+---@field split_lines fun(text: string): string[]
+---@field starts_with fun(text: string, prefix: string): boolean
+---@field trim fun(text: string): string
+
+---@class jot.api.lib.ui
+---@field bar fun(left: string, right: string, cells: integer): string
+---@field list fun(opts: table): table
+---@field open fun(opts: table): table
+---@field pad fun(text: string, cells: integer, align?: string): string
+---@field pad_runes fun(text: string, n: integer): string
+---@field rune_width fun(cp: integer): integer
+---@field runes fun(text: string): integer
+---@field slice fun(text: string, start: integer, cells: integer): string
+---@field table fun(rows: table, opts?: table): string[]
+---@field take fun(text: string, cells: integer): string
+---@field truncate fun(text: string, cells: integer, suffix?: string): string
+---@field truncate_runes fun(text: string, n: integer): string
+---@field width fun(text: string): integer
+---@field wrap fun(text: string, cells: integer): string[]
+
+---@class jot.api.lib.version
+---@field compare fun(a: string, b: string): integer
+---@field eq fun(a: string, b: string): boolean
+---@field ge fun(a: string, b: string): boolean
+---@field gt fun(a: string, b: string): boolean
+---@field le fun(a: string, b: string): boolean
+---@field lt fun(a: string, b: string): boolean
+---@field parse fun(text: string): table
+---@field range fun(spec: string, version: string): boolean
+---@field tostring fun(value: table): string
+
+---@class jot.api.lsp
+---@field installer jot.api.lsp.installer
+---@field policy jot.api.lsp.policy
+---@field accept_completion fun()
+---@field back fun()
+---@field clients fun(): table[]
+---@field completion fun()
+---@field completions fun(): table
+---@field definition fun()
+---@field diagnostics fun(): table
+---@field disabled fun(): string[]
+---@field execute fun(command: string)
+---@field hover_ui fun(fn: fun(payload: table))
+---@field install fun(server: string)
+---@field installed fun(server: string): boolean
+---@field list fun(): table[]
+---@field register_snippet_handler fun(fn: fun(...): table?)
+---@field remove fun(server: string)
+---@field request_completion fun()
+---@field request_definition fun()
+---@field request_hover fun()
+---@field request_symbols fun()
+---@field restart_all fun()
+---@field results fun(): table
+---@field root fun(): string?
+---@field set_enabled fun(server: string, enabled: boolean)
+
+---@class jot.api.lsp.installer
+---@field list fun(): table[]
+---@field plan_install fun(server: string): table
+---@field plan_remove fun(server: string): table
+---@field resolve fun(server: string): table
+
+---@class jot.api.lsp.policy
+---@field extra_servers fun(): table
+---@field preset fun(server: string): table?
+---@field set_override fun(server: string, opts: table)
+
+---@class jot.api.lua
+---@field dir fun(): string
+---@field eval fun(code: string): boolean, ...
+---@field path fun(): string
+---@field reload fun(name?: string): boolean, any
+
+---@class jot.api.marks
+---@field del fun(name: string)
+---@field get fun(name: string): table
+---@field jump fun(name: string)
+---@field list fun(): table
+---@field set fun(name: string, line?: integer)
+
+---@class jot.api.md
+---@field config jot.api.md.config
+---@field render jot.api.md.render
+---@field is_running fun(): boolean
+---@field refresh fun()
+---@field setup fun(opts?: table)
+---@field start fun(path?: string)
+---@field state fun(): table
+---@field stop fun()
+---@field toggle fun(path?: string)
+---@field url fun(): string?
+
+---@class jot.api.md.config
+---@field get fun(key: string, default?: any): any
+---@field is_markdown_path fun(path: string): boolean
+---@field option fun(key: string, default?: any): any
+---@field setup fun(opts?: table)
+
+---@class jot.api.md.render
+---@field options fun(): table
+---@field render fun(lines: string[], opts?: table): table
+
+---@class jot.api.motion
+---@field file_end fun()
+---@field file_start fun()
+---@field line_end fun()
+---@field line_start fun()
+---@field matching_bracket fun()
+---@field select_function fun()
+---@field word_next fun()
+---@field word_prev fun()
+
+---@class jot.api.pane
+---@field close fun(): boolean
+---@field equalize fun()
+---@field focus_next fun()
+---@field focus_previous fun()
+---@field layout fun(): table
+---@field list fun(): table
+---@field resize fun(width: integer, height: integer)
+---@field resize_direction fun(direction: string, amount?: integer)
+---@field split_horizontal fun()
+---@field split_vertical fun()
+---@field swap fun()
+---@field zoom fun()
+
+---@class jot.api.picker
+---@field accept fun()
+---@field active fun(): boolean
+---@field close fun()
+---@field info fun(): table
+---@field items fun(): table[]
+
+---@class jot.api.policy
+---@field has fun(name: string): boolean
+---@field names fun(): string[]
+---@field set fun(name: string, impl?: table)
+
+---@class jot.api.preview
+---@field notify fun(event: table): boolean
+---@field page fun(): table
+---@field set_content fun(text: string)
+---@field set_document fun(text: string)
+---@field set_page fun(page: table)
+---@field start fun(opts?: table)
+---@field status fun(): table
+---@field stop fun()
+---@field sync fun()
+---@field take_scroll fun(): integer
+
+---@class jot.api.process
+---@field memory fun(): integer
+
+---@class jot.api.screen
+---@field cell fun(x: integer, y: integer): table
+---@field fill fun(x: integer, y: integer, w: integer, h: integer, ch: string, opts?: table)
+---@field on_paint fun(fn: fun(w: integer, h: integer))
+---@field redraw fun()
+---@field size fun(): integer, integer
+---@field text fun(x: integer, y: integer, text: string, opts?: table)
+---@field write fun(x: integer, y: integer, text: string, opts?: table)
 
 ---@class jot.api.search
 ---@field execute fun(command: string)
@@ -186,196 +604,348 @@
 ---@field next fun()
 ---@field previous fun()
 
----@class jot.api.folds
----@field execute fun(command: string)
----@field toggle fun()
----@field fold fun()
----@field unfold fun()
----@field all fun()
+---@class jot.api.sidebar
+---@field info fun(): table
+---@field set_view fun(view: string)
 
----@class jot.api.bookmarks
----@field execute fun(command: string)
----@field toggle fun()
----@field next fun()
----@field previous fun()
+---@class jot.api.snip
+---@field config jot.api.snip.config
+---@field env jot.api.snip.env
+---@field expand_module jot.api.snip.expand_module
+---@field keymaps jot.api.snip.keymaps
+---@field loaders jot.api.snip.loaders
+---@field log jot.api.snip.log
+---@field lsp jot.api.snip.lsp
+---@field session jot.api.snip.session
+---@field snip_env jot.api.snip.snip_env
+---@field store jot.api.snip.store
+---@field active fun(...): any
+---@field add_snippets fun(...): any
+---@field c fun(...): any
+---@field change_choice fun(...): any
+---@field choice_active fun(...): any
+---@field choice_node fun(...): any
+---@field cleanup fun(...): any
+---@field current_index fun(...): any
+---@field current_node fun(...): any
+---@field d fun(...): any
+---@field dynamic_node fun(...): any
+---@field exit_out_of_region fun(...): any
+---@field expand fun(...): any
+---@field expand_auto fun(...): any
+---@field expand_or_jump fun(...): any
+---@field expandable fun(...): any
+---@field f fun(...): any
+---@field filetype fun(...): any
+---@field filetype_extend fun(...): any
+---@field fmt fun(...): any
+---@field format_node fun(...): any
+---@field function_node fun(...): any
+---@field get_autosnippets fun(...): any
+---@field get_snippets fun(...): any
+---@field i fun(...): any
+---@field indent_snippet_node fun(...): any
+---@field insert_node fun(...): any
+---@field install_keymaps fun(...): any
+---@field invalidate_snippets fun(...): any
+---@field isn fun(...): any
+---@field jump fun(...): any
+---@field jump_destination fun(...): any
+---@field jumpable fun(...): any
+---@field locally_jumpable fun(...): any
+---@field locate_node fun(...): any
+---@field ms fun(...): any
+---@field multi_snippet fun(...): any
+---@field parse_snippet fun(...): any
+---@field r fun(...): any
+---@field refresh_notify fun(...): any
+---@field region fun(...): any
+---@field reload fun(...): any
+---@field rep fun(...): any
+---@field repeat_node fun(...): any
+---@field restore_node fun(...): any
+---@field s fun(...): any
+---@field setup fun(...): any
+---@field sn fun(...): any
+---@field snippet fun(...): any
+---@field snippet_node fun(...): any
+---@field t fun(...): any
+---@field text_node fun(...): any
+---@field uninstall_keymaps fun(...): any
 
----@class jot.api.terminal
----@field execute fun(command: string)
----@field toggle fun()
----@field new fun()
----@field list fun(): table
----@field spawn fun(command: string)
----@field close fun()
----@field activate fun()
----@field write fun(text: string)
+---@class jot.api.snip.config
+---@field filetype_overrides fun(...): any
+---@field get fun(...): any
+---@field paths fun(...): any
+---@field setup fun(...): any
 
----@class jot.api.tasks
----@field execute fun(command: string)
----@field show fun() ---@field list fun(): table
----@field run fun(name: string, cwd?: string)
----@field rerun fun()
+---@class jot.api.snip.env
+---@field builtin fun(...): any
+---@field extend fun(...): any
+---@field get fun(...): any
+---@field get_namespaces fun(...): any
+---@field join fun(...): any
+---@field namespace fun(...): any
+---@field resolve fun(...): any
 
----@class jot.api.lsp
----@field execute fun(command: string)
----@field clients fun(): table[]
----@field diagnostics fun(): table
----@field results fun(): table
----@field completions fun(): table
----@field request_hover fun()
----@field request_definition fun()
----@field request_symbols fun()
----@field request_completion fun()
----@field disabled fun(): string[]
----@field set_enabled fun(server: string, enabled: boolean)
----@field install fun(server: string)
----@field remove fun(server: string)
----@field restart_all fun()
----@field definition fun()
----@field back fun()
----@field completion fun()
+---@class jot.api.snip.expand_module
+---@field body_for fun(...): any
+---@field context fun(...): any
+---@field expand fun(...): any
+---@field expand_auto fun(...): any
+---@field expand_or_jump fun(...): any
+---@field expand_snippet fun(...): any
+---@field expandable fun(...): any
+---@field filetype fun(...): any
+---@field line_before_cursor fun(...): any
+---@field match fun(...): any
 
----@class jot.api.debugger
----@field execute fun(command: string)
----@field configs fun(): table
----@field run_config fun(name: string)
----@field state fun(): table
----@field breakpoints fun(): table
----@field toggle_breakpoint fun()
----@field has_breakpoint fun(): boolean
----@field request_stack fun()
----@field request_variables fun()
----@field request_threads fun()
----@field continue fun()
----@field pause fun()
----@field step_in fun()
----@field step_over fun()
----@field step_out fun()
----@field stop fun()
+---@class jot.api.snip.keymaps
+---@field install fun(...): any
+---@field refresh fun(...): any
+---@field uninstall fun(...): any
 
----@class jot.api.git
----@field execute fun(command: string)
----@field info fun(): table?
----@field status fun(path?: string): table
----@field stage fun(path?: string)
----@field unstage fun(path?: string)
----@field stage_all fun()
----@field unstage_all fun()
----@field commit fun()
----@field refresh fun()
----@field diff fun(): table
+---@class jot.api.snip.loaders
+---@field apply_lua_result fun(...): any
+---@field config_root fun(...): any
+---@field dirname fun(...): any
+---@field from_lua fun(...): any
+---@field from_snipmate fun(...): any
+---@field from_vscode fun(...): any
+---@field load_all fun(...): any
+---@field load_lua_file fun(...): any
+---@field parse_snipmate fun(...): any
+---@field read_file fun(...): any
+---@field reload fun(...): any
+---@field roots fun(...): any
+---@field vscode_entry fun(...): any
+---@field walk fun(...): any
 
----@class jot.api.treesitter
----@field execute fun(command: string)
----@field register_language fun(name: string, extension: string, ...)
----@field language_for_extension fun(extension: string): string?
----@field status fun(): table
----@field parser fun(language: string)
----@field parse fun(language: string, text: string)
----@field query fun(language: string)
----@field captures fun(language: string): table
----@field set_query fun(language: string, query: string)
----@field set_capture_color fun(capture: string, fg: integer, bg: integer)
----@field disable_language fun(language: string)
----@field install_command fun(language: string): string
----@field reload fun()
+---@class jot.api.snip.log
+---@field info fun(...): any
+---@field warn fun(...): any
 
----@class jot.api.image
----@field execute fun(command: string)
----@field open fun(path: string)
+---@class jot.api.snip.lsp
+---@field install fun(...): any
+---@field uninstall fun(...): any
 
----@class jot.api.job
----@field run fun(command: string, cwd?: string): table
----@field capture fun(command: string, cwd?: string): string, integer
+---@class jot.api.snip.session
+---@field active fun(...): any
+---@field change_choice fun(...): any
+---@field check_region fun(...): any
+---@field choice_active fun(...): any
+---@field current fun(...): any
+---@field current_index fun(...): any
+---@field exit fun(...): any
+---@field expand_repeat fun(...): any
+---@field jump fun(...): any
+---@field jump_destination fun(...): any
+---@field jumpable fun(...): any
+---@field jumps fun(...): any
+---@field last_snippet fun(...): any
+---@field locally_jumpable fun(...): any
+---@field locate fun(...): any
+---@field mirror_list fun(...): any
+---@field occurrences fun(...): any
+---@field on_change fun(...): any
+---@field on_exit fun(...): any
+---@field on_start fun(...): any
+---@field push_history fun(...): any
+---@field region fun(...): any
+---@field rerender fun(...): any
+---@field restore_all fun(...): any
+---@field start fun(...): any
+---@field store_restore fun(...): any
+---@field values fun(...): any
 
----@class jot.api.ui
----@field picker fun(title: string, on_pick: fun(item: table))
----@field show_picker fun(title: string, on_pick: fun(item: table))
----@field panel fun(name: string, ...)
----@field show_panel fun(name: string, ...)
----@field register_panel fun(name: string, spec: table)
----@field buffer fun(...)
----@field handler fun(name: string, fn: fun(...))
----@field float fun(...)
+---@class jot.api.snip.snip_env
+---@field c fun(...): any
+---@field choice_node fun(...): any
+---@field d fun(...): any
+---@field dynamic_node fun(...): any
+---@field f fun(...): any
+---@field fmt fun(...): any
+---@field format_node fun(...): any
+---@field function_node fun(...): any
+---@field i fun(...): any
+---@field indent_snippet_node fun(...): any
+---@field insert_node fun(...): any
+---@field isn fun(...): any
+---@field ms fun(...): any
+---@field multi_snippet fun(...): any
+---@field r fun(...): any
+---@field rep fun(...): any
+---@field repeat_node fun(...): any
+---@field restore_node fun(...): any
+---@field s fun(...): any
+---@field sn fun(...): any
+---@field snippet fun(...): any
+---@field snippet_node fun(...): any
+---@field t fun(...): any
+---@field text_node fun(...): any
 
----@class jot.api.keymap
----@field set fun(chords: string, fn: fun()|string, detail?: string)
+---@class jot.api.snip.store
+---@field add_snippets fun(...): any
+---@field cleanup fun(...): any
+---@field cleanup_all fun(...): any
+---@field extends_of fun(...): any
+---@field filetype_extend fun(...): any
+---@field get_autosnippets fun(...): any
+---@field get_snippets fun(...): any
+---@field known_filetypes fun(...): any
+---@field on_change fun(...): any
+---@field refresh_notify fun(...): any
 
----@class jot.api.decoration
----@field set fun(buffer: integer, decoration: table)
----@field delete fun(id: integer)
----@field clear fun(buffer: integer)
----@field list fun(buffer: integer): table[]
+---@class jot.api.status
+---@field register fun(name: string, spec: table)
+---@field unregister fun(name: string)
+
+---@class jot.api.symbols
+---@field list fun(buffer?: integer): table[]
 
 ---@class jot.api.syntax
 ---@field highlight fun(...)
 
----@class jot.api.ai.chat
----@field open fun() Open the chat buffer (or focus it when it is open).
----@field toggle fun() Open the chat, or close it when it is already focused.
----@field send fun() Send everything under the last prompt marker.
----@field stop fun() Stop the answer being written.
----@field reset fun() Start a fresh chat.
----@field set_adapter fun(name: string) Pin an adapter to this chat session.
----@field messages fun(): table[] The transcript as {role=, content=} pairs.
+---@class jot.api.tasks
+---@field execute fun(command: string)
+---@field list fun(): table[]
+---@field rerun fun()
+---@field run fun(name: string, cwd?: string)
+---@field show fun() ---@field list fun(): table
 
----@class jot.api.ai
----@field setup fun(opts: table) Adapter/model overrides and extra prompts.
----@field prompts table<string, string> The named prompt library.
----@field prompt fun(name: string): boolean Run a named prompt inline.
----@field inline fun(prompt: string): boolean Rewrite the selection as a diff.
----@field actions fun() The prompts/adapters/chat-commands picker.
----@field status fun() Show the active adapter, model and endpoint.
----@field adapters fun(): string[] The adapter names.
----@field active fun(): table The resolved adapter for this session.
----@field config table The adapter registry and resolver.
----@field chat jot.api.ai.chat
+---@class jot.api.term
+---@field info fun(): table
+---@field write fun(text: string)
 
----@class jot.api
----@field editor jot.api.editor
----@field buffer jot.api.buffer
----@field cursor jot.api.cursor
----@field clipboard jot.api.clipboard
----@field motion jot.api.motion
----@field sidebar jot.api.sidebar
----@field picker jot.api.picker
----@field events jot.api.events
----@field timer jot.api.timer
----@field viewport jot.api.viewport
----@field filetree jot.api.filetree
----@field file jot.api.file
----@field pane jot.api.pane
----@field workspace jot.api.workspace
----@field symbols jot.api.symbols
----@field config jot.api.config
----@field theme jot.api.theme
----@field diagnostics jot.api.diagnostics
----@field marks jot.api.marks
----@field status jot.api.status
----@field edit jot.api.edit
----@field search jot.api.search
----@field folds jot.api.folds
----@field bookmarks jot.api.bookmarks
----@field terminal jot.api.terminal
----@field tasks jot.api.tasks
----@field lsp jot.api.lsp
----@field debugger jot.api.debugger
----@field git jot.api.git
----@field treesitter jot.api.treesitter
----@field image jot.api.image
----@field job jot.api.job
----@field ai jot.api.ai
----@field ui jot.api.ui
----@field keymap jot.api.keymap
----@field decoration jot.api.decoration
----@field syntax jot.api.syntax
----@field execute fun(command: string) Execute a native ex command (":reload", ...).
----@field open_file fun(path: string) Open a file in a new buffer.
----@field save fun() Save the current buffer.
----@field notify fun(message: string) Show a status message.
----@field notify_transient fun(message: string) Show a transient status message.
----@field command fun(name: string, fn: fun()) Register a command.
----@field autocmd fun(event: string, fn: fun(...)) Register an event handler.
----@field register_keymap fun(chords: string, fn: fun()|string, detail?: string)
+---@class jot.api.terminal
+---@field activate fun()
+---@field close fun()
+---@field execute fun(command: string)
+---@field list fun(): table
+---@field new fun()
+---@field spawn fun(command: string)
+---@field toggle fun()
+---@field write fun(text: string)
+
+---@class jot.api.theme
+---@field apply fun(name: string)
+---@field current fun(): string
+---@field get fun(name: string): table?
+---@field list fun(): table[]
+---@field palette fun(): table
+---@field set fun(name: string, color: any)
+---@field set_color fun(group: string, fg: integer, bg: integer)
+
+---@class jot.api.timer
+---@field clear fun(id: any)
+---@field set_interval fun(ms: integer, fn: fun()) timer handle
+---@field set_timeout fun(ms: integer, fn: fun()) timer handle
+
+---@class jot.api.toast
+---@field clear fun()
+---@field dismiss fun(id: integer)
+---@field info fun(): table[]
+---@field register fun(opts: table)
+---@field show fun(opts: table): integer
+
+---@class jot.api.treesitter
+---@field highlight_policy jot.api.treesitter.highlight_policy
+---@field query_loader jot.api.treesitter.query_loader
+---@field registry jot.api.treesitter.registry
+---@field captures fun(language: string): table
+---@field delete_parser fun(language: string): boolean
+---@field delete_query fun(language: string): boolean
+---@field delete_tree fun(language: string): boolean
+---@field execute fun(command: string)
+---@field install_command fun(language: string): string
+---@field language_for_extension fun(extension: string): string?
+---@field load_queries fun(language: string): boolean
+---@field parse fun(language: string, text: string)
+---@field parser fun(language: string)
+---@field query fun(language: string)
+---@field register_language fun(name: string, extension: string, ...)
+---@field reload fun()
+---@field report_query_failures fun(): table[]
+---@field set_capture_color fun(capture: string, fg: integer, bg: integer)
+---@field set_query fun(language: string, query: string)
+---@field status fun(): table
+
+---@class jot.api.treesitter.highlight_policy
+---@field configure fun(opts: table)
+
+---@class jot.api.treesitter.query_loader
+---@field load fun(language: string): table?
+---@field load_all fun(): table
+
+---@class jot.api.treesitter.registry
+---@field find fun(name: string): table?
+---@field register fun(entry: table): boolean
+
+---@class jot.api.ui
+---@field buffer jot.api.ui.buffer
+---@field float jot.api.ui.float
+---@field close_panel fun()
+---@field command_palette fun(query?: string)
+---@field handler fun(name: string, fn: fun(...))
+---@field hide_cursor fun(hide?: boolean)
+---@field panel fun(name: string, ...)
+---@field picker fun(title: string, on_pick: fun(item: table))
+---@field popup fun(text: string, title?: string)
+---@field register_panel fun(name: string, spec: table)
+---@field request_redraw fun()
+---@field set_cursor fun(x: integer, y: integer)
+---@field show_message fun(text: string)
+---@field toggle_sidebar fun()
+---@field toggle_terminal fun()
+---@field toggle_zen fun()
+
+---@class jot.api.ui.buffer
+---@field create fun(listed?: boolean, scratch?: boolean): integer
+---@field delete fun(buf: integer): boolean
+---@field get_lines fun(buf: integer, first: integer, last: integer, strict?: boolean): string[]
+---@field set_lines fun(buf: integer, first: integer, last: integer, strict: boolean, lines: string[]): boolean
+
+---@class jot.api.ui.float
+---@field buffer fun(win: integer): integer
+---@field close fun(win: integer, force?: boolean): boolean
+---@field configure fun(win: integer, config: table): boolean
+---@field current fun(): integer
+---@field focus fun(win: integer): boolean
+---@field get_config fun(win: integer): table
+---@field get_lines fun(win: integer): string[]
+---@field is_valid fun(win: integer): boolean
+---@field on_key fun(win: integer, fn: fun(event: table): boolean?)
+---@field on_mouse fun(win: integer, fn: fun(event: table): boolean?)
+---@field on_paste fun(win: integer, fn: fun(text: string, win: integer))
+---@field open fun(buf: integer, config: table): integer
+---@field set_lines fun(win: integer, lines: string[]): boolean
+---@field set_spans fun(win: integer, row: integer, spans: table[]): boolean
+
+---@class jot.api.undo
+---@field clear fun(): boolean
+---@field goto fun(id: integer): boolean
+---@field lines fun(): table[]
+---@field tree fun(): table
+
+---@class jot.api.viewport
+---@field info fun(): table
+---@field line_at fun(x: integer, y: integer): integer
+---@field reveal fun(line: integer)
+---@field scroll_col fun(cols: integer)
+---@field scroll_lines fun(lines: integer)
+---@field scroll_top fun(lines: integer)
+
+---@class jot.api.window
+---@field get_option fun(name: string): any
+---@field set_option fun(name: string, value: any)
+---@field unset_option fun(name: string)
+
+---@class jot.api.workspace
+---@field execute fun(command: string)
+---@field open fun(path: string)
+---@field path fun(): string
+---@field recent fun(): table
+---@field search fun(query: string)
 
 ---@type jot.api
 jot = {}

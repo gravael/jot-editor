@@ -90,9 +90,9 @@ std::vector<RenderedStatusSegment> LuaAPI::render_status_segments()
       continue;
     lua_rawgeti(L, LUA_REGISTRYINDEX, it->second);
     lua_pushstring(L, seg.name.c_str());
-    if (lua_pcall(L, 1, 2, 0) != LUA_OK)
+    const std::string label = "Lua status segment error (" + seg.name + ")";
+    if (protected_call(L, 1, 2, label.c_str()) != LUA_OK)
     {
-      std::cerr << "Lua status segment error (" << seg.name << "): " << lua_tostring(L, -1) << "\n";
       lua_settop(L, top);
       continue;
     }

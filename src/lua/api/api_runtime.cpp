@@ -181,13 +181,16 @@ bool LuaAPI::load_script_path(const std::string &module, const std::string &path
 {
   lua_State *L = static_cast<lua_State *>(lua_state);
   int top = lua_gettop(L);
-  if (luaL_loadfile(L, path.c_str()) || lua_pcall(L, 0, 0, 0))
+  if (luaL_loadfile(L, path.c_str())
+      || protected_call(L, 0, 0, "Lua plugin error") != LUA_OK)
   {
     std::string e = lua_tostring(L, -1);
     lua_pop(L, 1);
     plugin_load_status.push_back({module, path, false, e});
+    // The first line carries file:line; the stack stays in :plugins.
+    const std::string first = e.substr(0, e.find('\n'));
     if (editor)
-      editor->set_message("Plugin failed: " + module);
+      editor->set_transient_message("Plugin failed: " + first, 8000);
     lua_settop(L, top);
     return false;
   }
@@ -236,6 +239,11 @@ void LuaAPI::load_plugins()
 void LuaAPI::lua_dir_to_lua(lua_State *L)
 {
   lua_pushstring(L, lua_config_root().string().c_str());
+}
+
+std::string LuaAPI::config_dir() const
+{
+  return lua_config_root().string();
 }
 
 void LuaAPI::lua_path_to_lua(lua_State *L)
@@ -332,6 +340,114 @@ void LuaAPI::lua_reload_from_lua(lua_State *L)
   lua_insert(L, -2);
 }
 
+namespace
+{
+  // One value made readable for :lua: the bundled inspect when it is there,
+  // tostring otherwise. `index` is absolute, so pushing the lookup table does
+  // not move it.
+  std::string eval_value_text(lua_State *L, int index)
+  {
+    const int top = lua_gettop(L);
+    lua_getglobal(L, "jot");
+    if (lua_istable(L, -1))
+    {
+      lua_getfield(L, -1, "lib");
+      if (lua_istable(L, -1))
+      {
+        lua_getfield(L, -1, "inspect");
+        if (lua_istable(L, -1))
+        {
+          lua_getfield(L, -1, "inspect");
+          if (lua_isfunction(L, -1))
+          {
+            lua_pushvalue(L, index);
+            if (protected_call(L, 1, 1, "Lua inspect error") == LUA_OK
+                && lua_isstring(L, -1))
+            {
+              std::string text = lua_tostring(L, -1);
+              lua_settop(L, top);
+              return text;
+            }
+          }
+        }
+      }
+    }
+    lua_settop(L, top);
+    lua_getglobal(L, "tostring");
+    if (lua_isfunction(L, -1))
+    {
+      lua_pushvalue(L, index);
+      if (protected_call(L, 1, 1, "Lua tostring error") == LUA_OK && lua_isstring(L, -1))
+      {
+        std::string text = lua_tostring(L, -1);
+        lua_settop(L, top);
+        return text;
+      }
+    }
+    lua_settop(L, top);
+    return "nil";
+  }
+} // namespace
+
+int LuaAPI::lua_eval_from_lua(lua_State *L)
+{
+  size_t len = 0;
+  const char *code = luaL_checklstring(L, 1, &len);
+  if (!lua_initialized || !lua_state || static_cast<lua_State *>(lua_state) != L)
+  {
+    lua_pushboolean(L, 0);
+    lua_pushstring(L, "Lua runtime is not available here");
+    return 2;
+  }
+  const int args = lua_gettop(L);
+  if (luaL_loadbuffer(L, code, len, "=(jot lua)") != LUA_OK
+      || protected_call(L, 0, LUA_MULTRET, "Lua eval error") != LUA_OK)
+  {
+    lua_pushboolean(L, 0);
+    lua_insert(L, -2);
+    return 2;
+  }
+  const int results = lua_gettop(L) - args;
+  lua_pushboolean(L, 1);
+  lua_insert(L, args + 1);
+  return results + 1;
+}
+
+bool LuaAPI::eval_code(const std::string &code, std::string &out)
+{
+  out.clear();
+  if (!lua_initialized || !lua_state)
+  {
+    out = "Lua runtime is not initialized";
+    return false;
+  }
+  lua_State *L = static_cast<lua_State *>(lua_state);
+  const int top = lua_gettop(L);
+  if (luaL_loadbuffer(L, code.data(), code.size(), "=(jot lua)") != LUA_OK)
+  {
+    const char *message = lua_tostring(L, -1);
+    out = message ? message : "Lua load error";
+    lua_settop(L, top);
+    return false;
+  }
+  if (protected_call(L, 0, LUA_MULTRET, "Lua eval error") != LUA_OK)
+  {
+    const char *message = lua_tostring(L, -1);
+    out = message ? message : "Lua error";
+    lua_settop(L, top);
+    return false;
+  }
+  const int results = lua_gettop(L) - top;
+  for (int i = 1; i <= results; i++)
+  {
+    if (i > 1)
+      out += "\t";
+    out += eval_value_text(L, top + i);
+  }
+  lua_settop(L, top);
+  return true;
+}
+
 void LuaAPI::reload_plugins()
 {
   load_plugins();
@@ -368,11 +484,7 @@ bool LuaAPI::call_callback_string(const std::string &id, const std::string &arg)
   int top = lua_gettop(L);
   lua_rawgeti(L, LUA_REGISTRYINDEX, it->second);
   lua_pushstring(L, arg.c_str());
-  bool ok = lua_pcall(L, 1, 0, 0) == LUA_OK;
-  if (!ok)
-  {
-    std::cerr << "Lua callback error: " << lua_tostring(L, -1) << "\n";
-  }
+  bool ok = protected_call(L, 1, 0, "Lua callback error") == LUA_OK;
   lua_settop(L, top);
   return ok;
 }
@@ -425,9 +537,8 @@ bool LuaAPI::call_callback_event(const std::string &id,
     lua_pushboolean(L, edit->multiline);
     lua_setfield(L, -2, "edit_multiline");
   }
-  if (lua_pcall(L, 1, 0, 0) != LUA_OK)
+  if (protected_call(L, 1, 0, "Lua event callback error") != LUA_OK)
   {
-    std::cerr << "Lua event callback error: " << lua_tostring(L, -1) << "\n";
     lua_settop(L, top);
     return false;
   }

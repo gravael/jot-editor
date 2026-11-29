@@ -998,11 +998,21 @@ public:
   // path()/dir() answer where `require` looks and where the user's Lua lives.
   void lua_path_to_lua(lua_State *L);
   void lua_dir_to_lua(lua_State *L);
+  // The same directory as a string, for the native paths that write into it
+  // (:plugin new).
+  std::string config_dir() const;
   // reload(name) re-runs one module: it drops name and everything under it from
   // package.loaded and requires it again, returning (true, module) or
   // (false, error). With no name, every user file (init.lua and every plugin)
   // re-runs, the way :reloadplugins does.
   void lua_reload_from_lua(lua_State *L);
+  // eval(code) runs a chunk in the live state and answers (true, results...) or
+  // (false, error), with the error carrying a traceback. The same evaluation
+  // backs :lua and :luafile.
+  int lua_eval_from_lua(lua_State *L);
+  // Runs code and prints what it returned, or the error and its stack. Answers
+  // false when the chunk did not finish.
+  bool eval_code(const std::string &code, std::string &out);
   // Installs the module search path above the built-in one. Called once, right
   // after the standard libraries are opened.
   static void setup_lua_module_path(lua_State *L);

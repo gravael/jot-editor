@@ -5,12 +5,14 @@
 #include "git/git_run.h"
 #include "core/host_api.h"
 #include "lua/api/api.h"
+#include "lua/embedded_lua.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 using namespace CommandLineUtils;
@@ -33,6 +35,29 @@ bool Editor::execute_ex_command(const std::string &input_line)
         return true;
     }
     return false;
+  };
+
+  // :lua and :luafile share one answer: an empty result is a quiet "ok",
+  // anything else is a popup, and a failure keeps the traceback on screen.
+  auto present_lua_code = [&](const std::string &code, const std::string &title)
+  {
+    if (!lua_api)
+    {
+      set_message("Lua runtime unavailable");
+      return;
+    }
+    std::string out;
+    if (lua_api->eval_code(code, out))
+    {
+      if (out.empty())
+        set_message(title + ": ok");
+      else
+        show_popup(out, title);
+    }
+    else
+    {
+      show_popup(out, title + " error");
+    }
   };
 
   std::string cmd;
@@ -182,6 +207,25 @@ bool Editor::execute_ex_command(const std::string &input_line)
     refresh_command_palette();
     needs_redraw = true;
   }
+  else if (lcmd == "lua")
+  {
+    present_lua_code(arg, "Lua");
+  }
+  else if (lcmd == "luafile")
+  {
+    const fs::path path = resolve_path(arg);
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+    {
+      set_message("Cannot read " + path.string());
+    }
+    else
+    {
+      const std::string code((std::istreambuf_iterator<char>(in)),
+                             std::istreambuf_iterator<char>());
+      present_lua_code(code, "Lua " + path.filename().string());
+    }
+  }
   else if (lcmd == "reloadplugins")
   {
     if (lua_api)
@@ -250,6 +294,78 @@ bool Editor::execute_ex_command(const std::string &input_line)
       }
       show_popup(string_util::limit_lines(out.str(), 24), "Plugins");
     }
+  }
+  else if (lcmd == "plugin")
+  {
+    std::istringstream arguments(arg);
+    std::string sub, name;
+    arguments >> sub >> name;
+    if (sub != "new" || name.empty())
+    {
+      set_message("Usage: :plugin new <name>");
+      return true;
+    }
+    std::string slug;
+    for (char c : name)
+    {
+      if (c >= 'A' && c <= 'Z')
+      {
+        c = (char)(c - 'A' + 'a');
+      }
+      if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+      {
+        slug.push_back(c);
+      }
+      else
+      {
+        slug.clear();
+        break;
+      }
+    }
+    if (slug.empty() || slug.size() > 64)
+    {
+      set_message("Plugin names use letters, digits, '-' and '_'");
+      return true;
+    }
+    const fs::path dir = fs::path(lua_api->config_dir()) / "plugins" / slug;
+    const fs::path file = dir / "plugin.lua";
+    std::error_code ec;
+    if (fs::exists(file, ec))
+    {
+      set_message("Already exists: " + file.string());
+      return true;
+    }
+    size_t size = 0;
+    const unsigned char *bytes = jot_embedded::find("templates/plugin.lua", &size);
+    if (!bytes || size == 0)
+    {
+      set_message("Plugin template is missing from this build");
+      return true;
+    }
+    std::string content((const char *)bytes, size);
+    const std::string marker = "{{name}}";
+    for (size_t at = content.find(marker); at != std::string::npos;
+         at = content.find(marker, at))
+    {
+      content.replace(at, marker.size(), slug);
+      at += slug.size();
+    }
+    fs::create_directories(dir, ec);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    if (!out)
+    {
+      set_message("Cannot write " + file.string());
+      return true;
+    }
+    out << content;
+    out.close();
+    if (!out)
+    {
+      set_message("Cannot write " + file.string());
+      return true;
+    }
+    open_file(file.string());
+    set_message("Created " + file.string() + " (run :reloadplugins to load it)");
   }
   else if (lcmd == "pluginpanel")
   {

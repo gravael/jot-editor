@@ -18,95 +18,26 @@ local function close(name)
   end
 end
 
-local function rune_len(s)
-  local n = 0
-  for _ in utf8.codes(s) do
-    n = n + 1
-  end
-  return n
-end
-
 -- Terminal cell width helpers. Spans are byte offsets and the renderer slices
 -- by bytes, so everything must stay on rune boundaries and never exceed the
 -- panel width in *cells* (wide glyphs count 2) or the renderer clips and
--- mangles the row.
-local function rune_width(cp)
-  if cp >= 0x1100 and (cp <= 0x115F or cp == 0x2329 or cp == 0x232A
-      or (cp >= 0x2E80 and cp <= 0xA4CF and cp ~= 0x303F)
-      or (cp >= 0xAC00 and cp <= 0xD7A3) or (cp >= 0xF900 and cp <= 0xFAFF)
-      or (cp >= 0xFE30 and cp <= 0xFE4F) or (cp >= 0xFF00 and cp <= 0xFF60)
-      or (cp >= 0xFFE0 and cp <= 0xFFE6) or (cp >= 0x1F300 and cp <= 0x1FAFF)
-      or (cp >= 0x20000 and cp <= 0x3FFFD)) then
-    return 2
-  end
-  return 1
-end
+-- mangles the row. The measuring itself lives in jot.lib.ui, where a plugin
+-- can reach the same answer; these names are the kit's local vocabulary.
+local ui = require("jot.lib.ui")
 
-local function cell_len(s)
-  local n = 0
-  for _, cp in utf8.codes(s) do
-    n = n + rune_width(cp)
-  end
-  return n
-end
+local rune_len = ui.runes
+local rune_width = ui.rune_width
+local cell_len = ui.width
+local take_cells = ui.take
+local trunc_cells = ui.take
+local truncate = ui.truncate_runes
 
--- Rune-safe prefix of at most n cells.
-local function take_cells(s, n)
-  if n <= 0 then
-    return ""
-  end
-  local out = {}
-  local cells = 0
-  for pos, cp in utf8.codes(s) do
-    local w = rune_width(cp)
-    if cells + w > n then
-      return table.concat(out)
-    end
-    out[#out + 1] = utf8.char(cp)
-    cells = cells + w
-  end
-  return s
-end
-
-local function trunc_cells(s, n)
-  return take_cells(s, n)
-end
-
--- Pads with spaces up to n cells (truncating cell-safe when already wider).
 local function pad_cells(s, n)
-  if n < 0 then
-    n = 0
-  end
-  local c = cell_len(s)
-  if c >= n then
-    return take_cells(s, n)
-  end
-  return s .. string.rep(" ", n - c)
-end
-
--- Truncates to at most n runes (never splits a UTF-8 sequence).
-local function truncate(s, n)
-  if n < 0 then
-    n = 0
-  end
-  local out = {}
-  local count = 0
-  for pos, c in utf8.codes(s) do
-    if count >= n then
-      return table.concat(out)
-    end
-    out[count + 1] = utf8.char(c)
-    count = count + 1
-  end
-  return s
+  return ui.pad(s, n)
 end
 
 local function pad(s, n)
-  local len = rune_len(s)
-  if len >= n then
-    return truncate(s, n)
-  end
-  return s .. string.rep(" ", n - len)
+  return ui.pad_runes(s, n)
 end
 
 -- Spans for a query match inside a label: returns {{start, len, fg}, ...}

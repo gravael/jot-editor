@@ -124,10 +124,8 @@ int LuaAPI::emit_event_bus(const std::string &name, const std::function<void(lua
       detach_event_subscriber(name, sub.key);
     }
     delivered++;
-    if (lua_pcall(L, 1, 0, 0) != LUA_OK)
-    {
-      std::cerr << "Lua event bus error (" << name << "): " << lua_tostring(L, -1) << "\n";
-    }
+    const std::string label = "Lua event bus error (" + name + ")";
+    protected_call(L, 1, 0, label.c_str());
     lua_settop(L, frame_top);
   }
   lua_settop(L, top);
@@ -331,10 +329,7 @@ void LuaAPI::fire_timer(int ref)
     return;
   const int top = lua_gettop(L);
   lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
-  if (lua_pcall(L, 0, 0, 0) != LUA_OK)
-  {
-    std::cerr << "Lua timer callback error: " << lua_tostring(L, -1) << "\n";
-  }
+  protected_call(L, 0, 0, "Lua timer callback error");
   lua_settop(L, top);
   if (!repeat)
   {

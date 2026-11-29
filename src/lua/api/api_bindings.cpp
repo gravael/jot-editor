@@ -950,6 +950,7 @@ bool LuaAPI::init()
   field(L, "path", l_lua_path);
   field(L, "dir", l_lua_dir);
   field(L, "reload", l_lua_reload);
+  field(L, "eval", l_lua_eval);
   lua_setfield(L, -2, "lua");
   // jot.policy: a bundled module owning a named piece of native policy, so
   // policy can move to Lua one piece at a time with the native path kept as the

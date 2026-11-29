@@ -130,4 +130,9 @@ namespace lua_bind
     api(L).lua_reload_from_lua(L);
     return 2;
   }
+  int l_lua_eval(lua_State *L)
+  {
+    // (true, results...) or (false, error); the count varies with the chunk.
+    return api(L).lua_eval_from_lua(L);
+  }
 } // namespace lua_bind

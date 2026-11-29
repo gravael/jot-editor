@@ -64,6 +64,46 @@ extern LuaAPI *g_lua_active_api;
 
 namespace jot_lua
 {
+  // Message handler for protected calls: the error with the stack that
+  // produced it. A callback that fails deep inside a module otherwise reports
+  // one line with no way to tell which call threw.
+  inline int traceback_handler(lua_State *L)
+  {
+    const char *message = lua_tostring(L, 1);
+    lua_getglobal(L, "debug");
+    if (lua_istable(L, -1))
+    {
+      lua_getfield(L, -1, "traceback");
+      if (lua_isfunction(L, -1))
+      {
+        lua_pushstring(L, message ? message : "(error object is not a string)");
+        lua_pushinteger(L, 2);
+        lua_call(L, 2, 1);
+        return 1;
+      }
+      lua_pop(L, 1);
+    }
+    lua_settop(L, 1);
+    return 1;
+  }
+
+  // lua_pcall with that handler and one log line. On error the message stays
+  // on top of the stack, so callers read it the way they did before.
+  inline int protected_call(lua_State *L, int nargs, int nresults, const char *what)
+  {
+    const int base = lua_gettop(L) - nargs;
+    lua_pushcfunction(L, traceback_handler);
+    lua_insert(L, base);
+    const int status = lua_pcall(L, nargs, nresults, base);
+    lua_remove(L, base);
+    if (status != LUA_OK)
+    {
+      const char *message = lua_tostring(L, -1);
+      std::cerr << what << ": " << (message ? message : "unknown error") << "\n";
+    }
+    return status;
+  }
+
   inline std::string lower(std::string s)
   {
     for (char &c : s)
@@ -277,7 +317,7 @@ namespace jot_lua
   {
     static const char *kModules[] = {
         "async",
-        "json", "base64", "text", "fs", "inspect", "iter", "version", "table",
+        "json", "base64", "text", "fs", "inspect", "iter", "version", "table", "ui",
     };
     count = sizeof(kModules) / sizeof(kModules[0]);
     return kModules;

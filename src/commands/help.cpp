@@ -33,6 +33,7 @@ void Editor::show_command_help(const std::string &topic_text)
         ":unfoldall :incnum :decnum :lspinstall <server> :lspremove <server> :lspstatus "
         ":tsinstall <language> :tsupdate [language] :tsstatus :tsplayground :tsreload "
         ":update [run] :reload :reloadconfig :reloadplugins "
+        ":lua <code> :luafile <path> :plugin new <name> "
         ":task [name] :tasknew <name> :taskrerun "
         ":term :termnew :termzoom :termfloat "
         ":textzoom [in|out|reset|1-4] "

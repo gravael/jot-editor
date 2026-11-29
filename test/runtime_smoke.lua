@@ -476,6 +476,48 @@ check("buffer.get_line", function() return jot.buffer.get_line(1) end)
 -- ---------------------------------------------------------- git.diff
 check("git.diff", function() return jot.git.diff("/nonexistent") end)
 
+-- ------------------------------------------------------ lua eval and kit
+check("lua.eval.value", function()
+  local ok, value = jot.lua.eval("return 40 + 2")
+  assert(ok, value)
+  return value
+end)
+check("lua.eval.multiple", function()
+  local ok, first, second = jot.lua.eval("return 'a', 'b'")
+  assert(ok, first)
+  assert(first == "a" and second == "b")
+  return true
+end)
+check("lua.eval.error", function()
+  local ok, message = jot.lua.eval("error('boom')")
+  assert(not ok)
+  assert(tostring(message):find("boom", 1, true))
+  assert(tostring(message):find("stack traceback", 1, true))
+  return true
+end)
+check("lib.ui.width", function() return jot.lib.ui.width("日本") end)
+check("lib.ui.table", function() return jot.lib.ui.table({ { "a", "b" } })[1] end)
+check("lib.ui.open", function()
+  local box = jot.lib.ui.open({ lines = { "one", "two" } })
+  box.set_lines({ "three" })
+  box.close()
+  return true
+end)
+check("lib.ui.list", function()
+  local picker = jot.lib.ui.list({ items = { "one", "two" }, title = "smoke" })
+  picker.select(2)
+  local item = picker.selected()
+  picker.close()
+  return item
+end)
+check("plugin.new", function()
+  execute(":plugin new smoketest")
+  local file = jot.lib.fs.join(jot.lua.dir(), "plugins/smoketest/plugin.lua")
+  assert(jot.lib.fs.exists(file), file)
+  assert(jot.lib.fs.read(file):find('local NAME = "smoketest"', 1, true))
+  return true
+end)
+
 log("PASS=" .. pass)
 log("FAIL=" .. fail)
 log("SMOKE_DONE")
