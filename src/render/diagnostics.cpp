@@ -42,9 +42,14 @@ std::string diagnostic_severity_label(int severity)
     return "Diagnostic";
   }
 }
+static int diagnostic_last_covered_line(const Diagnostic &diag)
+{
+  // An exclusive end at column zero covers none of that row.
+  return diag.end_line - (diag.end_line > diag.line && diag.end_col == 0);
+}
 bool diagnostic_covers_line(const Diagnostic &diag, int line)
 {
-  return line >= diag.line && line <= diag.end_line;
+  return line >= diag.line && line <= diagnostic_last_covered_line(diag);
 }
 const Diagnostic *find_line_diagnostic(const FileBuffer &buf, int line, int cursor_col)
 {
@@ -100,7 +105,7 @@ void extend_diag_severity(FileBuffer &buf, int to_line)
     for (int i = 0; i < (int)buf.diagnostics.size(); i++)
     {
       const Diagnostic &d = buf.diagnostics[i];
-      if (d.end_line - d.line + 1 > kDiagDenseSpanLimit)
+      if (diagnostic_last_covered_line(d) - d.line + 1 > kDiagDenseSpanLimit)
       {
         buf.diag_wide_spans.push_back(i);
       }
@@ -118,13 +123,14 @@ void extend_diag_severity(FileBuffer &buf, int to_line)
   }
   for (const auto &diag : buf.diagnostics)
   {
-    const int span = diag.end_line - diag.line + 1;
+    const int last = diagnostic_last_covered_line(diag);
+    const int span = last - diag.line + 1;
     if (span > kDiagDenseSpanLimit || span <= 0)
     {
       continue; // wide spans are answered on lookup; malformed ones ignored
     }
     const int from = std::max(diag.line, built + 1);
-    const int to = std::min(diag.end_line, to_line);
+    const int to = std::min(last, to_line);
     if (from > to)
     {
       continue;
@@ -154,7 +160,7 @@ int line_diagnostic_severity(FileBuffer &buf, int line)
   for (int wide : buf.diag_wide_spans)
   {
     const Diagnostic &d = buf.diagnostics[(size_t)wide];
-    if (d.line <= line && line <= d.end_line)
+    if (diagnostic_covers_line(d, line))
     {
       if (best == 0 || d.severity < best)
       {
