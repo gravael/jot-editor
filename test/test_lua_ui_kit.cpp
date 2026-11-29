@@ -321,6 +321,7 @@ namespace
     lua_setfield(L, -2, "set_cursor");
     lua_setfield(L, -2, "ui"); // jot.ui
     lua_setglobal(L, "jot");
+    REQUIRE(jot_lua::load_bundled_lua_module(L, "lib/ui.lua", "jot.lib"));
   }
 
   // Pushes a payload table with the standard colors + box onto the stack.
@@ -1821,6 +1822,7 @@ TEST_CASE("Completion rows split the label and right-align the type")
   const int row_fg = 250;  // colors.fg in the stub payload
   const int comment = 244; // colors.comment
   const int type_fg = 81;  // colors.type
+  const int selected_fg = 16;
   const int inner_w = 44;
 
   // A clangd-shaped payload: bare-name labels, the parameter list and include
@@ -1832,7 +1834,7 @@ TEST_CASE("Completion rows split the label and right-align the type")
   lua_setfield(L, -2, "max_items");
   lua_pushinteger(L, 0);
   lua_setfield(L, -2, "start");
-  lua_pushinteger(L, 0);
+  lua_pushinteger(L, 2);
   lua_setfield(L, -2, "selected");
   lua_pushinteger(L, 3);
   lua_setfield(L, -2, "total");
@@ -1971,13 +1973,14 @@ TEST_CASE("Completion rows split the label and right-align the type")
   REQUIRE(lua_pcall(L, 1, 1, 0) == LUA_OK);
   REQUIRE(lua_toboolean(L, -1));
   lua_pop(L, 1);
+  REQUIRE(g.lines[0].front() == '>');
   REQUIRE(g.lines[0].find("compute") != std::string::npos);
   bool fallback_coloured = false;
   for (const auto &sp : g.spans_by_line[1])
   {
     if (g.lines[0].substr((size_t)sp.start, (size_t)sp.len) == "compute")
     {
-      fallback_coloured = sp.fg == row_fg;
+      fallback_coloured = sp.fg == selected_fg;
     }
   }
   REQUIRE(fallback_coloured);

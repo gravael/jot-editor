@@ -128,7 +128,8 @@ void Editor::render_lsp_signature()
     doc_rows++;
   }
   const int signature_total = (int)lsp_signature_result.signatures.size();
-  bool wants_footer = signature_total > 1 || active_param >= 0;
+  const bool valid_param = active_param >= 0 && active_param < (int)sig.parameters.size();
+  const bool wants_footer = signature_total > 1 || valid_param;
   if (wants_footer)
   {
     SignatureLineView footer_line;
@@ -152,17 +153,25 @@ void Editor::render_lsp_signature()
     draw_w = std::max(1, draw_w - minimap_width);
   }
   const int line_num_width = gutter::width(buf.line_count());
-  int visible_h = std::max(1, pane_viewport_h(pane));
-  int visible_w = std::max(12, draw_w - 2 - line_num_width);
+  const auto close_unplaced = [&] {
+    if (lua_api)
+      lua_api->emit_lua_ui_close("lsp_signature");
+  };
+  const int visible_h = pane_viewport_h(pane);
+  const int visible_w = draw_w - 2 - line_num_width;
+  if (visible_w < 8 || visible_h == 0)
+  {
+    close_unplaced();
+    return;
+  }
 
   int widest = 0;
   for (const auto &ln : lines)
   {
     widest = std::max(widest, (int)ui_cell_count(ln.text));
   }
-  const int box_w = std::clamp(widest + 2, 24, std::min(visible_w, 96));
-  const int content_cap = std::max(1, box_w - 2);
-  const int box_h = std::max(1, (int)lines.size());
+  const int box_w = std::min({std::max(16, widest + 2), visible_w, 96});
+  const int content_cap = box_w - 2;
 
   // Anchor above the caret; fall back to the top of the pane when the popup
   // would overflow (a completion box usually occupies the space below).
@@ -175,44 +184,53 @@ void Editor::render_lsp_signature()
       + lsp_inlay_hint_cells_before(buf.filepath, buf.cursor.y, buf.cursor.x, line);
   const int viewport_h = std::max(1, pane_viewport_h(pane));
   const auto fold_view = Folding::view_of(buf.fold_ranges);
-  const int cursor_row = std::max(0,
-                                  fold_view->visible_row_for_line(buf.scroll_offset,
-                                                                 buf.cursor.y,
-                                                                 viewport_h,
-                                                                 (int)buf.line_count()));
-  int cursor_y = pane_content_top(pane) + cursor_row;
-
-  int min_x = pane.x + 1 + line_num_width;
-  int max_x = pane.x + draw_w - box_w - 1;
-  if (max_x < min_x)
+  const int cursor_row = fold_view->visible_row_for_line(buf.scroll_offset, buf.cursor.y,
+                                                        viewport_h, (int)buf.line_count());
+  if (cursor_row < 0 || cursor_row >= visible_h)
   {
-    max_x = min_x;
+    close_unplaced();
+    return;
   }
-  // Vertical side, the rule the completion popup uses (see
-  // overlay_internal::overlay_box_above): above the caret when it fits, below
-  // when only that side does. The old fallback pinned the box to the pane's
-  // first row, which on the top lines of the window drew it straight over the
-  // code and the caret being typed.
-  const int pane_bottom = pane.y + visible_h;
-  int min_y = pane_content_top(pane);
-  int max_y = pane_bottom - box_h;
-  if (max_y < min_y)
+  const int cursor_y = pane_content_top(pane) + cursor_row;
+  int above = cursor_row;
+  int below = visible_h - cursor_row - 1;
+  if (lsp_completion_box_h > 0)
   {
-    max_y = min_y;
+    if (lsp_completion_box_y < cursor_y)
+      above = std::max(0, cursor_y - lsp_completion_box_y - lsp_completion_box_h);
+    else
+      below = std::max(0, lsp_completion_box_y - cursor_y - 1);
   }
-  const bool place_above =
-      overlay_internal::overlay_box_above(cursor_y, box_h, min_y, pane_bottom);
-  int box_x = std::clamp(cursor_x - 2, min_x, max_x);
-  int box_y = std::clamp(place_above ? cursor_y - box_h - 2 : cursor_y + 2, min_y, max_y);
+  const int wanted = (int)lines.size() + 2;
+  const bool place_above = above >= wanted || (below < wanted && above >= below);
+  const int capacity = (place_above ? above : below) - 2;
+  if (capacity < 1)
+  {
+    close_unplaced();
+    return;
+  }
+  if ((int)lines.size() > capacity)
+  {
+    if (wants_footer && capacity > 1)
+      lines[capacity - 1] = std::move(lines.back());
+    lines.resize(capacity);
+  }
+  const int box_h = (int)lines.size();
+  const int min_x = pane.x + 1 + line_num_width;
+  const int max_x = pane.x + draw_w - box_w - 1;
+  const int box_x = std::clamp(cursor_x - 2, min_x, max_x);
+  const int box_y = place_above ? cursor_y - box_h - 1 : cursor_y + 2;
 
-  // Truncate every row to the content width so nothing bleeds past the
-  // border, then clamp the parameter highlight to the label text that is
-  // actually shown (offsets stay valid: clip only ever cuts a suffix).
+  if (hl_start > 0 && ui_cell_count(lines[0].text.substr(0, hl_start + hl_len)) > content_cap)
+  {
+    lines[0].text = "…" + lines[0].text.substr(hl_start);
+    hl_start = (int)std::string_view("…").size();
+  }
   for (auto &ln : lines)
   {
     if ((int)ui_cell_count(ln.text) > content_cap)
     {
-      ln.text = clip_text(ln.text, content_cap);
+      ln.text = ui_truncate_cells(ln.text, content_cap);
     }
   }
   if (hl_start >= 0)
@@ -242,7 +260,7 @@ void Editor::render_lsp_signature()
     view.signature_total = signature_total;
     view.label_hl_start = hl_start;
     view.label_hl_len = hl_len;
-    view.lines = std::move(lines);
+    view.lines = lines;
     if (lua_api->emit_lsp_signature(view))
     {
       return;
@@ -256,7 +274,7 @@ void Editor::render_lsp_signature()
   for (int i = 0; i < (int)lines.size() && i < box_h; i++)
   {
     const int fg = lines[i].role == 0 ? theme.fg_command : theme.fg_comment;
-    const std::string text = clip_text(lines[i].text, std::max(0, box_w - 2));
+    const std::string &text = lines[i].text;
     ui->draw_text(box_x + 1, box_y + i, text, fg, theme.bg_command, false);
     if (lines[i].role == 0 && i == 0 && hl_start >= 0 && hl_len > 0
         && hl_start < (int)text.size())

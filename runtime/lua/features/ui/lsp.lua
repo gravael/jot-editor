@@ -312,8 +312,8 @@ local function lsp_completion(p)
     local parts = {}
     local offsets = {}
     local icon = it.kind_icon or " "
-    parts[#parts + 1] = " "
-    add_part(parts, offsets, icon, completion_kind_color(it.kind_name, colors))
+    parts[#parts + 1] = sel and ">" or " "
+    add_part(parts, offsets, icon, sel and selection_fg or completion_kind_color(it.kind_name, colors))
     -- The label area runs to the end of the row: the label builder splits it
     -- into name / arguments / type and right-aligns the type itself.
     local label_w = math.max(1, content_w - cell_len(icon) - 1)
@@ -332,7 +332,7 @@ local function lsp_completion(p)
     local label_off = #table.concat(parts)
     parts[#parts + 1] = rendered.text
     for _, sp in ipairs(rendered.spans) do
-      offsets[#offsets + 1] = { start = label_off + sp.start, len = sp.len, fg = sp.fg }
+      offsets[#offsets + 1] = { start = label_off + sp.start, len = sp.len, fg = sel and selection_fg or sp.fg }
     end
     local line = table.concat(parts)
     rows[#rows + 1] = {
@@ -342,15 +342,8 @@ local function lsp_completion(p)
       spans = offsets,
     }
   end
-  -- Footer row: position counter + typed prefix + filtered hint.
   local footer = tostring((p.selected or 0) + 1) .. "/" .. tostring(total)
-  if p.prefix and p.prefix ~= "" then
-    footer = footer .. "  " .. trunc_cells(p.prefix, math.max(1, content_w - 10))
-  end
-  if p.filtered then
-    footer = footer .. "  filtered"
-  end
-  rows[#rows + 1] = { text = footer, fg = comment, bg = bg }
+  rows[#rows + 1] = { text = "  " .. trunc_cells(footer, content_w - 2), fg = comment, bg = bg }
   -- The selected row's docs, already wrapped and sized by the native side.
   local docs = p.docs or {}
   if (p.docs_signature and p.docs_signature ~= "") or #docs > 0 then
@@ -385,7 +378,8 @@ local function lsp_signature(p)
     return true
   end
   local colors = p.colors or {}
-  local accent = colors.accent or 6
+  local fg = colors.fg or 7
+  local bg = colors.panel_bg or colors.bg or 0
   local f = {
     x = p.x - 1,
     y = p.y - 1,
@@ -394,17 +388,13 @@ local function lsp_signature(p)
     colors = p.colors,
   }
   local content_w = math.max(1, p.w or 2)
-  local body = {}
-  local spans = {}
+  local rows = {}
   local lines = p.lines or {}
   local hl_start = p.label_hl_start or -1
   local hl_len = p.label_hl_len or -1
   for i, ln in ipairs(lines) do
     local text = ln.text or ""
-    if cell_len(text) > content_w then
-      text = trunc_cells(text, content_w)
-    end
-    body[i] = text
+    text = trunc_cells(text, content_w - 2)
     local row_spans = {}
     -- Only the signature label (first row) carries the active-parameter
     -- highlight; spans are byte offsets into the row text, exactly like the
@@ -412,12 +402,13 @@ local function lsp_signature(p)
     if i == 1 and hl_start >= 0 and hl_len > 0 and hl_start < #text then
       local kept = math.min(hl_len, #text - hl_start)
       if kept > 0 then
-        row_spans[#row_spans + 1] = { start = hl_start, len = kept, fg = accent }
+        row_spans[#row_spans + 1] = { start = 1 + hl_start, len = kept, fg = colors.selection_fg or 0, bg = colors.selection_bg or 6 }
       end
     end
-    spans[i] = row_spans
+    rows[i] = { text = " " .. text, fg = ln.role == 0 and fg or (colors.comment or 8),
+                bg = bg, spans = row_spans }
   end
-  return present_panel("lsp_signature", f, nil, { border = "single" }, body, spans)
+  return present_panel("lsp_signature", f, rows, { border = "single" })
 end
 
 return {

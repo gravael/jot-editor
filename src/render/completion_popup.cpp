@@ -159,35 +159,45 @@ void Editor::render_lsp_completion()
 
   const int line_num_width = gutter::width(buf.line_count());
   const bool use_nerd_icons = config.get_bool("lsp_completion_nerd_icons", true);
-  int visible_h = std::max(1, pane_viewport_h(pane));
-  int visible_w = std::max(12, draw_w - 2 - line_num_width);
+  const auto close_unplaced = [&] {
+    if (lua_api)
+      lua_api->emit_lua_ui_close("lsp_completion");
+  };
+  const int visible_h = pane_viewport_h(pane);
+  const int visible_w = draw_w - 2 - line_num_width;
+  if (visible_w < 8 || visible_h == 0)
+  {
+    close_unplaced();
+    return;
+  }
 
   // Caret screen row: the popup placement is decided from the space below
   // and above it, so this must be known before sizing the box.
   const int viewport_h = std::max(1, pane_viewport_h(pane));
   const auto fold_view = Folding::view_of(buf.fold_ranges);
-  const int cursor_row = std::max(0,
-                                  fold_view->visible_row_for_line(buf.scroll_offset,
-                                                                 buf.cursor.y,
-                                                                 viewport_h,
-                                                                 (int)buf.line_count()));
+  const int cursor_row = fold_view->visible_row_for_line(buf.scroll_offset, buf.cursor.y,
+                                                        viewport_h, (int)buf.line_count());
+  if (cursor_row < 0 || cursor_row >= visible_h)
+  {
+    close_unplaced();
+    return;
+  }
   const int cursor_y = pane_content_top(pane) + cursor_row;
-  const int space_below = (pane.y + visible_h - 1) - cursor_y;
-  const int space_above = cursor_y - pane_content_top(pane);
+  const int space_below = visible_h - cursor_row - 1;
+  const int space_above = cursor_row;
 
   const int max_items_cfg = std::clamp(config.get_int("lsp_completion_max_items", 8), 3, 20);
-  int max_items = std::min(max_items_cfg, (int)lsp_completion_items.size());
   const int footer_h = 1;
-  // The bordered box needs max_items + footer + 2 rows. When neither the
-  // space below nor above the caret fits the full window, shrink the visible
-  // rows so the popup never covers the caret -- the line being typed stays
-  // readable even at the very bottom of the screen.
-  int need_h = max_items + footer_h + 2;
-  if (space_below < need_h && space_above < need_h)
+  const int max_items = std::min({max_items_cfg, (int)lsp_completion_items.size(),
+                                  std::max(space_below, space_above) - footer_h - 2});
+  if (max_items <= 0)
   {
-    max_items = std::max(3, std::min(max_items, std::max(space_below, space_above) - footer_h - 2));
-    need_h = max_items + footer_h + 2;
+    close_unplaced();
+    return;
   }
+  const int need_h = max_items + footer_h + 2;
+  const bool place_below = space_below >= need_h;
+  const int docs_room = (place_below ? space_below : space_above) - need_h;
   int selected = std::clamp(lsp_completion_selected, 0, (int)lsp_completion_items.size() - 1);
   int start_idx = std::max(0, selected - max_items + 1);
   if (selected < start_idx)
@@ -245,16 +255,12 @@ void Editor::render_lsp_completion()
     {
       native_meta += " " + one_line_text(item.detail);
     }
-    else if (!item.documentation.empty())
-    {
-      native_meta += " " + one_line_text(item.documentation);
-    }
-    longest_label = std::max(longest_label, (int)label_text.size() + 4);
-    const int right = std::max((int)native_meta.size(), (int)annotation.size());
+    longest_label = std::max(longest_label, ui_cell_count(label_text) + 4);
+    const int right = std::max(ui_cell_count(native_meta), ui_cell_count(annotation));
     longest_right = std::max(longest_right, std::min(48, right));
   }
 
-  int box_w = std::clamp(longest_label + longest_right + 8, 28, std::min(visible_w, 82));
+  const int box_w = std::min({longest_label + longest_right + 6, visible_w, 82});
 
   // Documentation of the selected row, resolved on its own (see
   // lsp/completion.cpp): a rule, the signature, then the flattened docs.
@@ -268,7 +274,8 @@ void Editor::render_lsp_completion()
     {
       docs_signature = one_line_text(selected_item.detail);
       docs_lines = completion_doc_lines(selected_item.documentation, std::max(12, box_w - 2));
-      const int room = docs_signature.empty() ? 6 : 5;
+      const int room = std::max(0, std::min(6, docs_room - 1)
+                                      - (docs_signature.empty() ? 0 : 1));
       if ((int)docs_lines.size() > room)
       {
         docs_lines.resize(room);
@@ -280,16 +287,13 @@ void Editor::render_lsp_completion()
   {
     docs_extra = 1 + (docs_signature.empty() ? 0 : 1) + (int)docs_lines.size();
   }
-  // The block never costs the list a row and never covers the caret: when
-  // neither side can hold it under the list as it already is, it stays off.
-  if (docs_extra > 0 && space_below < need_h + docs_extra && space_above < need_h + docs_extra)
+  if (docs_extra > docs_room)
   {
     docs_extra = 0;
     docs_signature.clear();
     docs_lines.clear();
   }
-  const int total_need = need_h + docs_extra;
-  int box_h = max_items + footer_h + docs_extra;
+  const int box_h = max_items + footer_h + docs_extra;
 
   int safe_cursor_y = std::clamp(buf.cursor.y, 0, (int)buf.line_count() - 1);
   const std::string &line = buf.line(safe_cursor_y);
@@ -306,37 +310,8 @@ void Editor::render_lsp_completion()
     max_x = min_x;
   }
 
-  int min_y = pane_content_top(pane);
-  int max_y = pane.y + visible_h - box_h;
-  if (max_y < min_y)
-  {
-    max_y = min_y;
-  }
-
-  auto clamp_box_x = [&](int x) { return std::clamp(x, min_x, max_x); };
-  auto clamp_box_y = [&](int y) { return std::clamp(y, min_y, max_y); };
-
-  // Vertical side: below the caret by default (typing flows downward); flip
-  // above when the bottom clips. After the shrink above, the box fits the
-  // chosen side whenever any side fits at all.
-  bool place_below;
-  if (space_below >= total_need)
-  {
-    place_below = true;
-  }
-  else if (space_above >= total_need)
-  {
-    place_below = false;
-  }
-  else
-  {
-    place_below = space_below >= space_above; // last resort: larger side
-  }
-  // Horizontal: extend right of the caret when the pane has room, else left.
-  const bool place_right = cursor_x + 2 + box_w + 2 <= pane.x + draw_w;
-
-  int box_x = clamp_box_x(place_right ? cursor_x + 2 : cursor_x - box_w - 2);
-  int box_y = clamp_box_y(place_below ? cursor_y + 2 : cursor_y - box_h - 2);
+  const int box_x = std::clamp(cursor_x - 2, min_x, max_x);
+  const int box_y = place_below ? cursor_y + 2 : cursor_y - box_h - 1;
 
   // The pointer's hit test reads this. The border is part of the picture the
   // pointer is over, so the rect is the box plus its one-cell frame -- both the
@@ -402,8 +377,8 @@ void Editor::render_lsp_completion()
   UIRect border_rect = {box_x - 1, box_y - 1, box_w + 2, box_h + 2};
   ui->draw_border(border_rect, theme.fg_panel_border, theme.bg_command);
 
-  int label_w = std::clamp(longest_label, 12, std::max(12, box_w * 55 / 100));
-  int meta_x = box_x + 2 + label_w + 1;
+  const int label_w = std::min(box_w - 3, std::max(12, box_w * 65 / 100));
+  const int meta_x = box_x + 2 + label_w + 1;
   int meta_w = std::max(0, box_w - (meta_x - box_x) - 1);
 
   for (int row = 0; row < max_items; row++)
@@ -419,14 +394,13 @@ void Editor::render_lsp_completion()
     int fg = selected_row ? theme.fg_selection : theme.fg_command;
     int bg = selected_row ? theme.bg_selection : theme.bg_command;
     std::string icon = completion_kind_icon(item.kind, use_nerd_icons);
-    std::string label = clip_text(icon + item.label, label_w);
+    std::string label = (selected_row ? ">" : " ") + ui_truncate_cells(icon + item.label, label_w);
     std::string meta = completion_kind_name(item.kind);
     if (item.deprecated)
     {
       meta += " deprecated";
     }
-    std::string detail =
-        !item.detail.empty() ? one_line_text(item.detail) : one_line_text(item.documentation);
+    const std::string detail = one_line_text(item.detail);
     if (!detail.empty())
     {
       meta += "  " + detail;
@@ -451,15 +425,7 @@ void Editor::render_lsp_completion()
   ui->fill_rect(footer_rect, " ", theme.fg_comment, theme.bg_command);
   std::string footer = std::to_string(std::clamp(selected + 1, 1, (int)lsp_completion_items.size()))
                        + "/" + std::to_string(lsp_completion_items.size());
-  if (!lsp_completion_prefix.empty())
-  {
-    footer += "  " + lsp_completion_prefix;
-  }
-  if ((int)lsp_completion_all_items.size() > (int)lsp_completion_items.size())
-  {
-    footer += "  filtered";
-  }
-  ui->draw_text(box_x + 1,
+  ui->draw_text(box_x + 2,
                 box_y + max_items,
                 clip_text(footer, std::max(0, box_w - 2)),
                 theme.fg_comment,
