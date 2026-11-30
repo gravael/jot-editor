@@ -42,6 +42,7 @@ struct FloatSpan
   int bg = -1;   // background for the span (-1 = the float's bg). A span that
                  // covers the whole line (start 0, len >= line length) sets
                  // the background for the whole line, like a selected row.
+  bool bold = false;
 };
 
 #endif

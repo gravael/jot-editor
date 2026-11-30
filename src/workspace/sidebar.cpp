@@ -1288,7 +1288,8 @@ bool Editor::sidebar_rename_caret_cell(int &x, int &y) const
   const int guide_cells = std::max(0, sidebar_render_cache_.rows[index].guide_cells);
   y = sections.explorer.y + 1 + window_row;
   x = sidebar_content_x() + 1 + guide_cells
-      + ui_cell_count(sidebar_rename_input.substr(0, (size_t)sidebar_rename_cursor));
+      + std::min(sidebar_rename_visible_cells,
+                 ui_cell_count(sidebar_rename_input.substr(0, (size_t)sidebar_rename_cursor)));
   return true;
 }
 

@@ -12,12 +12,8 @@
 -- open/create without present_panel's registry, left one float per frame for
 -- render_floats() to repaint).
 --
--- The header is the big wordmark: three rows of block letters, one accent per
--- letter, then the tagline row (with the key legend at its right edge) and the
--- context line. The native model owns that shape (src/surfaces/home.cpp
--- spends kHomeHeaderRows rows on it before the first section title); a payload
--- without wordmark_art falls back to the old one-line wordmark, so a bare
--- caller still gets a usable surface.
+-- The native model owns the compact header and section placement. Both the
+-- query and launch folder use the line under the wordmark.
 local h = require("jot_ui.helpers")
 local cell_len = h.cell_len
 local trunc_cells = h.trunc_cells
@@ -107,8 +103,8 @@ local function home_screen(p)
   local rows = p.rows or {}
   local art = p.wordmark_art or {}
   local has_art = #art > 0
-  -- The header rows follow the art; with no art the wordmark and its tagline
-  -- share one line, exactly like the surface before the big mark.
+  -- Keep the payload's optional art fields usable for custom callers. The
+  -- built-in home model sends the compact wordmark only.
   local tagline_y = has_art and (panel_y + #art) or panel_y
   local context_y = tagline_y + 1
   -- The bottom strip: the verse of the day centered over its reference, with the
@@ -133,9 +129,7 @@ local function home_screen(p)
     quote_last = strip_below
     quote_first = strip_below - #quote_lines + 1
   end
-  -- One accent per wordmark letter. The mark spells the editor's initials, so
-  -- the letters read best in three different syntax slots instead of one flat
-  -- color; a theme that leaves one unset falls back to the accent.
+  -- Custom callers can still opt into the original multi-color wordmark art.
   local letter_fg = {
     colors.keyword or accent,
     colors["function"] or accent, -- `function` is a Lua keyword, so index it
@@ -216,24 +210,22 @@ local function home_screen(p)
       if p.tagline and p.tagline ~= "" then
         put(panel_x + (p.wordmark and cell_len(p.wordmark) or 0) + 1, p.tagline, comment, default_bg)
       end
-      -- Key legend pinned to the right edge of the wordmark row, only when it
-      -- still leaves the wordmark and tagline room.
+      -- Keep the legend beside the wordmark when there is room.
       if p.hint and p.hint ~= "" then
         local hint_x = panel_x + panel_w - cell_len(p.hint) - 1
-        if hint_x > panel_x + 26 then
+        if hint_x > panel_x + cell_len(p.wordmark or "") + 1 then
           put(hint_x, p.hint, comment, default_bg)
         end
       end
     elseif y == tagline_y then
-      -- The tagline row: a code glyph, the words, and the key legend pinned to
-      -- the right edge only when it still leaves the tagline room.
+      -- Legacy payloads can still provide a tagline and key legend.
       if p.tagline and p.tagline ~= "" then
         put(panel_x, "\u{F121}", accent, default_bg)
         put(panel_x + 2, p.tagline, comment, default_bg)
       end
       if p.hint and p.hint ~= "" then
         local hint_x = panel_x + panel_w - cell_len(p.hint) - 1
-        if hint_x > panel_x + 26 then
+        if hint_x > panel_x + cell_len(p.tagline) + 3 then
           put(hint_x, p.hint, comment, default_bg)
         end
       end

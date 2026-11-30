@@ -55,6 +55,7 @@ struct WorkspaceState
   std::string sidebar_rename_path;
   std::string sidebar_rename_input;
   int sidebar_rename_cursor = 0;
+  int sidebar_rename_visible_cells = 0;
   // Ctrl+A in the field: the whole name is selected, so the next character
   // (or Backspace) replaces it instead of editing around the caret.
   bool sidebar_rename_select_all = false;

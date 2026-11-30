@@ -199,8 +199,8 @@ namespace lua_bind
   }
   int l_float_set_spans(lua_State *L)
   {
-    // (window, line, spans) - spans is an array of {start, len, fg} tables
-    // with byte offsets into the line; replaces any previous spans for the line.
+    // (window, line, spans) - spans is an array of {start, len, fg, bg, bold}
+    // tables with byte offsets into the line; replaces any previous spans.
     const int win = (int)luaL_checkinteger(L, 1);
     const int line = (int)luaL_checkinteger(L, 2);
     if (line < 1)

@@ -316,7 +316,11 @@ settles, so scrolling a long way does not grow the process.
 - The workspace root is the folder you launched (or your current directory).
 - A sidebar file explorer with tree indent guides: folders before files, a
   hidden-file toggle, expand/collapse all, reveal the active file (`E`),
-  refresh, and parent-folder navigation.
+  refresh, and parent-folder navigation. Its pinned workspace row shows whether
+  the tree is open. The active file stays bold while selection can move through
+  the tree, and narrow sidebars preserve filenames before Git or diagnostic
+  badges. An empty expanded tree explains that no visible files or folders were
+  found.
 - Create, rename, and delete files and folders from the tree. Renaming happens
   in the row itself: the name becomes a field with the caret in it, Enter
   commits (a folder takes its contents with it) and Esc drops it. Ctrl+A
@@ -325,20 +329,15 @@ settles, so scrolling a long way does not grow the process.
   copies it and Ctrl+V pastes one in.
 - Recent files and workspace resume, plus a home menu for recent entries and
   quick actions.
-- The home screen opens projects, not just recents: it lists the folders that
-  look like projects around the launch directory (a repository or build marker
-  is enough) and the folder you are in, newest first, and prints the key that
-  opens each row at the right edge of that row. Type to filter the whole screen
-  on a row's name, its folder or the age it was last touched (`/` starts a
-  query with a letter that is also a shortcut, `Esc` takes it back), `Enter`
-  opens the top match, and `f` pins the selected folder or file to the top of
-  its list so it stays there even after the marker that found it is gone. The
-  header is a three-row block wordmark, one accent per letter; the lists lead
-  every row with the same per-language icons the explorer and the status line
-  use, each in its own color, and the section titles carry a glyph and an
-  accent too. A grid too short for the big mark falls back to a single-line
-  wordmark so the rows stay with the lists. A bare `jot` starts here, and
-  `:resume` still reopens the last workspace on demand.
+- The home screen shows recent folders and files alongside quick actions. It
+  prints the key that opens each row at its right edge. Type to filter the
+  screen by a row's name, folder or age. `/` starts a query with a letter that
+  is also a shortcut, `Esc` clears it, and `Enter` opens the top match. Press
+  `f` to pin the selected folder or file. The home uses a compact wordmark and
+  launch folder line, then places quick actions beside recent folders and files
+  on wider terminals. Narrow terminals stack the same sections. Rows keep their
+  icons, paths and ages when space allows, and empty filters say `No matches`.
+  A bare `jot` starts here, and `:resume` still reopens the last workspace.
 - C++ assist: create matching header/source pairs, or generate missing source
   implementations from declarations.
 

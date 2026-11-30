@@ -236,6 +236,7 @@ bool LuaAPI::set_float_spans(int window, int line, lua_State *L, int spans_index
       s.len = table_int(L, -1, "len", 0);
       s.fg = table_int(L, -1, "fg", f.fg);
       s.bg = table_int(L, -1, "bg", -1);
+      s.bold = table_bool(L, -1, "bold", false);
       if (s.len > 0)
         out.push_back(s);
     }
@@ -719,7 +720,8 @@ void LuaAPI::render_float_layer(int min_zindex, int max_zindex)
         if (s > pos)
           editor->ui->draw_text(
               ix + cell_col(pos), iy + i, clipped.substr(pos, s - pos), f->fg, line_bg);
-        editor->ui->draw_text(ix + cell_col(s), iy + i, clipped.substr(s, e - s), span_fg, span_bg);
+        editor->ui->draw_text(
+            ix + cell_col(s), iy + i, clipped.substr(s, e - s), span_fg, span_bg, sp.bold);
         // Never rewind: glyph spans that start inside an already-painted
         // background fill overdraw their own extent, but the bytes between
         // them and the next span must keep the fill's background. Rewinding

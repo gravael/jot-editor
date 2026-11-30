@@ -145,8 +145,8 @@ namespace
     lua_setglobal(L, "jot");
   }
 
-  // Mirrors the native model for a 100-column panel: a "Start" section header
-  // on the fifth screen line and two items below it, one of which is selected.
+  // Mirrors the native model for a 100-column panel: a compact header and a
+  // "Start" section with two items, one of which is selected.
   void push_home_payload(lua_State *L, int panel_w, int panel_h, int selected_row, int default_bg)
   {
     lua_newtable(L);
@@ -160,14 +160,14 @@ namespace
     lua_setfield(L, -2, "panel_h");
     lua_pushstring(L, "JOT");
     lua_setfield(L, -2, "wordmark");
-    lua_pushstring(L, "Developer workspace");
+    lua_pushstring(L, "");
     lua_setfield(L, -2, "tagline");
     lua_pushstring(L, "Last folder  repo");
     lua_setfield(L, -2, "context");
 
     lua_newtable(L); // rows
     const char *labels[] = {"Start", "  Open Folder / File", "  New File"};
-    const int ys[] = {5, 7, 8};
+    const int ys[] = {4, 5, 6};
     for (int i = 1; i <= 3; i++)
     {
       lua_newtable(L);
@@ -247,6 +247,7 @@ TEST_CASE("Home surface reuses its float and only repaints changed lines", "[jot
   REQUIRE(L != nullptr);
   luaL_openlibs(L);
   push_stub_jot(L);
+  REQUIRE(jot_lua::install_bundled_lua_lib(L));
   REQUIRE(jot_lua::load_ui_kit_modules(L));
   const std::string path = std::string(JOT_LUA_SOURCE_DIR) + "/features/ui/home.lua";
   REQUIRE(luaL_loadfile(L, path.c_str()) == LUA_OK);
@@ -261,16 +262,16 @@ TEST_CASE("Home surface reuses its float and only repaints changed lines", "[jot
   REQUIRE(g.set_lines[0].start == 0);
   REQUIRE(g.set_lines[0].end == -1);
   REQUIRE(g.set_lines[0].lines.size() == 30);
-  // panel_y = 1, so the header spans lines 1-2 and the model rows at y = 5/7/8
-  // land on float lines 5/7/8.
+  // panel_y = 1, so the compact header spans lines 1-2 and model rows at
+  // y = 4/5/6 land on those float lines.
   REQUIRE(g.spans.size() == 5);
   REQUIRE(g.spans[0].first == 1); // wordmark + tagline
   REQUIRE(g.spans[1].first == 2); // context line
-  REQUIRE(g.spans[2].first == 5); // "Start" section
-  REQUIRE(g.spans[3].first == 7); // selected item
-  REQUIRE(g.spans[4].first == 8); // item
+  REQUIRE(g.spans[2].first == 4); // "Start" section
+  REQUIRE(g.spans[3].first == 5); // selected item
+  REQUIRE(g.spans[4].first == 6); // item
   // The selected item's line carries its label and its secondary path.
-  const std::string selected_line = g.set_lines[0].lines[6]; // line 7
+  const std::string selected_line = g.set_lines[0].lines[4]; // line 5
   REQUIRE(selected_line.find("Open Folder / File") != std::string::npos);
   REQUIRE(selected_line.find("/home/user/repo") != std::string::npos);
 
@@ -281,10 +282,10 @@ TEST_CASE("Home surface reuses its float and only repaints changed lines", "[jot
   REQUIRE(g.buffer_creates == 1);
   REQUIRE(g.float_opens == 1);
   REQUIRE(g.set_lines.size() == 2);
-  REQUIRE(g.set_lines[0].start == 6);
-  REQUIRE(g.set_lines[0].end == 7);
-  REQUIRE(g.set_lines[1].start == 7);
-  REQUIRE(g.set_lines[1].end == 8);
+  REQUIRE(g.set_lines[0].start == 4);
+  REQUIRE(g.set_lines[0].end == 5);
+  REQUIRE(g.set_lines[1].start == 5);
+  REQUIRE(g.set_lines[1].end == 6);
   REQUIRE(g.set_lines[0].lines.size() == 1);
   REQUIRE(g.spans.size() == 2);
 

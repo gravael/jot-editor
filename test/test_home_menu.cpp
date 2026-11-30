@@ -49,10 +49,19 @@ namespace
     return text;
   }
 
-  // Mirrors the native home layout for the probe grid: the panel is centered,
-  // the section header sits four rows below its top (the 80x24 grid is too
-  // short for the big wordmark, so the header is the compact one-line one),
-  // and items start two rows under the header.
+  int row_containing(Editor &e, const std::string &needle)
+  {
+    for (int y = 0; y < e.ui_height_for_test(); ++y)
+    {
+      if (cell_row(e, y).find(needle) != std::string::npos)
+      {
+        return y;
+      }
+    }
+    return -1;
+  }
+
+  // Mirrors the native home layout for the probe grid.
   struct HomeProbe
   {
     int content_x = 0;
@@ -63,10 +72,10 @@ namespace
     {
       const int screen_w = e.ui_width_for_test();
       const int usable_h = std::max(1, e.ui_height_for_test() - 1); // status line
-      const int content_w = std::max(1, std::min(screen_w - 4, 118));
+      const int content_w = std::max(1, std::min(screen_w - 4, 108));
       content_x = std::max(1, (screen_w - content_w) / 2);
       content_y = std::max(0, std::min(2, usable_h - 1));
-      first_item_y = content_y + 6;
+      first_item_y = content_y + 4;
     }
   };
 } // namespace
@@ -200,47 +209,27 @@ TEST_CASE("Home screen owns the frame: the explorer float is torn down", "[jot]"
   REQUIRE(ui->cell_at(separator_x, 1)->ch == "│");
 }
 
-TEST_CASE("The home header wears the big wordmark where the grid can hold it", "[jot]")
+TEST_CASE("The home header stays compact and the lists adapt to window width", "[jot]")
 {
   Editor &e = probe_editor();
+  e.clear_lua_ui_handler_for_test("home_screen");
   e.set_home_menu_visible(true);
   e.apply_resize_for_test(120, 32);
   e.render_for_test();
 
-  // The mark takes the panel's top three rows, one row of block letters each.
-  std::vector<int> art_rows;
-  std::vector<int> letter_fg;
-  for (int y = 0; y < 6; ++y)
-  {
-    if (cell_row(e, y).find("\u2588") == std::string::npos)
-    {
-      continue;
-    }
-    art_rows.push_back(y);
-    for (int x = 0; x < e.ui_width_for_test(); ++x)
-    {
-      const UICell *cell = e.ui_for_test()->cell_at(x, y);
-      if (cell && cell->ch == "\u2588")
-      {
-        letter_fg.push_back(cell->fg);
-      }
-    }
-  }
-  REQUIRE(art_rows.size() == 3);
-  // One accent per letter: J, O and T each carry their own color.
-  std::sort(letter_fg.begin(), letter_fg.end());
-  letter_fg.erase(std::unique(letter_fg.begin(), letter_fg.end()), letter_fg.end());
-  REQUIRE(letter_fg.size() == 3);
+  REQUIRE(cell_row(e, 2).find("JOT") != std::string::npos);
+  REQUIRE(cell_row(e, 3).find("Here") != std::string::npos);
+  REQUIRE(cell_row(e, 5).find("Start") != std::string::npos);
+  REQUIRE(cell_row(e, 5).find("Recent Folders") != std::string::npos);
+  REQUIRE(cell_row(e, 2).find("\u2588") == std::string::npos);
 
-  // A grid too short for the mark spends its rows on the lists instead: the
-  // compact one-line wordmark is back, and the sections still fit.
+  // Narrow windows stack the sections while keeping the same compact header.
   e.apply_resize_for_test(80, 24);
   e.render_for_test();
-  for (int y = 0; y < 5; ++y)
-  {
-    REQUIRE(cell_row(e, y).find("\u2588") == std::string::npos);
-  }
   REQUIRE(cell_row(e, 2).find("JOT") != std::string::npos);
+  REQUIRE(row_containing(e, "Start") > 0);
+  REQUIRE(row_containing(e, "Recent Folders") > row_containing(e, "Start"));
+  REQUIRE(row_containing(e, "Recent Files") > row_containing(e, "Recent Folders"));
 
   e.set_home_menu_visible(false);
   e.render_for_test();

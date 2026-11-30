@@ -137,9 +137,7 @@ namespace
   }
 
   // The panel's own geometry, as test_home_menu computes it: items start two
-  // rows under the header that sits four rows under the top of the panel. The
-  // probe grid is 80x24, too short for the big wordmark, so the header is the
-  // compact one-line wordmark (the big art is asserted on a taller grid).
+  // The first action row follows the section heading and compact header.
   struct HomeProbe
   {
     int content_x = 0;
@@ -150,11 +148,11 @@ namespace
     {
       const int screen_w = e.ui_width_for_test();
       const int usable_h = std::max(1, e.ui_height_for_test() - 1);
-      const int content_w = std::max(1, std::min(screen_w - 4, 118));
+      const int content_w = std::max(1, std::min(screen_w - 4, 108));
       this->content_w = content_w;
       content_x = std::max(1, (screen_w - content_w) / 2);
       const int content_y = std::max(0, std::min(2, usable_h - 1));
-      first_item_y = content_y + 6;
+      first_item_y = content_y + 4;
     }
   };
 
@@ -446,6 +444,7 @@ TEST_CASE("Typing on home filters the rows instead of dismissing the screen", "[
   e.render_for_test();
   REQUIRE(e.home_visible_for_test());
   REQUIRE(e.home_filter_for_test() == "bt");
+  REQUIRE(row_containing(e, "No matches") > 0);
 
   // '/' arms the query for a letter that would otherwise fire, so a shortcut
   // letter can start one.

@@ -132,6 +132,7 @@ TEST_CASE("The pinned root row folds and reopens the tree", "[jot]")
   e.host().io.open_workspace(root);
   e.apply_resize_for_test(120, 40);
   e.render_for_test();
+  REQUIRE(row_text(e, 0).find("▾") != std::string::npos);
 
   REQUIRE(e.sidebar_layout_for_test().explorer.y == 0);
   REQUIRE(e.sidebar_sections_for_test().explorer_open);
@@ -171,9 +172,38 @@ TEST_CASE("The sidebar footer speaks for the workspace, not the selected row", "
   e.render_for_test();
   REQUIRE(fs::path(e.buffer_for_test().filepath).filename().string() == "alpha.txt");
   REQUIRE_FALSE(e.sidebar_root_selected_for_test());
-  // The open file is told apart by its colors alone: the row used to carry a
-  // bar down its left edge, which read as a stray glyph next to the selection.
+  // The active file is bold. The row does not need a separate edge marker.
   REQUIRE(row_text(e, 1).find("▌") == std::string::npos);
+
+  auto bold_name = [&](const std::string &name, int y)
+  {
+    for (int x = 0; x < e.ui_width_for_test(); ++x)
+    {
+      bool matches = true;
+      for (int i = 0; i < (int)name.size(); ++i)
+      {
+        const UICell *cell = e.ui_for_test()->cell_at(x + i, y);
+        if (!cell || cell->ch != std::string(1, name[(size_t)i]))
+        {
+          matches = false;
+          break;
+        }
+      }
+      if (matches)
+      {
+        return e.ui_for_test()->cell_at(x, y)->bold;
+      }
+    }
+    return false;
+  };
+  REQUIRE(bold_name("alpha.txt", 1));
+  REQUIRE_FALSE(bold_name("beta.txt", 2));
+
+  // Selecting the workspace root leaves the active file easy to spot.
+  e.mouse_event_for_test(5, 0, /*bstate=*/1);
+  e.render_for_test();
+  REQUIRE(e.sidebar_root_selected_for_test());
+  REQUIRE(bold_name("alpha.txt", 1));
 
   // The footer is the column's last row. It used to repeat the selected row's
   // glyph and name, which read as a stray file label there; it belongs to the
@@ -181,6 +211,26 @@ TEST_CASE("The sidebar footer speaks for the workspace, not the selected row", "
   const std::string footer = row_text(e, e.ui_height_for_test() - 2);
   REQUIRE(footer.find("alpha.txt") == std::string::npos);
   REQUIRE(footer.find("beta.txt") == std::string::npos);
+}
+
+TEST_CASE("An empty expanded explorer explains why its tree is blank", "[jot]")
+{
+  Editor &e = own_editor();
+  char tmpl[] = "/tmp/jot_sidebar_empty_XXXXXX";
+  REQUIRE(mkdtemp(tmpl) != nullptr);
+  e.host().io.open_workspace(tmpl);
+  e.apply_resize_for_test(100, 30);
+  e.clear_lua_ui_handler_for_test("sidebar");
+  e.render_for_test();
+
+  REQUIRE(row_text(e, 0).find("▾") != std::string::npos);
+  REQUIRE(row_text(e, 1).find("No visible items") != std::string::npos);
+
+  e.mouse_event_for_test(5, 0, /*bstate=*/1);
+  e.editor_input_for_test('\n');
+  e.render_for_test();
+  REQUIRE(row_text(e, 0).find("▸") != std::string::npos);
+  REQUIRE(row_text(e, 1).find("No visible items") == std::string::npos);
 }
 
 TEST_CASE("The explorer's expanded folders come back open", "[jot]")

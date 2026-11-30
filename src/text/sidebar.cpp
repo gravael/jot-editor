@@ -530,7 +530,12 @@ std::vector<Editor::GitSidebarRow> Editor::build_git_sidebar_rows() const
 void Editor::render_sidebar()
 {
   if (!show_sidebar)
+  {
+    sidebar_rename_visible_cells = 0;
     return;
+  }
+
+  sidebar_rename_visible_cells = 0;
 
   ensure_sidebar_render_cache();
 
@@ -814,7 +819,7 @@ void Editor::render_sidebar()
   }
 
   std::string header_label =
-      ""
+      std::string(sidebar_explorer_open ? "▾ " : "▸ ") + ""
       + (sidebar_render_cache_.root_label.empty() ? "" : " " + sidebar_render_cache_.root_label);
   // The column's geometry. It comes from the one model the hit-test and the
   // keyboard walk also read, so a click can never land on a row the painter
@@ -850,6 +855,7 @@ void Editor::render_sidebar()
   // column's last row and the sections stack above it.
   int tree_h = sidebar_list_rows();
   const auto &rows = sidebar_render_cache_.rows;
+  const std::string active_path = normalize_sidebar_path(host().core.current_file());
 
   int max_scroll = std::max(0, (int)rows.size() - std::max(1, tree_h));
   if (file_tree_scroll < 0)
@@ -859,6 +865,20 @@ void Editor::render_sidebar()
   else if (file_tree_scroll > max_scroll)
   {
     file_tree_scroll = max_scroll;
+  }
+
+  if (rows.empty() && sidebar_explorer_open && tree_h > 0)
+  {
+    SidebarPanelRowView empty_row;
+    empty_row.x = content_x + 1;
+    empty_row.y = tree_y;
+    empty_row.w = std::max(1, content_w - 2);
+    empty_row.text = "No visible items";
+    empty_row.text_x = content_x + 1;
+    empty_row.fg = theme.fg_sidebar;
+    empty_row.bg = theme.bg_sidebar;
+    ui->draw_text(empty_row.text_x, empty_row.y, empty_row.text, empty_row.fg, empty_row.bg);
+    view.rows.push_back(std::move(empty_row));
   }
 
   for (int i = 0; i < tree_h; i++)
@@ -873,25 +893,12 @@ void Editor::render_sidebar()
     const int sev = row.diagnostic_severity;
     const bool has_git = !git_xy.empty();
     const bool selected = idx == file_tree_selected;
+    const bool active_file =
+        !row.is_dir && !active_path.empty() && row.normalized_path == active_path;
 
     int row_fg = row.is_dir ? theme.fg_sidebar_directory : theme.fg_sidebar;
     int row_bg = theme.bg_sidebar;
     auto git_colors = git_status_colors(theme, git_xy);
-    if (row.is_dir)
-    {
-      // A folder name is tinted by whatever happened inside it, most severe
-      // diagnostic first, then the git state.
-      if (sev > 0)
-        row_fg = severity_to_color(sev, true);
-      else if (has_git)
-        row_fg = git_colors.first;
-    }
-    else if (has_git && !selected)
-    {
-      // Changed files take the git color on the name only; the row keeps the
-      // panel background instead of being filled with a status band.
-      row_fg = git_colors.first;
-    }
 
     if (selected)
     {
@@ -909,11 +916,12 @@ void Editor::render_sidebar()
           content_x, tree_y + i, std::string(std::max(0, content_w - 1), ' '), row_fg, row_bg);
     }
 
-    const bool show_badges = w >= 16;
     const int border_x = w - 1;
     // Files badge how many errors and warnings they carry, with the git letter
     // appended when the file is also changed ("1, M"). Folders badge a dot.
     // Diagnostics own the color: an error outranks a warning, both outrank git.
+    std::string diagnostic_badge;
+    std::string git_badge;
     std::string badge;
     int badge_fg = -1;
     if (row.is_dir)
@@ -929,19 +937,40 @@ void Editor::render_sidebar()
       const int diag_total = row.diagnostic_errors + row.diagnostic_warnings;
       if (diag_total > 0)
       {
-        badge = std::to_string(diag_total);
+        diagnostic_badge = std::to_string(diag_total);
         badge_fg = severity_to_color(sev, false);
       }
       if (has_git)
       {
-        if (!badge.empty())
-          badge += ", ";
-        badge += git_symbol;
-        if (badge_fg < 0)
+        git_badge = git_symbol;
+        if (diagnostic_badge.empty())
           badge_fg = git_colors.first;
       }
     }
-    const int badge_cells = show_badges ? cell_count(badge) : 0;
+    const bool colored_icon = !row.is_dir && !row.icon.empty() && row.icon_fg >= 0;
+    const int guide_cells = std::max(0, row.guide_cells);
+    const int icon_cells = colored_icon ? cell_count(row.icon) + 1 : (row.is_dir ? 2 : 0);
+    const int label_start = content_x + 1;
+    const int label_space = std::max(0, border_x - label_start);
+    const int minimum_name = std::min(3, std::max(0, label_space - guide_cells - icon_cells));
+    const int badge_space = std::max(0, label_space - guide_cells - icon_cells - minimum_name - 2);
+    if (!row.is_dir && !diagnostic_badge.empty() && !git_badge.empty())
+    {
+      badge = diagnostic_badge + ", " + git_badge;
+      if (cell_count(badge) > badge_space)
+      {
+        badge = diagnostic_badge;
+      }
+    }
+    else if (!row.is_dir)
+    {
+      badge = diagnostic_badge.empty() ? git_badge : diagnostic_badge;
+    }
+    if (cell_count(badge) > badge_space)
+    {
+      badge.clear();
+    }
+    const int badge_cells = cell_count(badge);
     const int badge_x = border_x - 1 - badge_cells;
     const int label_max = badge_cells > 0 ? std::max(0, badge_x - (content_x + 1) - 1)
                                           : std::max(0, border_x - (content_x + 1));
@@ -950,7 +979,6 @@ void Editor::render_sidebar()
     // per-language icon glyph in its own brand color (files), then the name.
     // Directories keep their folder glyph baked into the label remainder
     // (theme directory color).
-    const bool colored_icon = !row.is_dir && !row.icon.empty() && row.icon_fg >= 0;
     // The row under an inline rename shows the text being typed in place of its
     // icon and name, on the cursor's own column.
     const bool editing_row = sidebar_renaming && idx == file_tree_selected;
@@ -962,7 +990,6 @@ void Editor::render_sidebar()
     int row_name_col = content_x + 1;
     int row_name_fg = row_fg;
     int row_name_bg = row_bg;
-    const int guide_cells = std::max(0, row.guide_cells);
     if (!row.guide.empty())
     {
       ui->draw_text(content_x + 1,
@@ -973,8 +1000,8 @@ void Editor::render_sidebar()
     }
     if (editing_row)
     {
-      row_name = truncate_cells(sidebar_rename_input,
-                                std::max(0, label_max - guide_cells));
+      sidebar_rename_visible_cells = std::max(0, label_max - guide_cells - 1);
+      row_name = truncate_cells(sidebar_rename_input, sidebar_rename_visible_cells);
       row_name_col = content_x + 1 + guide_cells;
       // Ctrl+A selects the whole name, and the selection is the row's own
       // colours swapped. The theme's selection band (Visual) is only a shade
@@ -992,7 +1019,7 @@ void Editor::render_sidebar()
     {
       // label layout for files: [guides][glyph][" "][name]
       row_icon = row.icon;
-      row_icon_fg = row.icon_fg;
+      row_icon_fg = theme.fg_sidebar;
       row_icon_col = content_x + 1 + guide_cells;
       const int glyph_cells = cell_count(row.icon);
       row_name_col = row_icon_col + glyph_cells + 1;
@@ -1008,14 +1035,14 @@ void Editor::render_sidebar()
       {
         rest = rest.substr(row.guide.size());
       }
-      ui->draw_text(content_x + 1 + guide_cells, tree_y + i, rest, row_fg, row_bg);
+      ui->draw_text(content_x + 1 + guide_cells, tree_y + i, rest, row_fg, row_bg, active_file);
     }
     if (colored_icon && !editing_row)
     {
       ui->draw_text(row_icon_col, tree_y + i, row_icon, row_icon_fg, row_bg);
       if (!row_name.empty())
       {
-        ui->draw_text(row_name_col, tree_y + i, row_name, row_fg, row_bg);
+        ui->draw_text(row_name_col, tree_y + i, row_name, row_fg, row_bg, active_file);
       }
     }
 
@@ -1030,6 +1057,7 @@ void Editor::render_sidebar()
     }
     r.fg = row_fg;
     r.bg = row_bg;
+    r.bold = active_file;
     std::string text_rest = row_label;
     if (text_rest.size() >= row.guide.size()
         && text_rest.compare(0, row.guide.size(), row.guide) == 0)

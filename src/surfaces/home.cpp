@@ -43,14 +43,10 @@ namespace
     int icon_fg = -1; // -1: the row's own fg
   };
 
-  // One column of the home screen: the title, the rows in it, and how many of
-  // them the layout below has room for. The title carries its own glyph and
-  // accent so the eye finds the lists without reading their names.
+  // One section of the home screen and the rows that fit below its title.
   struct HomeSection
   {
     std::string title;
-    std::string icon;
-    int fg = -1;
     std::vector<HomeMenuRenderItem> items;
     std::string empty_label;
     int cap = 6;
@@ -66,27 +62,7 @@ namespace
     return std::string(jot_icons::file_type_icon(path).glyph);
   }
 
-  // The big wordmark: three rows of block letters, one run per letter so every
-  // letter can take its own accent (keyword / function / type), one blank
-  // column apart. kHomeHeaderRows is what the model spends on the whole header
-  // before the first section title: the art (three rows), the tagline row
-  // (with the key legend) and the context line, plus one blank.
-  const std::vector<std::vector<std::string>> &wordmark_art()
-  {
-    static const std::vector<std::vector<std::string>> art = {
-        {"  █", "███", "███"},
-        {"  █", "█ █", " █ "},
-        {"███", "███", " █ "},
-    };
-    return art;
-  }
-  constexpr int kHomeHeaderRows = 6;        // art + tagline + context + one blank
-  constexpr int kHomeCompactHeaderRows = 4; // wordmark + context + two blanks
-  // Usable rows at which the big wordmark is worth its two extra rows. Below
-  // it the compact one-line wordmark leaves the rows to the lists: on a short
-  // screen the actions column, the section titles and their items all have to
-  // fit under the header.
-  constexpr int kHomeBigWordmarkRows = 26;
+  constexpr int kHomeHeaderRows = 3; // wordmark, launch folder or query, then spacing
   // "2h ago" from a path's own timestamp: for two checkouts with the same name
   // it is what tells which one was touched last.
   std::string relative_age(const std::string &path)
@@ -229,7 +205,7 @@ HomeView Editor::build_home_menu_model()
   // default colors (UI::clear runs at the top of the frame, and theme changes
   // push the new defaults through UI::set_default_colors), so repainting every
   // cell here would only duplicate that work on each hover frame.
-  const int content_w = std::max(1, std::min(screen_w - 4, 118));
+  const int content_w = std::max(1, std::min(screen_w - 4, 108));
   const int content_x = std::max(1, (screen_w - content_w) / 2);
   const int content_y = std::max(0, std::min(2, usable_h - 1));
   const int content_h = std::max(1, usable_h - content_y);
@@ -253,11 +229,7 @@ HomeView Editor::build_home_menu_model()
   const int recent_w = two_column ? std::max(1, content_w - action_w - gap) : content_w;
   const int action_x = content_x;
   const int recent_x = two_column ? content_x + action_w + gap : content_x;
-  // The big wordmark owns the top of the panel when the terminal can afford
-  // it; the section titles start below its header (kHomeHeaderRows), or below
-  // the compact one when it cannot.
-  const bool big_wordmark = usable_h >= kHomeBigWordmarkRows;
-  const int section_y = content_y + (big_wordmark ? kHomeHeaderRows : kHomeCompactHeaderRows);
+  const int section_y = content_y + kHomeHeaderRows;
 
   // The two lists own every row under the header: the screen paints nothing
   // below them, so the panel's last row is theirs too. The `- 1` keeps the row
@@ -376,13 +348,10 @@ HomeView Editor::build_home_menu_model()
 
   HomeSection folders;
   folders.title = "Recent Folders";
-  folders.icon = "\uf07c";
-  folders.fg = theme.fg_type;
   folders.empty_label = "  No recent folders";
   folders.cap = 8;
-  // Pins lead the list, the way they lead Recent Files: with the Projects
-  // section gone this is the only place a pinned folder shows, so it keeps its
-  // star (and is not repeated when it is also in the recents below it).
+  // Pinned folders lead Recent Folders and appear once even when they are also
+  // in the recent-workspace list.
   for (const auto &dir : pinned_dirs)
   {
     HomeMenuRenderItem row;
@@ -422,8 +391,6 @@ HomeView Editor::build_home_menu_model()
 
   HomeSection files;
   files.title = "Recent Files";
-  files.icon = "\uf15b";
-  files.fg = theme.fg_number;
   files.empty_label = "  No recent files";
   files.cap = 8;
   for (const auto &pin : pinned_files)
@@ -463,25 +430,40 @@ HomeView Editor::build_home_menu_model()
   }
   sections.push_back(std::move(files));
 
-  // Room is handed out a section at a time, headers included, so a short
-  // terminal still shows every list instead of only the first one.
+  const int stacked_list_y = section_y + 2 + (int)items.size();
+  const int list_start = two_column ? section_y : stacked_list_y;
   {
-    int alive = 0;
+    int active = 0;
     for (const auto &section : sections)
     {
-      alive += section.items.empty() ? 0 : 1;
+      active += !section.items.empty() || needle.empty();
     }
-    int remaining = std::max(0, row_limit - section_y);
+    int remaining = std::max(0, row_limit - list_start);
     for (auto &section : sections)
     {
-      if (section.items.empty())
+      const bool visible = !section.items.empty() || needle.empty();
+      if (!visible)
       {
         continue;
       }
-      const int rows = std::min<int>({remaining - alive, (int)section.items.size(), section.cap});
-      section.show = std::max(0, rows);
-      remaining -= section.show + 1;
-      alive--;
+      const int reserve = std::max(0, active - 1) * 2;
+      const int budget = std::max(0, remaining - reserve);
+      if (section.items.empty())
+      {
+        const int rows = std::min(2, budget);
+        remaining -= rows;
+      }
+      else
+      {
+        int rows = 0;
+        if (budget >= 2)
+        {
+          rows = std::min<int>({budget, (int)section.items.size() + 1, section.cap + 1});
+        }
+        section.show = std::max(0, rows - 1);
+        remaining -= rows;
+      }
+      active--;
     }
   }
 
@@ -509,18 +491,14 @@ HomeView Editor::build_home_menu_model()
   view.panel_w = content_w;
   view.panel_h = content_h;
   view.wordmark = "JOT";
-  if (big_wordmark)
-  {
-    view.wordmark_art = wordmark_art();
-  }
-  view.tagline = "Developer workspace";
+  view.tagline.clear();
   view.context = context;
-  view.context_icon = "\uf015";
+  view.context_icon.clear();
   view.filter =
       home_filter_armed || !home_filter.empty() ? "Filter  " + home_filter : std::string();
   view.hint = home_filter.empty() && !home_filter_armed
-                  ? "/ filter  f pin  j/k move  Enter open  Esc close"
-                  : "Esc clear  Enter open  backspace edit";
+                  ? "/ filter   f pin   ↑/↓ move   Enter open   Esc close"
+                  : "Esc clear   Enter open   Backspace edit";
 
   // The bottom strip's content. The verse is wrapped above, so both painters
   // only center what they are handed; the reference sits under it, and the
@@ -533,29 +511,6 @@ HomeView Editor::build_home_menu_model()
   // what the filter reads -- so the view splits it back out here and gives it
   // the row's accent. List rows bring their own icon and stay on the text
   // color.
-  auto command_accent = [&](int action) -> int
-  {
-    switch (action)
-    {
-    case HOME_ACTION_OPEN_PATH_PROMPT:
-      return theme.fg_function;
-    case HOME_ACTION_OPEN_RECENT_PROMPT:
-      return theme.fg_type;
-    case HOME_ACTION_NEW_FILE:
-      return theme.fg_string;
-    case HOME_ACTION_COMMAND_PALETTE:
-      return theme.fg_keyword;
-    case HOME_ACTION_THEME_CHOOSER:
-      return theme.fg_number;
-    case HOME_ACTION_CONTINUE_EDITOR:
-      return theme.fg_function;
-    case HOME_ACTION_QUIT:
-      return theme.fg_diagnostic_error;
-    default:
-      return -1;
-    }
-  };
-
   auto add_section = [&](int x, int y, const HomeSection &section, int width)
   {
     if (y >= row_limit || width <= 0)
@@ -564,9 +519,7 @@ HomeView Editor::build_home_menu_model()
     }
     HomeEntryView r;
     r.section = true;
-    r.icon = section.icon;
-    r.icon_fg = section.fg;
-    r.fg = section.fg;
+    r.fg = theme.fg_default;
     r.label = ellipsize_right(section.title, width);
     r.x = x;
     r.y = y;
@@ -587,7 +540,7 @@ HomeView Editor::build_home_menu_model()
     r.selected = ((int)home_menu_entries.size() == home_menu_selected);
     r.icon = item.icon;
     r.icon_fg = item.icon_fg;
-    r.fg = command_accent(item.action);
+    r.fg = theme.fg_default;
     // The icon takes its own column and the gap after it, so the label gives
     // that width up before it is truncated.
     const int icon_cells = item.icon.empty() ? 0 : ui_cell_count(item.icon) + 1;
@@ -612,14 +565,12 @@ HomeView Editor::build_home_menu_model()
     return true;
   };
 
-  // The actions column's own title: a play glyph in the green that says "go".
+  // The actions column's title uses the same quiet color as the recent lists.
   HomeSection start;
   start.title = "Start";
-  start.icon = "\uf04b";
-  start.fg = theme.fg_string;
   int action_y = section_y;
   add_section(action_x, action_y, start, action_w);
-  action_y += 2;
+  action_y++;
   for (const auto &item : items)
   {
     if (add_home_item(item, action_x, action_y, action_w))
@@ -629,6 +580,11 @@ HomeView Editor::build_home_menu_model()
   }
 
   int list_y = two_column ? section_y : action_y + 1;
+  bool has_recent_matches = false;
+  for (const auto &section : sections)
+  {
+    has_recent_matches = has_recent_matches || !section.items.empty();
+  }
   for (const auto &section : sections)
   {
     if (section.items.empty())
@@ -668,6 +624,17 @@ HomeView Editor::build_home_menu_model()
     }
   }
 
+  if (!needle.empty() && items.empty() && !has_recent_matches && list_y < row_limit)
+  {
+    HomeEntryView empty;
+    empty.label = "No matches";
+    empty.fg = theme.fg_default;
+    empty.x = recent_x;
+    empty.y = list_y;
+    empty.w = recent_w;
+    view.rows.push_back(std::move(empty));
+  }
+
   if (home_menu_entries.empty())
   {
     home_menu_selected = 0;
@@ -697,10 +664,7 @@ void Editor::render_home_menu()
     return;
   }
 
-  // Native fallback paint (no Lua handler registered): the Lua float paints
-  // the header itself, so the big wordmark, its tagline row and the context
-  // line only need drawing on this path. This mirrors the shape the Lua
-  // painter composes (features/ui/home.lua).
+  // Native fallback paint mirrors the header and rows in the Lua home surface.
   const int letter_fg[3] = {theme.fg_keyword, theme.fg_function, theme.fg_type};
   int header_y = content_y;
   for (const auto &letters : view.wordmark_art)
@@ -726,11 +690,11 @@ void Editor::render_home_menu()
   }
   const std::string hint = view.hint;
   const int hint_x = content_x + content_w - ui_cell_count(hint) - 1;
-  if (hint_x > content_x + 26)
+  if (hint_x > content_x + ui_cell_count(view.wordmark) + 1)
   {
     ui->draw_text(hint_x, header_y, hint, theme.fg_comment, theme.bg_default);
   }
-  const int context_y = header_y + 1;
+  const int context_y = header_y;
   if (view.filter.empty() && !view.context_icon.empty())
   {
     ui->draw_text(content_x, context_y, view.context_icon, theme.fg_keyword, theme.bg_default);
