@@ -8,6 +8,7 @@
 // workspace with none must get a generated one rather than nothing -- the
 // "nothing" case being the one that made a C++20 project read as a syntax
 // error.
+#include "lsp/common.h"
 #include "syntax/cpp_flags.h"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -139,6 +140,32 @@ TEST_CASE("clangd flags: a database in the build directory is pointed at", "[cpp
   // Nothing is generated when the project already has a database.
   REQUIRE_FALSE(fs::exists(fs::path(CppFlags::fallback_database_dir(scratch.root.string()))
                            / "compile_commands.json"));
+}
+
+TEST_CASE("clangd flags: standalone C files outside the launch directory get their own root",
+          "[cpp_flags]")
+{
+  const Scratch scratch;
+  scratch.write("editor/compile_commands.json", "[]\n");
+  const std::string file = scratch.write("exercises/main.c", "int main(void) { return 0; }\n");
+  struct RestoreWorkingDirectory
+  {
+    const fs::path original = fs::current_path();
+    ~RestoreWorkingDirectory()
+    {
+      std::error_code ec;
+      fs::current_path(original, ec);
+    }
+  } restore_working_directory;
+  fs::current_path(scratch.root / "editor");
+
+  const std::string root = lsp_internal::find_workspace_root(file, "cpp");
+  REQUIRE(root == scratch.path_of("exercises"));
+  const std::string directory = CppFlags::fallback_database_dir(root);
+  const auto arguments = CppFlags::clangd_args_for(root, file);
+  REQUIRE(arguments == std::vector<std::string>{"--compile-commands-dir=" + directory});
+  REQUIRE(read_file(fs::path(directory) / "compile_commands.json").find("-std=gnu17")
+          != std::string::npos);
 }
 
 TEST_CASE("clangd flags: the newest build directory wins", "[cpp_flags]")

@@ -176,7 +176,9 @@ namespace lsp_internal
   inline std::string find_workspace_root(const std::string &filepath, const std::string &language)
   {
     std::error_code ec;
-    fs::path current = fs::absolute(fs::path(filepath).parent_path(), ec);
+    const fs::path file_directory =
+        fs::absolute(fs::path(filepath), ec).lexically_normal().parent_path();
+    fs::path current = file_directory;
     if (ec)
     {
       current = fs::current_path(ec);
@@ -198,6 +200,16 @@ namespace lsp_internal
     }
 
     current = fs::current_path(ec);
+    if (language == "cpp" && !file_directory.empty())
+    {
+      // A markerless C/C++ file outside the launch directory needs its own
+      // root, or clangd may borrow compile flags from an unrelated project.
+      const fs::path relative = file_directory.lexically_relative(current);
+      if (ec || relative.empty() || *relative.begin() == "..")
+      {
+        return file_directory.string();
+      }
+    }
     return ec ? "." : current.string();
   }
 
