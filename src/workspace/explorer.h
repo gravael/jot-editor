@@ -82,12 +82,16 @@ void sidebar_activate_cursor();
 // handler takes the keyboard until Enter commits or Esc drops it, and commit
 // renames on disk through rename_path_on_disk and keeps the new row selected.
 void sidebar_begin_rename();
+void sidebar_begin_create(bool folder, const std::string &target_path, bool target_is_dir);
 void sidebar_handle_rename_key(int ch);
 // Ctrl+A / Ctrl+C / Ctrl+V in the field: select the whole name, copy it, or
 // paste a name in (one path component, separators dropped).
 void sidebar_handle_rename_ctrl(int ch);
+void sidebar_handle_rename_paste(const std::string &text);
 void sidebar_commit_rename();
 void sidebar_cancel_rename();
+void sidebar_remove_pending_creation();
+void sidebar_reset_inline_edit();
 // Where the rename caret belongs in screen cells. False when no rename is up or
 // its row has scrolled out of the tree's window.
 bool sidebar_rename_caret_cell(int &x, int &y) const;

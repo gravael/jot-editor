@@ -52,10 +52,15 @@ struct WorkspaceState
   // in a prompt. `path` is the node being renamed, `input` the text so far and
   // `cursor` a byte offset into it.
   bool sidebar_renaming = false;
+  SidebarInlineEditMode sidebar_inline_edit_mode = SidebarInlineEditMode::Rename;
   std::string sidebar_rename_path;
+  std::string sidebar_creation_parent_path;
+  std::string sidebar_previous_selection_path;
+  bool sidebar_previous_selection_was_root = false;
   std::string sidebar_rename_input;
   int sidebar_rename_cursor = 0;
   int sidebar_rename_visible_cells = 0;
+  int sidebar_rename_visible_start = 0;
   // Ctrl+A in the field: the whole name is selected, so the next character
   // (or Backspace) replaces it instead of editing around the caret.
   bool sidebar_rename_select_all = false;

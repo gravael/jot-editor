@@ -31,6 +31,13 @@ void Editor::handle_terminal_event(const Event &ev)
       needs_redraw = true;
       return;
     }
+    if (show_sidebar && focus_state == FOCUS_SIDEBAR && sidebar_renaming)
+    {
+      clipboard = ev.paste.text ? ev.paste.text : "";
+      sidebar_handle_rename_paste(clipboard);
+      needs_redraw = true;
+      return;
+    }
     cancel_lsp_mouse_hover();
     clipboard = ev.paste.text ? ev.paste.text : "";
     paste_text(clipboard);

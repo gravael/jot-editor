@@ -487,6 +487,11 @@ void Editor::refresh_file_tree_watch_baseline()
 }
 void Editor::poll_file_tree_changes()
 {
+  if (sidebar_renaming)
+  {
+    return;
+  }
+
   // This runs from a timer and a filesystem watch, over a workspace that can be
   // replaced under the editor at any moment (a checkout, a build, a directory
   // deleted). An exception out of here is an uncaught exception in a callback,

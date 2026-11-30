@@ -213,6 +213,71 @@ TEST_CASE("The sidebar footer speaks for the workspace, not the selected row", "
   REQUIRE(footer.find("beta.txt") == std::string::npos);
 }
 
+TEST_CASE("Explorer creates files and folders in the inline name field", "[jot]")
+{
+  Editor &e = own_editor();
+  char tmpl[] = "/tmp/jot_sidebar_create_XXXXXX";
+  const char *created = mkdtemp(tmpl);
+  REQUIRE(created != nullptr);
+  const std::string root = created;
+  write_file(root + "/existing.txt", "keep this file\n");
+
+  e.host().io.open_workspace(root);
+  e.apply_resize_for_test(120, 40);
+  e.render_for_test();
+
+  e.mouse_event_for_test(10, 0, /*bstate=*/1);
+  e.editor_input_for_test('a');
+  REQUIRE(e.sidebar_inline_edit_active_for_test());
+  e.paste_event_for_test("設定.txt\nignored.txt");
+  e.editor_input_for_test('\n');
+  REQUIRE(fs::is_regular_file(root + "/設定.txt"));
+  REQUIRE(fs::path(e.buffer_for_test().filepath).filename() == "設定.txt");
+
+  e.mouse_event_for_test(10, 0, /*bstate=*/1);
+  e.editor_input_for_test('A');
+  e.paste_event_for_test("新しいフォルダー");
+  e.editor_input_for_test('\n');
+  REQUIRE(fs::is_directory(root + "/新しいフォルダー"));
+
+  e.mouse_event_for_test(10, 0, /*bstate=*/1);
+  e.editor_input_for_test('a');
+  e.paste_event_for_test("existing.txt");
+  e.editor_input_for_test('\n');
+  REQUIRE(e.sidebar_inline_edit_active_for_test());
+  e.editor_input_for_test(27);
+  REQUIRE_FALSE(e.sidebar_inline_edit_active_for_test());
+  std::ifstream existing(root + "/existing.txt");
+  std::string contents;
+  std::getline(existing, contents);
+  REQUIRE(contents == "keep this file");
+
+  e.mouse_event_for_test(10, 0, /*bstate=*/1);
+  e.editor_input_for_test('a');
+  e.paste_event_for_test("cancelled.txt");
+  e.editor_input_for_test(27);
+  REQUIRE_FALSE(fs::exists(root + "/cancelled.txt"));
+}
+
+TEST_CASE("Explorer context menu creates a file inline", "[jot]")
+{
+  Editor &e = own_editor();
+  char tmpl[] = "/tmp/jot_sidebar_context_create_XXXXXX";
+  const char *created = mkdtemp(tmpl);
+  REQUIRE(created != nullptr);
+  const std::string root = created;
+  e.host().io.open_workspace(root);
+  e.apply_resize_for_test(120, 40);
+  e.render_for_test();
+
+  REQUIRE(e.open_context_menu_for_test(10, 0));
+  e.editor_input_for_test('\n');
+  REQUIRE(e.sidebar_inline_edit_active_for_test());
+  e.paste_event_for_test("from-menu.txt");
+  e.editor_input_for_test('\n');
+  REQUIRE(fs::is_regular_file(root + "/from-menu.txt"));
+}
+
 TEST_CASE("An empty expanded explorer explains why its tree is blank", "[jot]")
 {
   Editor &e = own_editor();

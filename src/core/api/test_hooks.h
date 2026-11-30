@@ -1240,6 +1240,14 @@ void focus_sidebar_for_test()
   show_sidebar = true;
   focus_state = FOCUS_SIDEBAR;
 }
+bool sidebar_inline_edit_active_for_test() const
+{
+  return sidebar_renaming;
+}
+bool open_context_menu_for_test(int x, int y)
+{
+  return open_context_menu_for_mouse(x, y);
+}
 void editor_input_for_test(int ch, bool ctrl = false, bool shift = false, bool alt = false)
 {
   handle_input(ch, ctrl, shift, alt, ch);

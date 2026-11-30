@@ -401,6 +401,36 @@ int ui_prev_grapheme_boundary(const std::string &text, int byte_index)
   return previous;
 }
 
+int ui_cursor_window_start(const std::string &text, int cursor, int max_cells)
+{
+  if (max_cells <= 0)
+  {
+    return std::clamp(cursor, 0, (int)text.size());
+  }
+
+  cursor = ui_clamp_to_utf8_boundary(text, cursor);
+  const int cursor_cells = ui_range_cell_count(text, 0, cursor);
+  const int target_start_cell = std::max(0, cursor_cells - max_cells + 1);
+  int start = 0;
+  int start_cells = 0;
+  while (start < cursor && start_cells < target_start_cell)
+  {
+    const int next = ui_next_grapheme_boundary(text, start);
+    if (next <= start)
+    {
+      break;
+    }
+    const int grapheme_cells = ui_range_cell_count(text, start, next);
+    if (start_cells + grapheme_cells > target_start_cell)
+    {
+      break;
+    }
+    start = next;
+    start_cells += grapheme_cells;
+  }
+  return start;
+}
+
 std::string ui_normalize_nfc(const std::string &text)
 {
   return normalize_with_options(text, (utf8proc_option_t)(UTF8PROC_COMPOSE));

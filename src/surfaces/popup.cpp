@@ -497,54 +497,12 @@ void Editor::execute_context_menu_item(int index)
     break;
   case CONTEXT_ACTION_SIDEBAR_NEW_FILE:
   {
-    fs::path base = target_path.empty() ? fs::path(root_dir) : fs::path(target_path);
-    if (!target_is_dir)
-    {
-      base = base.parent_path();
-    }
-    std::string rel = path_relative_to_root(base.lexically_normal().string(), root_dir);
-    if (rel == ".")
-    {
-      rel.clear();
-    }
-    if (!rel.empty() && rel.back() != '/' && rel.back() != '\\')
-    {
-      rel += "/";
-    }
-    show_command_palette = true;
-    command_palette_query = "mkfile " + rel;
-    command_palette_results.clear();
-    command_palette_selected = 0;
-    command_palette_theme_mode = false;
-    command_palette_theme_original.clear();
-    refresh_command_palette();
-    needs_redraw = true;
+    sidebar_begin_create(false, target_path, target_is_dir);
     break;
   }
   case CONTEXT_ACTION_SIDEBAR_NEW_FOLDER:
   {
-    fs::path base = target_path.empty() ? fs::path(root_dir) : fs::path(target_path);
-    if (!target_is_dir)
-    {
-      base = base.parent_path();
-    }
-    std::string rel = path_relative_to_root(base.lexically_normal().string(), root_dir);
-    if (rel == ".")
-    {
-      rel.clear();
-    }
-    if (!rel.empty() && rel.back() != '/' && rel.back() != '\\')
-    {
-      rel += "/";
-    }
-    show_command_palette = true;
-    command_palette_query = "mkdir " + rel;
-    command_palette_results.clear();
-    command_palette_selected = 0;
-    command_palette_theme_mode = false;
-    command_palette_theme_original.clear();
-    refresh_command_palette();
-    needs_redraw = true;
+    sidebar_begin_create(true, target_path, target_is_dir);
     break;
   }
   case CONTEXT_ACTION_SIDEBAR_RENAME:

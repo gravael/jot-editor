@@ -11,10 +11,21 @@
 #include "workspace/workspace_internal.h"
 #include <algorithm>
 #include <chrono>
+#include <cerrno>
 #include <filesystem>
 #include <functional>
 #include <sstream>
+#include <system_error>
 #include <unordered_set>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -22,6 +33,128 @@ using namespace workspace_internal;
 
 namespace
 {
+
+  FileNode *find_node_by_path(std::vector<FileNode> &nodes, const std::string &path)
+  {
+    for (FileNode &node : nodes)
+    {
+      std::error_code ec;
+      const std::string node_path = fs::absolute(fs::path(node.path), ec).lexically_normal().string();
+      if (!ec && node_path == path)
+      {
+        return &node;
+      }
+      if (FileNode *child = find_node_by_path(node.children, path))
+      {
+        return child;
+      }
+    }
+    return nullptr;
+  }
+
+  bool erase_pending_creation(std::vector<FileNode> &nodes)
+  {
+    auto pending = std::find_if(nodes.begin(), nodes.end(), [](const FileNode &node) {
+      return node.is_pending_creation;
+    });
+    if (pending != nodes.end())
+    {
+      nodes.erase(pending);
+      return true;
+    }
+    for (FileNode &node : nodes)
+    {
+      if (erase_pending_creation(node.children))
+      {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool valid_sidebar_name(const std::string &name)
+  {
+    if (name.empty() || name == "." || name == ".." || !ui_is_valid_utf8_sequence(name))
+    {
+      return false;
+    }
+    for (unsigned char byte : name)
+    {
+      if (byte < 0x20 || byte == 0x7f || byte == '/' || byte == '\\' || byte == ':'
+          || byte == '<' || byte == '>' || byte == '|' || byte == '?' || byte == '*' || byte == '"')
+      {
+        return false;
+      }
+    }
+    return name.back() != '.' && name.back() != ' ';
+  }
+
+  bool create_file_exclusive(const fs::path &path, std::string &error)
+  {
+#ifdef _WIN32
+    const int fd = _wopen(path.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
+                          _S_IREAD | _S_IWRITE);
+#else
+    int flags = O_CREAT | O_EXCL | O_WRONLY;
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+#ifdef O_NOFOLLOW
+    flags |= O_NOFOLLOW;
+#endif
+    const int fd = open(path.c_str(), flags, 0666);
+#endif
+    if (fd < 0)
+    {
+      error = errno == EEXIST ? "An entry with that name already exists"
+                              : std::error_code(errno, std::generic_category()).message();
+      return false;
+    }
+#ifdef _WIN32
+    const int close_result = _close(fd);
+#else
+    const int close_result = close(fd);
+#endif
+    if (close_result == 0)
+    {
+      return true;
+    }
+
+    const int close_error = errno;
+    std::error_code remove_error;
+    fs::remove(path, remove_error);
+    error = "Could not finish creating file: "
+            + std::error_code(close_error, std::generic_category()).message();
+    return false;
+  }
+
+  std::string utf8_from_codepoint(uint32_t codepoint)
+  {
+    std::string result;
+    if (codepoint <= 0x7f)
+    {
+      result.push_back((char)codepoint);
+    }
+    else if (codepoint <= 0x7ff)
+    {
+      result.push_back((char)(0xc0 | (codepoint >> 6)));
+      result.push_back((char)(0x80 | (codepoint & 0x3f)));
+    }
+    else if (codepoint <= 0xffff && (codepoint < 0xd800 || codepoint > 0xdfff))
+    {
+      result.push_back((char)(0xe0 | (codepoint >> 12)));
+      result.push_back((char)(0x80 | ((codepoint >> 6) & 0x3f)));
+      result.push_back((char)(0x80 | (codepoint & 0x3f)));
+    }
+    else if (codepoint <= 0x10ffff)
+    {
+      result.push_back((char)(0xf0 | (codepoint >> 18)));
+      result.push_back((char)(0x80 | ((codepoint >> 12) & 0x3f)));
+      result.push_back((char)(0x80 | ((codepoint >> 6) & 0x3f)));
+      result.push_back((char)(0x80 | (codepoint & 0x3f)));
+    }
+    return result;
+  }
 
   void collapse_all_nodes(std::vector<FileNode> &nodes)
   {
@@ -637,7 +770,8 @@ void Editor::handle_sidebar_input(int ch)
 
   if (ch == 'a')
   {
-    std::string base = root_dir;
+    std::string target_path = root_dir;
+    bool target_is_dir = true;
     if (!flat.empty() && file_tree_selected >= 0 && file_tree_selected < (int)flat.size())
     {
       FileNode *node = flat[file_tree_selected];
@@ -646,38 +780,17 @@ void Editor::handle_sidebar_input(int ch)
         set_message("Extract ZIP entries before creating files inside them", true);
         return;
       }
-      if (node->is_dir)
-      {
-        base = node->path;
-      }
-      else
-      {
-        base = fs::path(node->path).parent_path().string();
-      }
+      target_path = node->path;
+      target_is_dir = node->is_dir;
     }
-    std::string rel = base == root_dir ? "" : to_workspace_relative(base);
-    if (!rel.empty() && rel != "." && rel.back() != '/' && rel.back() != '\\')
-    {
-      rel += "/";
-    }
-    else if (rel == ".")
-    {
-      rel.clear();
-    }
-    show_command_palette = true;
-    command_palette_query = "mkfile " + rel;
-    command_palette_results.clear();
-    command_palette_selected = 0;
-    command_palette_theme_mode = false;
-    command_palette_theme_original.clear();
-    refresh_command_palette();
-    needs_redraw = true;
+    sidebar_begin_create(false, target_path, target_is_dir);
     return;
   }
 
   if (ch == 'A')
   {
-    std::string base = root_dir;
+    std::string target_path = root_dir;
+    bool target_is_dir = true;
     if (!flat.empty() && file_tree_selected >= 0 && file_tree_selected < (int)flat.size())
     {
       FileNode *node = flat[file_tree_selected];
@@ -686,32 +799,10 @@ void Editor::handle_sidebar_input(int ch)
         set_message("Extract ZIP entries before creating folders inside them", true);
         return;
       }
-      if (node->is_dir)
-      {
-        base = node->path;
-      }
-      else
-      {
-        base = fs::path(node->path).parent_path().string();
-      }
+      target_path = node->path;
+      target_is_dir = node->is_dir;
     }
-    std::string rel = base == root_dir ? "" : to_workspace_relative(base);
-    if (!rel.empty() && rel != "." && rel.back() != '/' && rel.back() != '\\')
-    {
-      rel += "/";
-    }
-    else if (rel == ".")
-    {
-      rel.clear();
-    }
-    show_command_palette = true;
-    command_palette_query = "mkdir " + rel;
-    command_palette_results.clear();
-    command_palette_selected = 0;
-    command_palette_theme_mode = false;
-    command_palette_theme_original.clear();
-    refresh_command_palette();
-    needs_redraw = true;
+    sidebar_begin_create(true, target_path, target_is_dir);
     return;
   }
 
@@ -1075,7 +1166,9 @@ void Editor::sidebar_begin_rename()
     set_message("ZIP entries are read-only; extract them before renaming", true);
     return;
   }
+  sidebar_reset_inline_edit();
   sidebar_renaming = true;
+  sidebar_inline_edit_mode = SidebarInlineEditMode::Rename;
   sidebar_rename_path = node->path;
   sidebar_rename_input = node->name;
   sidebar_rename_cursor = (int)sidebar_rename_input.size();
@@ -1084,13 +1177,159 @@ void Editor::sidebar_begin_rename()
   needs_redraw = true;
 }
 
-void Editor::sidebar_cancel_rename()
+void Editor::sidebar_begin_create(bool folder,
+                                  const std::string &target_path,
+                                  bool target_is_dir)
 {
-  sidebar_renaming = false;
-  sidebar_rename_select_all = false;
-  sidebar_rename_path.clear();
+  if (sidebar_renaming || root_dir.empty())
+  {
+    return;
+  }
+
+  std::error_code ec;
+  const fs::path workspace_root = fs::absolute(root_dir, ec).lexically_normal();
+  if (ec)
+  {
+    set_message("Cannot find the workspace folder", true);
+    return;
+  }
+  const fs::path target = target_path.empty()
+                              ? workspace_root
+                              : fs::absolute(fs::path(target_path), ec).lexically_normal();
+  if (ec)
+  {
+    set_message("Cannot find the selected folder", true);
+    return;
+  }
+  const fs::path parent_path = (target_is_dir ? target : target.parent_path()).lexically_normal();
+  if (!fs::is_directory(parent_path, ec) || ec)
+  {
+    set_message("Cannot create an entry in that folder", true);
+    return;
+  }
+
+  const bool previous_selection_was_root = file_tree_selected < 0;
+  std::string previous_selection_path;
+  std::vector<FileNode *> flat;
+  flatten_nodes_mut(file_tree, flat);
+  if (!previous_selection_was_root && file_tree_selected < (int)flat.size())
+  {
+    previous_selection_path = flat[(size_t)file_tree_selected]->path;
+  }
+
+  FileNode *parent_node = nullptr;
+  const std::string parent_name = parent_path.string();
+  if (parent_path != workspace_root)
+  {
+    parent_node = find_node_by_path(file_tree, parent_name);
+    if (!parent_node || !parent_node->is_dir || parent_node->is_zip_archive
+        || parent_node->is_zip_entry)
+    {
+      set_message("Choose a folder in the workspace first", true);
+      return;
+    }
+    parent_node->expanded = true;
+    refresh_tree_children(*parent_node);
+    parent_node = find_node_by_path(file_tree, parent_name);
+    if (!parent_node)
+    {
+      set_message("Cannot refresh the selected folder", true);
+      return;
+    }
+  }
+
+  sidebar_reset_inline_edit();
+  sidebar_inline_edit_mode = folder ? SidebarInlineEditMode::NewFolder
+                                    : SidebarInlineEditMode::NewFile;
+  sidebar_creation_parent_path = parent_name;
+  sidebar_previous_selection_was_root = previous_selection_was_root;
+  sidebar_previous_selection_path = std::move(previous_selection_path);
+
+  FileNode pending{};
+  pending.is_dir = false;
+  pending.is_pending_creation = true;
+  pending.depth = parent_node ? parent_node->depth + 1 : 0;
+  std::vector<FileNode> &siblings = parent_node ? parent_node->children : file_tree;
+  siblings.push_back(std::move(pending));
+  invalidate_sidebar_tree_cache();
+
+  sidebar_renaming = true;
   sidebar_rename_input.clear();
   sidebar_rename_cursor = 0;
+  sidebar_rename_select_all = false;
+  flat.clear();
+  flatten_nodes_mut(file_tree, flat);
+  for (int i = 0; i < (int)flat.size(); ++i)
+  {
+    if (flat[(size_t)i]->is_pending_creation)
+    {
+      file_tree_selected = i;
+      break;
+    }
+  }
+  focus_state = FOCUS_SIDEBAR;
+  sidebar_reveal_cursor();
+  needs_redraw = true;
+}
+
+void Editor::sidebar_remove_pending_creation()
+{
+  if (erase_pending_creation(file_tree))
+  {
+    invalidate_sidebar_tree_cache();
+  }
+}
+
+void Editor::sidebar_reset_inline_edit()
+{
+  sidebar_renaming = false;
+  sidebar_inline_edit_mode = SidebarInlineEditMode::Rename;
+  sidebar_rename_path.clear();
+  sidebar_creation_parent_path.clear();
+  sidebar_previous_selection_path.clear();
+  sidebar_previous_selection_was_root = false;
+  sidebar_rename_input.clear();
+  sidebar_rename_cursor = 0;
+  sidebar_rename_visible_cells = 0;
+  sidebar_rename_visible_start = 0;
+  sidebar_rename_select_all = false;
+}
+
+void Editor::sidebar_cancel_rename()
+{
+  const bool creating = sidebar_inline_edit_mode != SidebarInlineEditMode::Rename;
+  const std::string previous_path = sidebar_previous_selection_path;
+  const bool previous_root = sidebar_previous_selection_was_root;
+  if (creating)
+  {
+    sidebar_remove_pending_creation();
+  }
+  sidebar_reset_inline_edit();
+  if (creating)
+  {
+    file_tree_selected = previous_root ? -1 : 0;
+    if (!previous_root)
+    {
+      std::vector<FileNode *> flat;
+      flatten_nodes_mut(file_tree, flat);
+      for (int i = 0; i < (int)flat.size(); ++i)
+      {
+        std::error_code ec;
+        const std::string row_path = fs::absolute(fs::path(flat[(size_t)i]->path), ec)
+                                         .lexically_normal()
+                                         .string();
+        const std::string wanted = fs::absolute(fs::path(previous_path), ec)
+                                       .lexically_normal()
+                                       .string();
+        if (!ec && row_path == wanted)
+        {
+          file_tree_selected = i;
+          break;
+        }
+      }
+    }
+    sidebar_reveal_cursor();
+  }
   needs_redraw = true;
 }
 
@@ -1102,30 +1341,98 @@ void Editor::sidebar_commit_rename()
   }
   const std::string from = sidebar_rename_path;
   const std::string name = sidebar_rename_input;
+  const SidebarInlineEditMode mode = sidebar_inline_edit_mode;
+  const bool creating = mode != SidebarInlineEditMode::Rename;
   const std::string old_name = fs::path(from).filename().string();
   if (name.empty())
   {
-    sidebar_cancel_rename();
-    set_message("Rename cancelled (empty name)");
+    if (creating)
+    {
+      set_message(mode == SidebarInlineEditMode::NewFolder ? "Folder name cannot be empty"
+                                                           : "File name cannot be empty",
+                  true);
+    }
+    else
+    {
+      sidebar_cancel_rename();
+      set_message("Rename cancelled (empty name)");
+    }
     return;
   }
-  if (name == old_name)
+  if (!creating && name == old_name)
   {
     sidebar_cancel_rename();
     return;
   }
   // A tree row names one entry: a separator would move it instead of renaming
   // it, which is :rename's job, not this field's.
-  if (name == "." || name == ".." || name.find('/') != std::string::npos
-      || name.find('\\') != std::string::npos)
+  if (!valid_sidebar_name(name))
   {
-    set_message("Rename: a name cannot contain a path separator");
+    set_message("Use a valid name without path separators or control characters", true);
     needs_redraw = true;
     return;
   }
 
-  const std::string to =
-      (fs::path(from).parent_path() / fs::path(name)).lexically_normal().string();
+  const fs::path parent = creating ? fs::path(sidebar_creation_parent_path)
+                                   : fs::path(from).parent_path();
+  const std::string to = (parent / fs::path(name)).lexically_normal().string();
+  if (creating)
+  {
+    std::string error;
+    if (mode == SidebarInlineEditMode::NewFolder)
+    {
+      std::error_code ec;
+      if (!fs::create_directory(to, ec))
+      {
+        error = ec ? "Could not create folder: " + ec.message()
+                   : "An entry with that name already exists";
+      }
+    }
+    else if (!create_file_exclusive(fs::path(to), error))
+    {
+      error = "Could not create file: " + error;
+    }
+    if (!error.empty())
+    {
+      set_message(error, true);
+      needs_redraw = true;
+      return;
+    }
+
+    sidebar_remove_pending_creation();
+    sidebar_reset_inline_edit();
+    load_file_tree(root_dir);
+    std::vector<FileNode *> flat;
+    flatten_nodes_mut(file_tree, flat);
+    std::error_code wanted_ec;
+    const std::string wanted = fs::absolute(fs::path(to), wanted_ec).lexically_normal().string();
+    for (int i = 0; i < (int)flat.size(); ++i)
+    {
+      std::error_code row_ec;
+      const std::string row_path =
+          fs::absolute(fs::path(flat[(size_t)i]->path), row_ec).lexically_normal().string();
+      if (!wanted_ec && !row_ec && row_path == wanted)
+      {
+        file_tree_selected = i;
+        break;
+      }
+    }
+    sidebar_reveal_cursor();
+    if (mode == SidebarInlineEditMode::NewFile)
+    {
+      open_file(to, false);
+      focus_state = FOCUS_EDITOR;
+      set_message("Created file: " + name);
+    }
+    else
+    {
+      focus_state = FOCUS_SIDEBAR;
+      set_message("Created folder: " + name);
+    }
+    needs_redraw = true;
+    return;
+  }
+
   const std::string error = rename_path_on_disk(from, to);
   if (!error.empty())
   {
@@ -1134,11 +1441,7 @@ void Editor::sidebar_commit_rename()
     return;
   }
 
-  sidebar_renaming = false;
-  sidebar_rename_select_all = false;
-  sidebar_rename_path.clear();
-  sidebar_rename_input.clear();
-  sidebar_rename_cursor = 0;
+  sidebar_reset_inline_edit();
 
   // The tree reloaded from disk with the old path gone, so the cursor is put
   // back on the renamed row by its new path.
@@ -1169,8 +1472,9 @@ void Editor::sidebar_handle_rename_key(int ch)
   std::string &input = sidebar_rename_input;
   if (ch == 27)
   {
+    const bool creating = sidebar_inline_edit_mode != SidebarInlineEditMode::Rename;
     sidebar_cancel_rename();
-    set_message("Rename cancelled");
+    set_message(creating ? "Entry creation cancelled" : "Rename cancelled");
     return;
   }
   if (ch == '\n' || ch == 13)
@@ -1189,8 +1493,9 @@ void Editor::sidebar_handle_rename_key(int ch)
     }
     else if (sidebar_rename_cursor > 0)
     {
-      input.erase((size_t)sidebar_rename_cursor - 1, 1);
-      sidebar_rename_cursor--;
+      const int previous = ui_prev_grapheme_boundary(input, sidebar_rename_cursor);
+      input.erase((size_t)previous, (size_t)(sidebar_rename_cursor - previous));
+      sidebar_rename_cursor = previous;
       needs_redraw = true;
     }
     return;
@@ -1199,14 +1504,14 @@ void Editor::sidebar_handle_rename_key(int ch)
   // while the field is up. Any move drops the select-all highlight.
   if (ch == 1008 || ch == 1011)
   {
-    sidebar_rename_cursor = std::max(0, sidebar_rename_cursor - 1);
+    sidebar_rename_cursor = ui_prev_grapheme_boundary(input, sidebar_rename_cursor);
     sidebar_rename_select_all = false;
     needs_redraw = true;
     return;
   }
   if (ch == 1009 || ch == 1010)
   {
-    sidebar_rename_cursor = std::min((int)input.size(), sidebar_rename_cursor + 1);
+    sidebar_rename_cursor = ui_next_grapheme_boundary(input, sidebar_rename_cursor);
     sidebar_rename_select_all = false;
     needs_redraw = true;
     return;
@@ -1225,8 +1530,15 @@ void Editor::sidebar_handle_rename_key(int ch)
     needs_redraw = true;
     return;
   }
-  if (ch >= 32 && ch < 127)
+  const bool reserved_key = (ch >= 1000 && ch <= 1023) || (ch >= 2000 && ch <= 2023)
+                            || (ch & KeyCode::FunctionMarker) != 0;
+  if (ch >= 32 && ch <= 0x10ffff && !reserved_key)
   {
+    std::string character = utf8_from_codepoint((uint32_t)ch);
+    if (character.empty())
+    {
+      return;
+    }
     // A selected name is replaced, the way a selected word behaves in the
     // buffer: the first character typed starts the name over.
     if (sidebar_rename_select_all)
@@ -1235,8 +1547,8 @@ void Editor::sidebar_handle_rename_key(int ch)
       sidebar_rename_cursor = 0;
       sidebar_rename_select_all = false;
     }
-    input.insert((size_t)sidebar_rename_cursor, 1, (char)ch);
-    sidebar_rename_cursor++;
+    input.insert((size_t)sidebar_rename_cursor, character);
+    sidebar_rename_cursor += (int)character.size();
     needs_redraw = true;
   }
 }
@@ -1267,41 +1579,62 @@ void Editor::sidebar_handle_rename_ctrl(int ch)
   }
   if (key == 'v')
   {
-    std::string text = clipboard_for_paste();
-    // A name is one path component on one line: keep the first non-empty line
-    // and drop the characters a name cannot hold.
-    std::string name;
-    for (char c : text)
+    sidebar_handle_rename_paste(clipboard_for_paste());
+  }
+}
+
+void Editor::sidebar_handle_rename_paste(const std::string &text)
+{
+  if (!sidebar_renaming || !ui_is_valid_utf8_sequence(text))
+  {
+    set_message("Paste a valid UTF-8 name", true);
+    return;
+  }
+
+  std::string name;
+  bool started = false;
+  for (int i = 0; i < (int)text.size();)
+  {
+    const int length = ui_utf8_char_len(text, i);
+    if (length <= 0)
     {
-      if (c == '\n' || c == '\r')
-      {
-        if (!name.empty())
-        {
-          break;
-        }
-        continue;
-      }
-      if (c < 32 || c == '/' || c == '\\')
-      {
-        continue;
-      }
-      name += c;
-    }
-    if (name.empty())
-    {
-      set_message("Paste: the clipboard has no name in it");
+      set_message("Paste a valid UTF-8 name", true);
       return;
     }
-    if (sidebar_rename_select_all)
+    const unsigned char first = (unsigned char)text[(size_t)i];
+    if (length == 1 && (first == '\n' || first == '\r'))
     {
-      sidebar_rename_input.clear();
-      sidebar_rename_cursor = 0;
-      sidebar_rename_select_all = false;
+      if (started)
+      {
+        break;
+      }
+      i += length;
+      continue;
     }
-    sidebar_rename_input.insert((size_t)sidebar_rename_cursor, name);
-    sidebar_rename_cursor += (int)name.size();
-    needs_redraw = true;
+    started = true;
+    if (length == 1 && (first < 0x20 || first == 0x7f || first == '/' || first == '\\'))
+    {
+      i += length;
+      continue;
+    }
+    name.append(text, (size_t)i, (size_t)length);
+    i += length;
   }
+  if (name.empty())
+  {
+    set_message("Paste a name without path separators", true);
+    return;
+  }
+
+  if (sidebar_rename_select_all)
+  {
+    sidebar_rename_input.clear();
+    sidebar_rename_cursor = 0;
+    sidebar_rename_select_all = false;
+  }
+  sidebar_rename_input.insert((size_t)sidebar_rename_cursor, name);
+  sidebar_rename_cursor += (int)name.size();
+  needs_redraw = true;
 }
 
 bool Editor::sidebar_rename_caret_cell(int &x, int &y) const
@@ -1331,7 +1664,8 @@ bool Editor::sidebar_rename_caret_cell(int &x, int &y) const
   y = sections.explorer.y + 1 + window_row;
   x = sidebar_content_x() + 1 + guide_cells
       + std::min(sidebar_rename_visible_cells,
-                 ui_cell_count(sidebar_rename_input.substr(0, (size_t)sidebar_rename_cursor)));
+                 ui_range_cell_count(sidebar_rename_input, sidebar_rename_visible_start,
+                                     sidebar_rename_cursor));
   return true;
 }
 

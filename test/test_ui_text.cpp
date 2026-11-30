@@ -133,6 +133,17 @@ TEST_CASE("UI Text Grapheme Boundaries And Normalization", "[jot]")
   REQUIRE(ui_normalize_nfd("\xc3\xa9") == decomposed);
 }
 
+TEST_CASE("UI Text Keeps A Narrow Cursor Window On Grapheme Boundaries", "[jot]")
+{
+  const std::string text = "prefix-è¡¨å­-eÌ";
+  const int cursor = (int)text.size();
+  const int start = ui_cursor_window_start(text, cursor, 6);
+  REQUIRE(start == ui_clamp_to_utf8_boundary(text, start));
+  REQUIRE(ui_prev_grapheme_boundary(text, cursor) < cursor);
+  REQUIRE(ui_range_cell_count(text, start, cursor) <= 6);
+  REQUIRE(ui_next_grapheme_boundary(text, ui_prev_grapheme_boundary(text, cursor)) == cursor);
+}
+
 TEST_CASE("UI Text One Line Normalizes Whitespace", "[jot]")
 {
   REQUIRE(ui_one_line(" alpha\t beta\n\n gamma  ") == "alpha beta gamma");

@@ -3,6 +3,7 @@
 #include "lua/api/api.h"
 #include "render/winbar_model.h"
 #include "sidebar_guides.h"
+#include "ui/text.h"
 #include <algorithm>
 #include <cctype>
 #include <ctime>
@@ -308,6 +309,7 @@ void Editor::rebuild_sidebar_tree_cache()
     row.normalized_path = normalize_sidebar_path(node.path);
     row.name = node.name;
     row.is_dir = node.is_dir;
+    row.is_pending_creation = node.is_pending_creation;
     row.expanded = node.expanded;
     row.depth = node.depth;
 
@@ -951,9 +953,12 @@ void Editor::render_sidebar()
           badge_fg = git_colors.first;
       }
     }
+    const bool editing_row = sidebar_renaming && idx == file_tree_selected;
     const bool colored_icon = !row.is_dir && !row.icon.empty() && row.icon_fg >= 0;
     const int guide_cells = std::max(0, row.guide_cells);
-    const int icon_cells = colored_icon ? cell_count(row.icon) + 1 : (row.is_dir ? 2 : 0);
+    const int icon_cells = editing_row ? 0
+                                       : (colored_icon ? cell_count(row.icon) + 1
+                                                       : (row.is_dir ? 2 : 0));
     const int label_start = content_x + 1;
     const int label_space = std::max(0, border_x - label_start);
     const int minimum_name = std::min(3, std::max(0, label_space - guide_cells - icon_cells));
@@ -985,7 +990,6 @@ void Editor::render_sidebar()
     // (theme directory color).
     // The row under an inline rename shows the text being typed in place of its
     // icon and name, on the cursor's own column.
-    const bool editing_row = sidebar_renaming && idx == file_tree_selected;
     std::string row_label = truncate_cells(row.label, label_max);
     std::string row_name;
     std::string row_icon;
@@ -1005,7 +1009,21 @@ void Editor::render_sidebar()
     if (editing_row)
     {
       sidebar_rename_visible_cells = std::max(0, label_max - guide_cells - 1);
-      row_name = truncate_cells(sidebar_rename_input, sidebar_rename_visible_cells);
+      sidebar_rename_visible_start =
+          ui_cursor_window_start(sidebar_rename_input, sidebar_rename_cursor,
+                                 sidebar_rename_visible_cells);
+      if (sidebar_rename_input.empty() && row.is_pending_creation)
+      {
+        const std::string placeholder =
+            sidebar_inline_edit_mode == SidebarInlineEditMode::NewFolder ? "Folder name" : "File name";
+        row_name = truncate_cells(placeholder, sidebar_rename_visible_cells);
+        row_name_fg = theme.fg_comment;
+      }
+      else
+      {
+        row_name = ui_take_cells(sidebar_rename_input.substr((size_t)sidebar_rename_visible_start),
+                                 sidebar_rename_visible_cells);
+      }
       row_name_col = content_x + 1 + guide_cells;
       // Ctrl+A selects the whole name, and the selection is the row's own
       // colours swapped. The theme's selection band (Visual) is only a shade
@@ -1075,7 +1093,22 @@ void Editor::render_sidebar()
       // The Lua sidebar paints these rows itself: hand it the text being typed
       // in the same place the native paint puts it, with no icon beside it, and
       // the selected band under that text alone.
-      r.text = truncate_cells(sidebar_rename_input, std::max(0, label_max - guide_cells));
+      const int visible_cells = std::max(0, label_max - guide_cells - 1);
+      sidebar_rename_visible_start =
+          ui_cursor_window_start(sidebar_rename_input, sidebar_rename_cursor, visible_cells);
+      if (sidebar_rename_input.empty() && row.is_pending_creation)
+      {
+        r.text = truncate_cells(sidebar_inline_edit_mode == SidebarInlineEditMode::NewFolder
+                                    ? "Folder name"
+                                    : "File name",
+                                visible_cells);
+        r.fg = theme.fg_comment;
+      }
+      else
+      {
+        r.text = ui_take_cells(sidebar_rename_input.substr((size_t)sidebar_rename_visible_start),
+                               visible_cells);
+      }
       r.text_x = content_x + 1 + guide_cells;
       if (sidebar_rename_select_all)
       {

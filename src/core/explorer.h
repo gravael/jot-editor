@@ -14,6 +14,7 @@ struct FileNode
   std::vector<FileNode> children;
   bool is_zip_archive = false;
   bool is_zip_entry = false;
+  bool is_pending_creation = false;
   std::string zip_archive_path;
   std::string zip_entry_path;
 };
@@ -24,6 +25,13 @@ enum SidebarView
   SIDEBAR_VIEW_GIT
 };
 
+enum class SidebarInlineEditMode
+{
+  Rename,
+  NewFile,
+  NewFolder
+};
+
 struct SidebarRenderRow
 {
   std::string path;
@@ -31,6 +39,7 @@ struct SidebarRenderRow
   std::string name;
   std::string label;
   bool is_dir = false;
+  bool is_pending_creation = false;
   bool expanded = false;
   int depth = 0;
   int diagnostic_severity = 0;
