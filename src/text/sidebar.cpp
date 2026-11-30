@@ -156,6 +156,10 @@ static std::string workspace_relative_display(const std::string &abs_path,
 
 static std::string get_file_icon(const FileNode &node)
 {
+  if (node.is_zip_archive)
+  {
+    return std::string(jot_icons::file_type_icon(node.name).glyph) + " ";
+  }
   if (node.is_dir)
   {
     return node.expanded ? " " : " ";
