@@ -26,6 +26,8 @@ struct PanelState
   int problems_scroll = 0;
   // The view label under the pointer (a BottomPanelView value), -1 for none.
   int bottom_panel_view_hover = -1;
+  // The bottom panel action under the pointer, -1 for none.
+  int bottom_panel_action_hover = -1;
   // True while the terminal fills the whole pane area (like pane zoom);
   // panes stay laid out underneath but are covered and their clicks route
   // to the terminal until the zoom is toggled off.

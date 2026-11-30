@@ -16,9 +16,8 @@ namespace
   // glyph, the space after it and the trailing pad.
   constexpr int kShellSessionFrameCells = 4;
 
-  // The session list's bounds: wide enough for a readable name, never more than a
-  // third of the panel, and gone entirely when the shell would be squeezed below
-  // a usable width (the shell takes the full row then).
+  // The session list only earns a column when there is a choice of shells. It is
+  // capped so the terminal output retains most of the panel width.
   constexpr int kShellListMinCells = 12;
   constexpr int kShellListMinShellCells = 24;
 
@@ -27,7 +26,7 @@ namespace
   constexpr int kViewTabGap = 3;
 
   // The panel's own actions, in the order the cluster draws them left to right.
-  // One cell each, with a two-cell gap, anchored to the panel's right edge.
+  // Each action has a three-cell hit target anchored to the panel's right edge.
   enum BottomPanelAction
   {
     BOTTOM_PANEL_ACTION_NEW = 0,
@@ -36,12 +35,26 @@ namespace
     BOTTOM_PANEL_ACTION_COUNT,
   };
 
-  // The cell an action's glyph sits on, or -1 when it would run into the view
-  // labels: the cluster sheds actions from the inside out as the panel narrows.
+  // The cell an action's glyph sits on, or -1 when its hit target would run into
+  // the view labels. The cluster sheds actions from the inside out as it narrows.
   int bottom_panel_action_x(int action, int panel_w, int cluster_left)
   {
     const int x = panel_w - 2 - 3 * (BOTTOM_PANEL_ACTION_CLOSE - action);
-    return x >= cluster_left ? x : -1;
+    return x - 1 >= cluster_left ? x : -1;
+  }
+
+  int bottom_panel_action_left(int panel_w, int cluster_left)
+  {
+    int left = panel_w;
+    for (int action = 0; action < BOTTOM_PANEL_ACTION_COUNT; action++)
+    {
+      const int x = bottom_panel_action_x(action, panel_w, cluster_left);
+      if (x >= 0)
+      {
+        left = std::min(left, x - 1);
+      }
+    }
+    return left;
   }
 
   // The action owning a cell of the tab bar, or -1 for none.
@@ -49,7 +62,8 @@ namespace
   {
     for (int action = 0; action < BOTTOM_PANEL_ACTION_COUNT; action++)
     {
-      if (bottom_panel_action_x(action, panel_w, cluster_left) == x)
+      const int action_x = bottom_panel_action_x(action, panel_w, cluster_left);
+      if (action_x >= 0 && x >= action_x - 1 && x <= action_x + 1)
       {
         return action;
       }
@@ -994,10 +1008,7 @@ void Editor::place_integrated_terminal_cursor()
 
 const char *Editor::bottom_panel_view_label(int view)
 {
-  // Flat uppercase labels, the way the panel's own tabs read in VS Code: no
-  // glyphs, no chips. The active one carries the brighter colour and an
-  // underline; the inactive one stays muted.
-  return view == BOTTOM_PANEL_PROBLEMS ? "PROBLEMS" : "TERMINAL";
+  return view == BOTTOM_PANEL_PROBLEMS ? "Problems" : "Terminal";
 }
 
 int Editor::bottom_panel_view_tab_x(int view) const
@@ -1045,7 +1056,7 @@ int Editor::bottom_panel_content_h() const
 int Editor::bottom_panel_shell_list_w() const
 {
   if (!ui || !show_integrated_terminal || bottom_panel_view != BOTTOM_PANEL_TERMINAL
-      || integrated_terminals.empty())
+      || integrated_terminals.size() < 2)
   {
     return 0;
   }
@@ -1118,14 +1129,15 @@ void Editor::render_bottom_panel_session_list()
     }
     const bool active = index == current_integrated_terminal;
     const bool focused = active && integrated_terminals[(size_t)index]->is_focused();
-    // Focused (the shell that owns the keyboard) takes the theme's chip; the
-    // merely-selected one keeps the panel background with the brighter text.
+    // The focused shell gets a slim accent at the row edge. The list stays on
+    // the terminal background so it reads as part of the panel.
     const int fg = focused
                        ? theme.fg_terminal_tab_focused
                        : (active ? theme.fg_terminal_tab_active : theme.fg_terminal_tab_inactive);
-    const int bg = focused ? theme.bg_terminal_tab_focused : theme.bg_terminal;
-    ui->fill_rect(UIRect{list_x, y, list_w, 1}, " ", fg, bg);
-    ui->draw_text(list_x, y, integrated_terminal_session_label(index), fg, bg, active);
+    ui->fill_rect(UIRect{list_x, y, list_w, 1}, " ", fg, theme.bg_terminal);
+    const std::string label = integrated_terminal_session_label(index);
+    const std::string row_label = focused ? "\u258f" + label.substr(1) : label;
+    ui->draw_text(list_x, y, row_label, fg, theme.bg_terminal, active);
   }
 }
 
@@ -1192,13 +1204,9 @@ void Editor::render_integrated_terminal()
   }
   ui->draw_border(panel, theme.fg_panel_border, theme.bg_terminal, edges);
 
-  // The tab bar: the panel's views on the left, its actions on the right, all
-  // on the panel's own background. Flat labels (no chips) are what let one row
-  // serve both views; the active one reads by its brighter text and its
-  // underline. Drawing walks the same geometry the click handler hit-tests, so
-  // the offsets cannot drift.
+  // The header keeps view navigation on the left and its actions on the right.
   const int view_tab_y = bottom_panel_view_tab_y();
-  const int cluster_left = bottom_panel_view_tabs_width() + 2;
+  const int cluster_left = bottom_panel_view_tabs_width() + 1;
   const BottomPanelView view_order[2] = {BOTTOM_PANEL_PROBLEMS, BOTTOM_PANEL_TERMINAL};
   for (int i = 0; i < 2; i++)
   {
@@ -1210,8 +1218,7 @@ void Editor::render_integrated_terminal()
       break;
     }
     const bool active = ((int)bottom_panel_view == view);
-    // A hovered label brightens to the active colour without taking the
-    // underline: it says the label is clickable, not that it is showing.
+    // Hover brightens the label without moving the active underline.
     const bool hovered = bottom_panel_view_hover == (int)view;
     const int fg = (active || hovered) ? theme.fg_terminal_tab_active
                                        : theme.fg_terminal_tab_inactive;
@@ -1222,11 +1229,27 @@ void Editor::render_integrated_terminal()
                   label,
                   fg,
                   term_bg,
-                  false,
+                  active || hovered,
                   false,
                   active ? 1 : 0,
                   active ? theme.fg_terminal_tab_focused : -1);
   }
+
+  if (bottom_panel_view == BOTTOM_PANEL_TERMINAL && bottom_panel_shell_list_w() == 0 && term)
+  {
+    const int name_x = bottom_panel_view_tab_x(BOTTOM_PANEL_TERMINAL)
+                       + ui_cell_count(bottom_panel_view_label(BOTTOM_PANEL_TERMINAL))
+                       + kViewTabGap;
+    const int name_right = bottom_panel_action_left(panel_w, cluster_left) - 1;
+    const int name_budget = name_right - name_x;
+    if (name_budget >= 4)
+    {
+      const std::string name = ui_truncate_cells_ellipsis(
+          integrated_terminal_display_name(current_integrated_terminal), name_budget);
+      ui->draw_text(name_x, view_tab_y, name, theme.fg_terminal_tab_focused, term_bg, true);
+    }
+  }
+
   for (int action = 0; action < BOTTOM_PANEL_ACTION_COUNT; action++)
   {
     const int action_x = bottom_panel_action_x(action, panel_w, cluster_left);
@@ -1234,16 +1257,18 @@ void Editor::render_integrated_terminal()
     {
       continue;
     }
-    // The "+" and the red close keep the colours the shell's tab strip used
-    // for them; the zoom toggle stays muted chrome.
-    const int fg = action == BOTTOM_PANEL_ACTION_NEW     ? theme.fg_terminal_tab_plus
+    const bool hovered = bottom_panel_action_hover == action;
+    const int bg = hovered ? theme.bg_terminal_tab_focused : term_bg;
+    const int fg = hovered ? theme.fg_terminal_tab_focused
+                   : action == BOTTOM_PANEL_ACTION_NEW     ? theme.fg_terminal_tab_plus
                    : action == BOTTOM_PANEL_ACTION_CLOSE ? theme.fg_terminal_tab_close
                                                          : theme.fg_terminal_tab_inactive;
     const char *glyph = action == BOTTOM_PANEL_ACTION_NEW ? "+"
                         : action == BOTTOM_PANEL_ACTION_ZOOM
                             ? (terminal_zoom_active ? "\uF066" : "\uF065")
                             : "\uF00D";
-    ui->draw_text(action_x, view_tab_y, glyph, fg, term_bg);
+    ui->fill_rect(UIRect{action_x - 1, view_tab_y, 3, 1}, " ", fg, bg);
+    ui->draw_text(action_x, view_tab_y, glyph, fg, bg, hovered);
   }
 
   if (bottom_panel_view == BOTTOM_PANEL_PROBLEMS)
@@ -1529,13 +1554,12 @@ bool Editor::handle_bottom_panel_input(int ch, bool is_ctrl, bool is_shift, bool
 
 bool Editor::handle_bottom_panel_mouse(int x, int y, bool is_click)
 {
-  // The label hover lasts only while the pointer is on the tab row inside the
-  // panel; leaving the row, the panel or the window's columns drops it.
-  const bool on_view_tabs = show_integrated_terminal && y == bottom_panel_view_tab_y() && x >= 0
-                            && x < integrated_terminal_panel_w();
-  if (!on_view_tabs && bottom_panel_view_hover != -1)
+  const bool on_header = show_integrated_terminal && y == bottom_panel_view_tab_y() && x >= 0
+                         && x < integrated_terminal_panel_w();
+  if (!on_header && (bottom_panel_view_hover != -1 || bottom_panel_action_hover != -1))
   {
     bottom_panel_view_hover = -1;
+    bottom_panel_action_hover = -1;
     needs_redraw = true;
   }
 
@@ -1564,20 +1588,25 @@ bool Editor::handle_bottom_panel_mouse(int x, int y, bool is_click)
   {
     if (!is_click)
     {
-      // Motion over the labels paints the hover band; the press switches.
-      int hovered = -1;
+      // Motion marks the view label or action under the pointer. The press
+      // activates it.
+      int hovered_view = -1;
       for (int view = 0; view < 2; view++)
       {
         const int tab_x = bottom_panel_view_tab_x(view);
         if (x >= tab_x && x < tab_x + ui_cell_count(bottom_panel_view_label(view)))
         {
-          hovered = view;
+          hovered_view = view;
           break;
         }
       }
-      if (bottom_panel_view_hover != hovered)
+      const int hovered_action = bottom_panel_action_at(
+          x, panel_w, bottom_panel_view_tabs_width() + 1);
+      if (bottom_panel_view_hover != hovered_view
+          || bottom_panel_action_hover != hovered_action)
       {
-        bottom_panel_view_hover = hovered;
+        bottom_panel_view_hover = hovered_view;
+        bottom_panel_action_hover = hovered_action;
         needs_redraw = true;
       }
       return true;
@@ -1610,7 +1639,7 @@ bool Editor::handle_bottom_panel_mouse(int x, int y, bool is_click)
     // The action cluster at the right end of the bar: the new shell, the zoom
     // toggle and the panel close, all of which used to be buried in the shell's
     // tab strip.
-    const int action = bottom_panel_action_at(x, panel_w, bottom_panel_view_tabs_width() + 2);
+    const int action = bottom_panel_action_at(x, panel_w, bottom_panel_view_tabs_width() + 1);
     if (action == BOTTOM_PANEL_ACTION_NEW)
     {
       // A new shell is a terminal-view action: show it where it lands. The view

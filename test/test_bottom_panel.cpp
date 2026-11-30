@@ -52,8 +52,7 @@ TEST_CASE("Bottom panel: view tabs switch the view and hand off focus", "[jot]")
   e.add_terminal_for_test();
   e.set_bottom_panel_view_for_test(BOTTOM_PANEL_TERMINAL);
 
-  // Flat uppercase labels with a fixed gap between them: the bar is measured in
-  // cells, and the two labels plus the gap are the whole strip.
+  // The title-case labels share the header with its actions.
   const int problems_w =
       ui_cell_count(Editor::bottom_panel_view_label_for_test(BOTTOM_PANEL_PROBLEMS));
   const int terminal_w =
@@ -211,9 +210,9 @@ TEST_CASE("Bottom panel: the session list carries one row per shell", "[jot]")
   REQUIRE(first == " \uE795 term 1");
   REQUIRE(ui_cell_count(first) == 9);
 
-  const UICell *pad = ui->cell_at(list_x, content_y);
-  REQUIRE(pad != nullptr);
-  REQUIRE(pad->ch == " ");
+  const UICell *leading_space = ui->cell_at(list_x, content_y);
+  REQUIRE(leading_space != nullptr);
+  REQUIRE(leading_space->ch == " ");
   const UICell *icon = ui->cell_at(list_x + 1, content_y);
   REQUIRE(icon != nullptr);
   REQUIRE(icon->ch == "\uE795");
@@ -243,13 +242,17 @@ TEST_CASE("Bottom panel: the session list carries one row per shell", "[jot]")
   REQUIRE(e.terminal_mouse_for_test(list_x + 1, content_y, true, false, false));
   REQUIRE(e.current_integrated_terminal_for_test() == 0);
 
-  // The focused shell wears the theme's chip; the merely-listed one stays on the
-  // panel background.
+  // Both rows stay on the terminal background; the focused shell keeps its edge
+  // accent after focus returns from the other row.
   e.request_redraw_for_test();
   e.render_for_test();
+  const UICell *edge = ui->cell_at(list_x, content_y);
+  REQUIRE(edge != nullptr);
+  REQUIRE(edge->ch == "\u258f");
+  REQUIRE(edge->fg == th.fg_terminal_tab_focused);
   const UICell *focused = ui->cell_at(list_x + 1, content_y);
   REQUIRE(focused != nullptr);
-  REQUIRE(focused->bg == th.bg_terminal_tab_focused);
+  REQUIRE(focused->bg == th.bg_terminal);
   REQUIRE(focused->fg == th.fg_terminal_tab_focused);
   const UICell *idle = ui->cell_at(list_x + 1, content_y + 1);
   REQUIRE(idle != nullptr);
@@ -308,7 +311,7 @@ TEST_CASE("Bottom panel: a long custom name is elided to the column's share", "[
   REQUIRE(second_icon->ch == "\uE795");
 }
 
-TEST_CASE("Bottom panel: a custom name that fits is drawn in full", "[jot]")
+TEST_CASE("Bottom panel: one shell uses the full output width and names itself in the header", "[jot]")
 {
   seed_config_home();
   Editor e;
@@ -319,18 +322,22 @@ TEST_CASE("Bottom panel: a custom name that fits is drawn in full", "[jot]")
   e.request_redraw_for_test();
   e.render_for_test();
 
-  // A name inside its share is drawn exactly as set: no ellipsis, no padding out
-  // to the budget.
-  const std::string label = e.integrated_terminal_session_label_for_test(0);
-  REQUIRE(label == " \uE795 lazygit");
+  // The single-shell view removes the list column and shows the shell name
+  // beside its view label.
+  const int panel_w = e.terminal_panel_w_for_test();
+  REQUIRE(e.bottom_panel_shell_list_w_for_test() == 0);
+  REQUIRE(e.bottom_panel_shell_list_x_for_test() == -1);
+  REQUIRE(e.docked_terminal_view_w_for_test() == panel_w - 2);
 
-  const int list_x = e.bottom_panel_shell_list_x_for_test();
-  const int row_y = e.bottom_panel_content_y_for_test();
+  const int header_x = e.bottom_panel_view_tab_x_for_test(BOTTOM_PANEL_TERMINAL)
+                       + ui_cell_count("Terminal") + 3;
+  const int row_y = e.bottom_panel_view_tab_y_for_test();
   UI *ui = e.ui_for_test();
-  const UICell *first = ui->cell_at(list_x + 3, row_y);
+  const UICell *first = ui->cell_at(header_x, row_y);
   REQUIRE(first != nullptr);
   REQUIRE(first->ch == "l");
-  const UICell *last = ui->cell_at(list_x + 3 + 6, row_y);
+  REQUIRE(first->bold);
+  const UICell *last = ui->cell_at(header_x + 6, row_y);
   REQUIRE(last != nullptr);
   REQUIRE(last->ch == "t");
 }
@@ -351,9 +358,7 @@ TEST_CASE("Bottom panel: the bar's action cluster draws and hits its actions", "
   const int panel_w = e.terminal_panel_w_for_test();
   REQUIRE(panel_w >= 40);
 
-  // The "+" (new shell), the zoom toggle and the close "x", right-aligned with a
-  // two-cell gap. The colours are the ones the old strip used for the same
-  // actions.
+  // The action glyphs remain right-aligned. Each has a three-cell hit target.
   const UICell *plus = ui->cell_at(panel_w - 8, e.bottom_panel_view_tab_y_for_test());
   REQUIRE(plus != nullptr);
   REQUIRE(plus->ch == "+");
@@ -367,17 +372,22 @@ TEST_CASE("Bottom panel: the bar's action cluster draws and hits its actions", "
   REQUIRE(close->ch == "\uF00D");
   REQUIRE(close->fg == th.fg_terminal_tab_close);
 
-  // The gaps between the actions are not actions: the panel declines them, the
-  // shell consumes them inertly.
-  REQUIRE_FALSE(
-      e.bottom_panel_mouse_for_test(panel_w - 6, e.bottom_panel_view_tab_y_for_test(), true));
-  REQUIRE(e.terminal_mouse_for_test(
-      panel_w - 6, e.bottom_panel_view_tab_y_for_test(), true, false, false));
-  REQUIRE(e.terminal_visible_for_test());
-  REQUIRE_FALSE(e.terminal_zoom_active_for_test());
+  // Hover gives the full button hit target a clear background.
+  REQUIRE(e.bottom_panel_mouse_for_test(panel_w - 4, e.bottom_panel_view_tab_y_for_test(), false));
+  e.request_redraw_for_test();
+  e.render_for_test();
+  const UICell *hovered_zoom = ui->cell_at(panel_w - 6, e.bottom_panel_view_tab_y_for_test());
+  REQUIRE(hovered_zoom != nullptr);
+  REQUIRE(hovered_zoom->bg == th.bg_terminal_tab_focused);
+
+  // The padding beside the zoom glyph is clickable too.
+  REQUIRE(e.bottom_panel_mouse_for_test(panel_w - 6, e.bottom_panel_view_tab_y_for_test(), true));
+  REQUIRE(e.terminal_zoom_active_for_test());
 
   // Pressing the toggle maximizes the panel, and the glyph flips to the compress
   // double arrow.
+  REQUIRE(e.bottom_panel_mouse_for_test(panel_w - 4, e.bottom_panel_view_tab_y_for_test(), true));
+  REQUIRE_FALSE(e.terminal_zoom_active_for_test());
   REQUIRE(e.bottom_panel_mouse_for_test(panel_w - 5, e.bottom_panel_view_tab_y_for_test(), true));
   REQUIRE(e.terminal_zoom_active_for_test());
   e.request_redraw_for_test();
@@ -422,21 +432,16 @@ TEST_CASE("Bottom panel: the action cluster sheds actions on a narrow panel", "[
   e.ui_for_test()->resize(23, 24);
   e.request_redraw_for_test();
   e.render_for_test();
-  // The labels never give way, so the cluster sheds from the inside out: both
-  // the new-shell and the zoom action are gone, their cells now carrying the
-  // TERMINAL label instead of an action.
+  // The labels keep their space, so the new-shell and zoom actions are hidden
+  // before the close action.
   for (int x = 1; x < 23; x++)
   {
     REQUIRE(ui->cell_at(x, bar_y)->ch != "+");
     REQUIRE(ui->cell_at(x, bar_y)->ch != "\uF065");
   }
-  // What is left between the last label and the close is inert, not an action.
+  // The close action's left padding remains clickable.
   REQUIRE(ui->cell_at(20, bar_y)->ch == " ");
-  REQUIRE_FALSE(e.bottom_panel_mouse_for_test(20, bar_y, true));
-  REQUIRE(e.terminal_visible_for_test());
-  // Only the close still fits, and pressing it closes the panel.
-  REQUIRE(ui->cell_at(23 - 2, bar_y)->ch == "\uF00D");
-  REQUIRE(e.bottom_panel_mouse_for_test(23 - 2, bar_y, true));
+  REQUIRE(e.bottom_panel_mouse_for_test(20, bar_y, true));
   REQUIRE_FALSE(e.terminal_visible_for_test());
 }
 
@@ -472,7 +477,7 @@ TEST_CASE("Bottom panel: hovering the view tabs leaves the view alone", "[jot]")
   REQUIRE(e.bottom_panel_view_for_test() == (int)BOTTOM_PANEL_TERMINAL);
 }
 
-TEST_CASE("Bottom panel: the view labels are flat, with the active one underlined", "[jot]")
+TEST_CASE("Bottom panel: title case and bold active view", "[jot]")
 {
   seed_config_home();
   Editor e;
@@ -497,6 +502,7 @@ TEST_CASE("Bottom panel: the view labels are flat, with the active one underline
   REQUIRE(inactive->fg == th.fg_terminal_tab_inactive);
   REQUIRE(inactive->bg == th.bg_terminal);
   REQUIRE(inactive->underline == 0);
+  REQUIRE_FALSE(inactive->bold);
 
   // The showing view reads by its brighter text and the accent underline.
   const UICell *active = ui->cell_at(terminal_x, bar_y);
@@ -504,6 +510,7 @@ TEST_CASE("Bottom panel: the view labels are flat, with the active one underline
   REQUIRE(active->ch == "T");
   REQUIRE(active->fg == th.fg_terminal_tab_active);
   REQUIRE(active->bg == th.bg_terminal);
+  REQUIRE(active->bold);
   REQUIRE(active->underline == 1);
   REQUIRE(active->underline_fg == th.fg_terminal_tab_focused);
 
