@@ -212,6 +212,11 @@ void Editor::open_workspace(const std::string &path, bool restore_session)
   std::string normalized = p.lexically_normal().string();
   track_recent_workspace(normalized);
 
+  if (!root_dir.empty() && root_dir != normalized)
+  {
+    external_zip_mounts.clear();
+  }
+
   if (workspace_session_enabled && !workspace_session_root.empty()
       && workspace_session_root != normalized)
   {

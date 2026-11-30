@@ -50,6 +50,8 @@ bool Editor::open_context_menu_for_mouse(int x, int y)
   context_menu_target_line = -1;
   context_menu_target_path.clear();
   context_menu_target_is_dir = false;
+  context_menu_target_zip_archive.clear();
+  context_menu_target_zip_entry.clear();
 
   if (show_integrated_terminal && !integrated_terminals.empty())
   {
@@ -125,6 +127,8 @@ bool Editor::open_context_menu_for_mouse(int x, int y)
           file_tree_selected = row;
           context_menu_target_path = node->path;
           context_menu_target_is_dir = node->is_dir;
+          context_menu_target_zip_archive = node->zip_archive_path;
+          context_menu_target_zip_entry = node->zip_entry_path;
         }
         else
         {
@@ -132,14 +136,17 @@ bool Editor::open_context_menu_for_mouse(int x, int y)
           context_menu_target_is_dir = true;
         }
         bool has_target = !context_menu_target_path.empty();
+        const bool zip_target = node && (node->is_zip_archive || node->is_zip_entry);
+        const bool zip_entry_target = node && node->is_zip_entry;
         std::string open_label =
             node && node->is_dir ? (node->expanded ? "Collapse" : "Expand") : "Open";
-        bool git_target = has_target && has_git_repo();
+        bool git_target = has_target && has_git_repo() && !zip_entry_target;
         std::vector<ContextMenuItem> items = {
             {open_label, CONTEXT_ACTION_SIDEBAR_OPEN, node != nullptr},
-            {"New File", CONTEXT_ACTION_SIDEBAR_NEW_FILE, has_target},
-            {"New Folder", CONTEXT_ACTION_SIDEBAR_NEW_FOLDER, has_target},
-            {"Rename", CONTEXT_ACTION_SIDEBAR_RENAME, node != nullptr},
+            {"New File", CONTEXT_ACTION_SIDEBAR_NEW_FILE, has_target && !zip_target},
+            {"New Folder", CONTEXT_ACTION_SIDEBAR_NEW_FOLDER, has_target && !zip_target},
+            {"Rename", CONTEXT_ACTION_SIDEBAR_RENAME, node != nullptr && !zip_target},
+            {"Extract...", CONTEXT_ACTION_SIDEBAR_ZIP_EXTRACT, zip_target},
             {"Git Stage", CONTEXT_ACTION_GIT_STAGE, git_target},
             {"Git Unstage", CONTEXT_ACTION_GIT_UNSTAGE, git_target},
             {"Git Diff", CONTEXT_ACTION_GIT_DIFF, git_target},

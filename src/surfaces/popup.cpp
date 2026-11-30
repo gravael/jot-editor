@@ -1,6 +1,7 @@
 #include "base/shell_util.h"
 #include "base/string_util.h"
 #include "core/editor.h"
+#include "base/zip_archive.h"
 #include "ui/text.h"
 #include <algorithm>
 #include <cctype>
@@ -410,6 +411,8 @@ void Editor::execute_context_menu_item(int index)
   int target_line = context_menu_target_line;
   std::string target_path = context_menu_target_path;
   bool target_is_dir = context_menu_target_is_dir;
+  std::string target_zip_archive = context_menu_target_zip_archive;
+  std::string target_zip_entry = context_menu_target_zip_entry;
   close_context_menu();
 
   switch (action)
@@ -480,7 +483,14 @@ void Editor::execute_context_menu_item(int index)
       }
       else
       {
-        open_file(target_path, false);
+        if (!target_zip_archive.empty())
+        {
+          open_zip_entry(target_zip_archive, target_zip_entry);
+        }
+        else
+        {
+          open_file(target_path, false);
+        }
         focus_state = FOCUS_EDITOR;
       }
     }
@@ -550,6 +560,16 @@ void Editor::execute_context_menu_item(int index)
       needs_redraw = true;
     }
     break;
+  case CONTEXT_ACTION_SIDEBAR_ZIP_EXTRACT:
+    if (!target_zip_archive.empty())
+    {
+      open_zip_extract_prompt(target_zip_archive, target_zip_entry);
+    }
+    else if (zip_archive::has_zip_extension(target_path))
+    {
+      open_zip_extract_prompt(target_path, "");
+    }
+    break;
   case CONTEXT_ACTION_SIDEBAR_REFRESH:
     load_file_tree(root_dir);
     set_message("Explorer: refreshed");
@@ -557,9 +577,16 @@ void Editor::execute_context_menu_item(int index)
   case CONTEXT_ACTION_SIDEBAR_COPY_PATH:
     if (!target_path.empty())
     {
-      std::error_code ec;
-      fs::path p = fs::absolute(fs::path(target_path), ec);
-      clipboard = (ec ? fs::path(target_path) : p).lexically_normal().string();
+      if (!target_zip_archive.empty())
+      {
+        clipboard = target_zip_archive + "!/" + target_zip_entry;
+      }
+      else
+      {
+        std::error_code ec;
+        fs::path p = fs::absolute(fs::path(target_path), ec);
+        clipboard = (ec ? fs::path(target_path) : p).lexically_normal().string();
+      }
       set_message("Copied path");
     }
     break;

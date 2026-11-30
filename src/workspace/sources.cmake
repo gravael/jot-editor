@@ -11,5 +11,6 @@ set(JOT_WORKSPACE_SOURCES
   workspace/sidebar.cpp
   workspace/tasks.cpp
   workspace/web_completion.cpp
+  workspace/zip_actions.cpp
   workspace/workspace.cpp
 )

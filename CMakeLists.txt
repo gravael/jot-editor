@@ -137,6 +137,24 @@ else()
   message(WARNING "Unknown platform. Build may work, but terminal integrations are only guaranteed on POSIX.")
 endif()
 
+include(FetchContent)
+if(JOT_FETCH_DEPS)
+  set(MINIZ_STANDALONE_PROJECT OFF)
+  set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(BUILD_SHARED_LIBS OFF)
+  set(INSTALL_PROJECT OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(
+    miniz
+    GIT_REPOSITORY https://github.com/richgel999/miniz.git
+    GIT_TAG 3.1.2
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_MakeAvailable(miniz)
+else()
+  find_package(miniz 3.1.2 CONFIG REQUIRED)
+endif()
+
 add_subdirectory(src)
 add_subdirectory(apps/jot)
 

@@ -790,6 +790,11 @@ bool Editor::execute_ex_command(const std::string &input_line)
     needs_redraw = true;
     return false;
   }
+  else if (lcmd == "extract")
+  {
+    begin_zip_extract_for_selection();
+    return false;
+  }
   else if (lcmd == "grep" || lcmd == "projectsearch" || lcmd == "searchall")
   {
     show_project_search(arg);

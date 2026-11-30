@@ -64,6 +64,7 @@ struct WorkspaceState
   bool workspace_session_enabled = false;
   std::string workspace_session_root;
   std::vector<FileNode> file_tree;
+  std::vector<std::string> external_zip_mounts;
   int file_tree_selected = 0;
   int file_tree_scroll = 0;
   int git_sidebar_selected = 0;

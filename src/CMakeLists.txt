@@ -540,6 +540,7 @@ endif()
 # Module object libraries
 add_library(jot_base_obj OBJECT ${JOT_BASE_SOURCES})
 jot_configure_object_target(jot_base_obj)
+target_link_libraries(jot_base_obj PRIVATE miniz)
 
 # What used to be one JOT_EDITOR_SOURCES list is now one list per domain, and
 # they are still compiled into the same object library: the module boundary is
@@ -717,6 +718,7 @@ add_library(jot_engine STATIC
   $<TARGET_OBJECTS:jot_ui_obj>
 )
 target_link_libraries(jot_engine PUBLIC ${LUA_LIBRARIES} CURL::libcurl)
+target_link_libraries(jot_engine PUBLIC miniz)
 if(APPLE)
   target_link_libraries(jot_engine PUBLIC "-framework Security" "-framework CoreFoundation")
 endif()

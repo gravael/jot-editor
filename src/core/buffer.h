@@ -119,6 +119,8 @@ struct FileBuffer
   int scroll_offset;
   int scroll_x;
   std::string filepath;
+  std::string zip_archive_path;
+  std::string zip_entry_path;
   bool modified;
   bool is_preview = false;
   bool is_placeholder = false;
@@ -513,7 +515,8 @@ struct FileBuffer
 inline bool is_rendered_view_path(const std::string &path)
 {
   return path.rfind("[Response]", 0) == 0 || path.rfind("[Bible]", 0) == 0
-         || path.rfind("[Chat]", 0) == 0 || path.rfind("[Compile]", 0) == 0;
+         || path.rfind("[Chat]", 0) == 0 || path.rfind("[Compile]", 0) == 0
+         || path.rfind("zip://", 0) == 0;
 }
 
 // The compilation log a `:compile` run streams into (workspace/tasks.cpp). It

@@ -128,6 +128,14 @@ bool update_right_panel_resize_drag(int x);
 void end_right_panel_resize_drag();
 void build_tree(const std::string &path, std::vector<FileNode> &nodes, int depth);
 void refresh_tree_children(FileNode &node);
+void open_zip_archive(const std::string &archive);
+void open_zip_entry(const std::string &archive, const std::string &entry);
+void open_zip_extract_prompt(const std::string &archive, const std::string &entry);
+void begin_zip_extract_for_selection();
+void submit_zip_extract_prompt();
+void start_zip_extraction(const std::string &archive,
+                          const std::string &entry,
+                          const std::string &destination);
 std::string build_file_tree_signature() const;
 void refresh_file_tree_watch_baseline();
 void poll_file_tree_changes();

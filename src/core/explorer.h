@@ -12,6 +12,10 @@ struct FileNode
   bool expanded;
   int depth;
   std::vector<FileNode> children;
+  bool is_zip_archive = false;
+  bool is_zip_entry = false;
+  std::string zip_archive_path;
+  std::string zip_entry_path;
 };
 
 enum SidebarView

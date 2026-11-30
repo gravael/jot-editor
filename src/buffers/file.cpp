@@ -2,6 +2,7 @@
 // detection and external-edit normalization), and save-as.
 #include "base/file_util.h"
 #include "base/shell_util.h"
+#include "base/zip_archive.h"
 #include "cpp_assist.h"
 #include "core/editor.h"
 #include "buffers/file_internal.h"
@@ -311,6 +312,16 @@ void Editor::open_file(const std::string &path, bool preview)
 
   {
     std::error_code ec;
+    if (zip_archive::has_zip_extension(path_to_open) && fs::is_regular_file(path_to_open, ec) && !ec)
+    {
+      open_zip_archive(path_to_open);
+      track_recent_file(path_to_open);
+      return;
+    }
+  }
+
+  {
+    std::error_code ec;
     if (is_supported_image_path(path_to_open) && fs::exists(path_to_open, ec) && !ec
         && fs::is_regular_file(path_to_open, ec) && !ec)
     {
@@ -570,7 +581,11 @@ void Editor::finish_open_file(FileBuffer fb, const std::string &path_to_open, bo
   {
     preview_buffer_index = current_buffer;
   }
-  track_recent_file(path_to_open);
+  const bool zip_entry = !buffers.back().zip_archive_path.empty();
+  if (!zip_entry)
+  {
+    track_recent_file(path_to_open);
+  }
 
   highlighter.set_language(get_file_extension(path_to_open));
 
@@ -581,18 +596,24 @@ void Editor::finish_open_file(FileBuffer fb, const std::string &path_to_open, bo
   // that is shown gets its tree on the frame that draws it, through the same
   // lazy path every large file already takes on open.
 
-  restore_file_fold_state(buffers.back());
+  if (!zip_entry)
+  {
+    restore_file_fold_state(buffers.back());
+  }
 
-  if (lua_api)
+  if (!zip_entry && lua_api)
   {
     lua_api->on_buffer_open(path_to_open);
   }
-  else
+  else if (!zip_entry)
   {
     notify_lsp_open(path_to_open);
   }
-  refresh_git_status(true);
-  apply_pending_lsp_definition_jump();
+  if (!zip_entry)
+  {
+    refresh_git_status(true);
+    apply_pending_lsp_definition_jump();
+  }
   apply_pending_jump();
   needs_redraw = true;
 }

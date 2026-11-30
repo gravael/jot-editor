@@ -19,7 +19,8 @@ enum MinibufferKind
   MINIBUFFER_NONE,
   MINIBUFFER_COMPILE,   // "Compile command: ": what `:compile` should run
   MINIBUFFER_ISEARCH,   // "I-search: ": an incremental search of the buffer
-  MINIBUFFER_FIND_FILE // "Find file: ": a path, completed from the filesystem
+  MINIBUFFER_FIND_FILE, // "Find file: ": a path, completed from the filesystem
+  MINIBUFFER_ZIP_EXTRACT // "Extract to: ": a destination folder
 };
 
 // The surfaces that float over the editor: the command palette, quick pick,
@@ -66,6 +67,8 @@ struct SurfaceState
   std::string minibuffer_label;
   std::string minibuffer_input;
   int minibuffer_cursor = 0;
+  std::string zip_extract_archive;
+  std::string zip_extract_entry;
   // Find-file completion: the candidates for the typed path, which one Tab has
   // reached, and the directory the last listing came from.
   std::vector<std::string> minibuffer_matches;
@@ -221,6 +224,8 @@ struct SurfaceState
   int context_menu_target_line = 0;
   std::string context_menu_target_path;
   bool context_menu_target_is_dir = false;
+  std::string context_menu_target_zip_archive;
+  std::string context_menu_target_zip_entry;
 
   Popup popup;
 };

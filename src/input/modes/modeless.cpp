@@ -1275,12 +1275,17 @@ void Editor::submit_minibuffer()
     open_file(path.lexically_normal().string());
     return;
   }
+  if (kind == MINIBUFFER_ZIP_EXTRACT)
+  {
+    submit_zip_extract_prompt();
+    return;
+  }
   close_minibuffer();
 }
 
 void Editor::minibuffer_complete()
 {
-  if (minibuffer_kind != MINIBUFFER_FIND_FILE)
+  if (minibuffer_kind != MINIBUFFER_FIND_FILE && minibuffer_kind != MINIBUFFER_ZIP_EXTRACT)
   {
     return;
   }

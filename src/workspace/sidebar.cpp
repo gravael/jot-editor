@@ -536,7 +536,18 @@ void Editor::handle_sidebar_input(int ch)
       }
       else if (!node->is_dir)
       {
-        load_file(node->path);
+        if (node->is_zip_entry)
+        {
+          open_zip_entry(node->zip_archive_path, node->zip_entry_path);
+        }
+        else if (node->is_zip_archive)
+        {
+          open_zip_archive(node->path);
+        }
+        else
+        {
+          load_file(node->path);
+        }
         focus_state = FOCUS_EDITOR;
         record_jump();
         needs_redraw = true;
@@ -630,6 +641,11 @@ void Editor::handle_sidebar_input(int ch)
     if (!flat.empty() && file_tree_selected >= 0 && file_tree_selected < (int)flat.size())
     {
       FileNode *node = flat[file_tree_selected];
+      if (node->is_zip_archive || node->is_zip_entry)
+      {
+        set_message("Extract ZIP entries before creating files inside them", true);
+        return;
+      }
       if (node->is_dir)
       {
         base = node->path;
@@ -665,6 +681,11 @@ void Editor::handle_sidebar_input(int ch)
     if (!flat.empty() && file_tree_selected >= 0 && file_tree_selected < (int)flat.size())
     {
       FileNode *node = flat[file_tree_selected];
+      if (node->is_zip_archive || node->is_zip_entry)
+      {
+        set_message("Extract ZIP entries before creating folders inside them", true);
+        return;
+      }
       if (node->is_dir)
       {
         base = node->path;
@@ -701,6 +722,11 @@ void Editor::handle_sidebar_input(int ch)
       return;
     }
     FileNode *node = flat[file_tree_selected];
+    if (node->is_zip_archive || node->is_zip_entry)
+    {
+      set_message("Extract ZIP entries before generating C++ files", true);
+      return;
+    }
     if (node->is_dir)
     {
       message = "Select a C++ header or source file";
@@ -724,6 +750,11 @@ void Editor::handle_sidebar_input(int ch)
     if (!flat.empty() && file_tree_selected >= 0 && file_tree_selected < (int)flat.size())
     {
       FileNode *node = flat[file_tree_selected];
+      if (node->is_zip_archive || node->is_zip_entry)
+      {
+        set_message("Extract ZIP entries before generating C++ files", true);
+        return;
+      }
       if (node->is_dir)
       {
         target = node->path;
@@ -1009,6 +1040,12 @@ void Editor::sidebar_activate_cursor()
       }
       invalidate_sidebar_tree_cache();
     }
+    else if (node->is_zip_entry)
+    {
+      open_zip_entry(node->zip_archive_path, node->zip_entry_path);
+      focus_state = FOCUS_EDITOR;
+      record_jump();
+    }
     else
     {
       load_file(node->path);
@@ -1033,6 +1070,11 @@ void Editor::sidebar_begin_rename()
     return;
   }
   const FileNode *node = flat[(size_t)file_tree_selected];
+  if (node->is_zip_archive || node->is_zip_entry)
+  {
+    set_message("ZIP entries are read-only; extract them before renaming", true);
+    return;
+  }
   sidebar_renaming = true;
   sidebar_rename_path = node->path;
   sidebar_rename_input = node->name;

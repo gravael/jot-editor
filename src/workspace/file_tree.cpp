@@ -2,6 +2,7 @@
 // baseline / polling that keeps the sidebar in sync with disk.
 
 #include "core/editor.h"
+#include "base/zip_archive.h"
 #include "folding.h"
 #include "lua/api/api.h"
 #include "workspace/workspace_internal.h"
@@ -50,6 +51,22 @@ namespace
   {
     return time.time_since_epoch().count();
   }
+
+  bool tree_contains_archive(const std::vector<FileNode> &nodes, const std::string &archive)
+  {
+    for (const FileNode &node : nodes)
+    {
+      if (node.is_zip_archive && node.path == archive)
+      {
+        return true;
+      }
+      if (tree_contains_archive(node.children, archive))
+      {
+        return true;
+      }
+    }
+    return false;
+  }
 } // namespace
 void Editor::load_file_tree(const std::string &path)
 {
@@ -87,6 +104,22 @@ void Editor::load_file_tree(const std::string &path)
   const bool same_root = !old_root.empty() && old_root == new_root;
 
   build_tree(root_dir, file_tree, 0);
+  for (const std::string &archive : external_zip_mounts)
+  {
+    if (tree_contains_archive(file_tree, archive))
+    {
+      continue;
+    }
+    FileNode node;
+    node.name = fs::path(archive).filename().string();
+    node.path = archive;
+    node.is_dir = true;
+    node.expanded = true;
+    node.depth = 0;
+    node.is_zip_archive = true;
+    node.zip_archive_path = archive;
+    file_tree.push_back(std::move(node));
+  }
   invalidate_sidebar_tree_cache();
   arm_file_tree_watch();
 
@@ -112,7 +145,7 @@ void Editor::load_file_tree(const std::string &path)
         node.expanded = true;
         if (node.children.empty())
         {
-          build_tree(node.path, node.children, node.depth + 1);
+          refresh_tree_children(node);
         }
         restore_expanded(node.children);
       }
@@ -264,9 +297,18 @@ void Editor::build_tree(const std::string &path, std::vector<FileNode> &nodes, i
               entries.end(),
               [](const fs::directory_entry &a, const fs::directory_entry &b)
               {
-                if (a.is_directory() != b.is_directory())
+                std::error_code ec_a, ec_b;
+                const bool directory_a = a.is_directory(ec_a) && !ec_a;
+                const bool directory_b = b.is_directory(ec_b) && !ec_b;
+                const bool folder_a = directory_a
+                                      || (!directory_a
+                                          && zip_archive::has_zip_extension(a.path().string()));
+                const bool folder_b = directory_b
+                                      || (!directory_b
+                                          && zip_archive::has_zip_extension(b.path().string()));
+                if (folder_a != folder_b)
                 {
-                  return a.is_directory() > b.is_directory();
+                  return folder_a;
                 }
                 return a.path().filename() < b.path().filename();
               });
@@ -276,9 +318,19 @@ void Editor::build_tree(const std::string &path, std::vector<FileNode> &nodes, i
       FileNode node;
       node.name = entry.path().filename().string();
       node.path = entry.path().string();
-      node.is_dir = entry.is_directory();
+      std::error_code type_ec;
+      const bool is_directory = entry.is_directory(type_ec) && !type_ec;
+      type_ec.clear();
+      const bool is_zip_archive = !is_directory && entry.is_regular_file(type_ec) && !type_ec
+                                  && zip_archive::has_zip_extension(node.path);
+      node.is_dir = is_directory || is_zip_archive;
       node.expanded = false;
       node.depth = depth;
+      node.is_zip_archive = is_zip_archive;
+      if (is_zip_archive)
+      {
+        node.zip_archive_path = node.path;
+      }
       nodes.push_back(node);
     }
   }
@@ -293,7 +345,35 @@ void Editor::refresh_tree_children(FileNode &node)
     return;
   }
   node.children.clear();
+  if (node.is_zip_archive || node.is_zip_entry)
+  {
+    std::vector<zip_archive::Entry> entries;
+    std::string error;
+    if (!zip_archive::list_children(node.zip_archive_path, node.zip_entry_path, entries, error))
+    {
+      node.expanded = false;
+      set_message("ZIP: " + error);
+      invalidate_sidebar_tree_cache();
+      return;
+    }
+    for (const zip_archive::Entry &entry : entries)
+    {
+      FileNode child;
+      child.name = entry.name;
+      child.path = zip_archive::virtual_file_path(node.zip_archive_path, entry.path);
+      child.is_dir = entry.is_directory;
+      child.expanded = false;
+      child.depth = node.depth + 1;
+      child.is_zip_entry = true;
+      child.zip_archive_path = node.zip_archive_path;
+      child.zip_entry_path = entry.path;
+      node.children.push_back(std::move(child));
+    }
+    invalidate_sidebar_tree_cache();
+    return;
+  }
   build_tree(node.path, node.children, node.depth + 1);
+  invalidate_sidebar_tree_cache();
 }
 
 std::string Editor::build_file_tree_signature() const
@@ -368,6 +448,16 @@ std::string Editor::build_file_tree_signature() const
   {
     for (const auto &node : nodes)
     {
+      if (node.is_zip_entry)
+      {
+        sig << node.path << '\t' << (node.is_dir ? 'd' : 'f') << '\t'
+            << (node.expanded ? '1' : '0') << '\n';
+        if (node.is_dir && node.expanded)
+        {
+          append_nodes(node.children);
+        }
+        continue;
+      }
       fs::path path = fs::path(node.path).lexically_normal();
       append_path(path, node.is_dir && node.expanded);
       if (node.is_dir && node.expanded)
@@ -379,6 +469,14 @@ std::string Editor::build_file_tree_signature() const
 
   append_path(root, true);
   append_nodes(file_tree);
+  for (const std::string &archive : external_zip_mounts)
+  {
+    if (tree_contains_archive(file_tree, archive))
+    {
+      continue;
+    }
+    append_path(fs::path(archive), true);
+  }
 
   return sig.str();
 }
