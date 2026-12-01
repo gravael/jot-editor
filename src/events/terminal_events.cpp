@@ -91,6 +91,7 @@ void Editor::handle_terminal_event(const Event &ev)
 
   if (ev.type == EVENT_FOCUS_OUT)
   {
+    end_active_resize_drag();
     discord.note_focus(false, jot_discord::monotonic_ms());
     return;
   }
@@ -326,6 +327,13 @@ void Editor::handle_terminal_event(const Event &ev)
 
   if (ev.type == EVENT_MOUSE)
   {
+    const bool is_motion = (ev.mouse.button & 0x20) != 0;
+    if (handle_resize_drag_mouse(ev.mouse.x, ev.mouse.y, is_motion, ev.mouse.released))
+    {
+      needs_redraw = true;
+      return;
+    }
+
     int button = ev.mouse.button;
     // SGR wheel encoding: low two bits are the wheel axis (0 = vertical,
     // 1 = horizontal after masking modifiers), bits 2-4 are Shift/Alt/Ctrl.

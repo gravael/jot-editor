@@ -322,6 +322,15 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   UIRect pane_rect = {x, y, w, h};
   ui->fill_rect(pane_rect, " ", theme.fg_default, theme.bg_default);
 
+  if (buf.is_unsupported_type)
+  {
+    const std::string notice = ui_truncate_cells_ellipsis("Unsupported Type", w);
+    const int notice_x = x + std::max(0, (w - ui_cell_count(notice)) / 2);
+    const int notice_y = y + h / 2;
+    ui->draw_text(notice_x, notice_y, notice, theme.fg_comment, theme.bg_default);
+    return;
+  }
+
   if (buf.is_lazy())
   {
     int center = buf.scroll_offset + h / 2;

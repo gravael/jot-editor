@@ -289,6 +289,19 @@ void Editor::end_sidebar_resize_drag()
 
 bool Editor::begin_terminal_resize_drag(int x, int y)
 {
+  if (!terminal_resize_hit_test(x, y))
+  {
+    return false;
+  }
+  terminal_resize_dragging = true;
+  terminal_resize_start_y = y;
+  terminal_resize_start_height = integrated_terminal_height;
+  needs_redraw = true;
+  return true;
+}
+
+bool Editor::terminal_resize_hit_test(int x, int y) const
+{
   if (terminal_zoom_active || !show_integrated_terminal || !ui)
   {
     return false;
@@ -301,10 +314,6 @@ bool Editor::begin_terminal_resize_drag(int x, int y)
   {
     return false;
   }
-  terminal_resize_dragging = true;
-  terminal_resize_start_y = y;
-  terminal_resize_start_height = integrated_terminal_height;
-  needs_redraw = true;
   return true;
 }
 
@@ -543,15 +552,69 @@ void Editor::end_pane_resize_drag()
   needs_redraw = true;
 }
 
-// Which divider the pointer is on, so the GUI can shape its pointer over a
-// draggable edge: 0 = none, 1 = a vertical divider (side-by-side panes, so
-// resize east-west), 2 = a horizontal one. The same hit test the press uses, so
-// the pointer changes exactly where the drag would begin -- a cursor that
-// promises a drag the press does not deliver is worse than no cursor. The
-// terminal is never asked: it has no pointer to shape.
-int Editor::pane_resize_hover_axis(int x, int y) const
+// Return the native cursor axis for a resize edge, or keep the active drag's
+// cursor while the pointer moves away from its starting edge.
+int Editor::resize_hover_axis(int x, int y)
 {
-  if (panes.size() < 2 || !ui)
+  if (!ui)
+  {
+    return 0;
+  }
+
+  if (pane_resize_dragging)
+  {
+    return pane_resize_vertical ? 1 : 2;
+  }
+  if (sidebar_resize_dragging || right_panel_resize_dragging)
+  {
+    return 1;
+  }
+  if (terminal_resize_dragging)
+  {
+    return 2;
+  }
+
+  if (show_home_menu || show_command_palette || show_quick_pick || show_minibuffer || show_save_prompt
+      || show_rename_prompt || show_quit_prompt || show_which_key || show_settings_menu
+      || settings_dropdown_open || show_tree_sitter_status_modal || show_context_menu
+      || telescope.is_active())
+  {
+    return 0;
+  }
+
+  if (show_floating_terminal)
+  {
+    const TerminalBox box = floating_terminal_rect();
+    if (x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h)
+    {
+      return 0;
+    }
+  }
+
+  if (terminal_zoom_active && show_integrated_terminal)
+  {
+    return 0;
+  }
+
+  if (sidebar_resize_hit_test(x, y) || right_panel_resize_hit_test(x, y))
+  {
+    return 1;
+  }
+  if (terminal_resize_hit_test(x, y))
+  {
+    return 2;
+  }
+  if (pane_zoom_active || panes.size() < 2)
+  {
+    return 0;
+  }
+
+  int tab_pane = -1;
+  int winbar_pane = -1;
+  int winbar_crumb = -1;
+  if ((tabline_shown() && y == tabline_y()) || winbar_menu_open()
+      || winbar_row_crumb_at(x, y, winbar_pane, winbar_crumb)
+      || pane_tab_strip_row_at(x, y, tab_pane))
   {
     return 0;
   }
@@ -561,4 +624,48 @@ int Editor::pane_resize_hover_axis(int x, int y) const
     return 0;
   }
   return pane_tree[(size_t)node].vertical ? 1 : 2;
+}
+
+bool Editor::handle_resize_drag_mouse(int x, int y, bool is_motion, bool is_release)
+{
+  if (!pane_resize_dragging && !sidebar_resize_dragging && !right_panel_resize_dragging
+      && !terminal_resize_dragging)
+  {
+    return false;
+  }
+
+  if (is_release)
+  {
+    end_active_resize_drag();
+    return true;
+  }
+
+  if (is_motion)
+  {
+    if (pane_resize_dragging)
+    {
+      update_pane_resize_drag(x, y);
+    }
+    else if (sidebar_resize_dragging)
+    {
+      update_sidebar_resize_drag(x);
+    }
+    else if (right_panel_resize_dragging)
+    {
+      update_right_panel_resize_drag(x);
+    }
+    else
+    {
+      update_terminal_resize_drag(y);
+    }
+  }
+  return true;
+}
+
+void Editor::end_active_resize_drag()
+{
+  end_pane_resize_drag();
+  end_sidebar_resize_drag();
+  end_right_panel_resize_drag();
+  end_terminal_resize_drag();
 }

@@ -5,5 +5,6 @@ set(JOT_BASE_SOURCES
   base/file_util.cpp
   base/process_job.cpp
   base/task_queue.cpp
+  base/text_content_validator.cpp
   base/zip_archive.cpp
 )

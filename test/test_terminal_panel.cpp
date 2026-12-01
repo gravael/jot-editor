@@ -147,6 +147,25 @@ TEST_CASE("Terminal resize drag clamps to the pane-preserving range", "[jot]")
   e.terminal_resize_end_for_test();
 }
 
+TEST_CASE("Resize cursor follows and stays with the terminal drag", "[jot]")
+{
+  Editor &e = probe_editor();
+  e.set_home_menu_visible(false);
+  e.create_new_buffer_for_test();
+  e.set_terminal_state_for_test(true, false, 12);
+  const int border_y = e.terminal_panel_y_for_test() - 1;
+
+  REQUIRE(e.resize_cursor_axis_for_test(10, border_y) == 2);
+  REQUIRE(e.terminal_resize_begin_for_test(10, border_y));
+  REQUIRE(e.resize_cursor_axis_for_test(2, border_y - 4) == 2);
+  REQUIRE(e.resize_drag_mouse_for_test(2, border_y - 4, false, true));
+  REQUIRE_FALSE(e.terminal_resize_dragging_for_test());
+  REQUIRE(e.resize_cursor_axis_for_test(2, border_y - 4) != 2);
+
+  e.set_terminal_state_for_test(true, true, 12);
+  REQUIRE(e.resize_cursor_axis_for_test(10, e.terminal_panel_y_for_test() - 1) == 0);
+}
+
 TEST_CASE("Terminal resize drag is disabled while zoomed", "[jot]")
 {
   Editor &e = probe_editor();

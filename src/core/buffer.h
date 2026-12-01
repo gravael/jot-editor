@@ -124,6 +124,7 @@ struct FileBuffer
   bool modified;
   bool is_preview = false;
   bool is_placeholder = false;
+  bool is_unsupported_type = false;
   // A view the editor paints but the user does not type into: the Bible
   // reader's `[Bible]` tab (extras/bible_client.cpp) marks itself read-only, and
   // every interactive edit path opens with Editor::edit_allowed(). The flag

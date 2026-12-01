@@ -153,11 +153,18 @@ bool UIGui::poll_event(Event &out)
     case SDL_WINDOWEVENT_FOCUS_LOST:
       out.type = EVENT_FOCUS_OUT;
       return true;
+    case SDL_WINDOWEVENT_ENTER:
+      pointer_inside_ = true;
+      pointer_cell_x_ = -1;
+      pointer_cell_y_ = -1;
+      return false;
     case SDL_WINDOWEVENT_LEAVE:
       // The pointer left the window: whatever shape the edge under it asked
       // for no longer describes anything (motion events stop at the boundary,
       // so nothing else would take it back).
-      set_pointer_axis(0);
+      pointer_inside_ = false;
+      pointer_cell_x_ = -1;
+      pointer_cell_y_ = -1;
       return false;
     case SDL_WINDOWEVENT_RESIZED:
     case SDL_WINDOWEVENT_SIZE_CHANGED:
@@ -341,6 +348,11 @@ bool UIGui::poll_event(Event &out)
     // (the resize shape over a pane divider).
     pointer_cell_x_ = cx;
     pointer_cell_y_ = cy;
+    int window_w = 0;
+    int window_h = 0;
+    SDL_GetWindowSize(window_, &window_w, &window_h);
+    pointer_inside_ = ev.motion.x >= 0 && ev.motion.y >= 0 && ev.motion.x < window_w
+                      && ev.motion.y < window_h;
     // SGR motion encoding: 0x20 bit + the held button (0/1/2), or 3 when
     // no button is held (plain hover).
     int base = 3;
@@ -376,6 +388,9 @@ bool UIGui::poll_event(Event &out)
     const float pcell_h = jot_gui::point_cell_size(cell_h_, scale_);
     int cx = std::clamp((int)(ev.button.x / pcell_w), 0, width - 1);
     int cy = std::clamp((int)(ev.button.y / pcell_h), 0, height - 1);
+    pointer_cell_x_ = cx;
+    pointer_cell_y_ = cy;
+    pointer_inside_ = true;
     bool down = ev.type == SDL_MOUSEBUTTONDOWN;
     int base = 3;
     if (down)

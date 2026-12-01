@@ -2,6 +2,7 @@
 // detection and external-edit normalization), and save-as.
 #include "base/file_util.h"
 #include "base/shell_util.h"
+#include "base/text_content_validator.h"
 #include "base/zip_archive.h"
 #include "cpp_assist.h"
 #include "core/editor.h"
@@ -26,6 +27,56 @@ using namespace file_internal;
 
 namespace
 {
+
+  bool read_file_contents(FileBuffer &buffer, const std::string &path)
+  {
+    std::ifstream file(path, std::ios::binary);
+    if (!file.is_open())
+    {
+      std::error_code ec;
+      if (fs::exists(path, ec) || ec)
+      {
+        return false;
+      }
+      buffer.lines = {""};
+      return true;
+    }
+
+    TextContentValidator validator;
+    std::string line;
+    while (std::getline(file, line))
+    {
+      if (!line.empty() && line.back() == '\r')
+      {
+        line.pop_back();
+      }
+      if (!validator.append(line.data(), line.size()))
+      {
+        buffer.is_unsupported_type = true;
+        break;
+      }
+      buffer.lines.push_back(line);
+    }
+
+    if (file.bad())
+    {
+      return false;
+    }
+    if (!buffer.is_unsupported_type && !validator.finish())
+    {
+      buffer.is_unsupported_type = true;
+    }
+
+    if (buffer.is_unsupported_type)
+    {
+      buffer.lines.clear();
+    }
+    else if (buffer.lines.empty())
+    {
+      buffer.lines.push_back("");
+    }
+    return true;
+  }
 
   std::string sanitize_input_path(const std::string &path)
   {
@@ -479,69 +530,59 @@ void Editor::open_file(const std::string &path, bool preview)
     std::uintmax_t file_size = fs::file_size(path_to_open, ec);
     if (!ec && file_size > kFileSizeLazyThreshold)
     {
-      fb.lazy_provider = LazyLineProvider::open(path_to_open);
-      if (!fb.lazy_provider)
-        set_message("Failed to open large file with lazy loading");
+      bool unsupported_type = false;
+      fb.lazy_provider = LazyLineProvider::open(path_to_open, unsupported_type);
+      if (unsupported_type)
+      {
+        fb.is_unsupported_type = true;
+      }
     }
   }
 
-  if (!fb.lazy_provider)
+  if (!fb.lazy_provider && !fb.is_unsupported_type)
   {
     if (task_queue_)
     {
       auto shared_fb = std::make_shared<FileBuffer>(std::move(fb));
-      task_queue_->submit(
+      task_queue_->submit_val<bool>(
           [path_to_open, shared_fb]()
-          {
-            std::ifstream file(path_to_open);
-            if (file.is_open())
-            {
-              std::string line;
-              while (std::getline(file, line))
-              {
-                if (!line.empty() && line.back() == '\r')
-                  line.pop_back();
-                shared_fb->lines.push_back(line);
-              }
-            }
-            if (shared_fb->lines.empty())
-              shared_fb->lines.push_back("");
-          },
-          [this, path_to_open, preview, shared_fb]() mutable
+          { return read_file_contents(*shared_fb, path_to_open); },
+          [this, path_to_open, preview, shared_fb](bool read_succeeded) mutable
           {
             // Editor may have shut down while the file was being
             // read on the worker thread. Drop the result rather than
             // touching freed state.
             if (!running)
               return;
+            if (!read_succeeded)
+            {
+              set_message("Open failed: unable to read " + path_to_open, true);
+              return;
+            }
             finish_open_file(std::move(*shared_fb), path_to_open, preview);
           });
       return;
     }
 
-    std::ifstream file(path_to_open);
-    if (file.is_open())
+    if (!read_file_contents(fb, path_to_open))
     {
-      std::string line;
-      while (std::getline(file, line))
-      {
-        if (!line.empty() && line.back() == '\r')
-        {
-          line.pop_back();
-        }
-        fb.lines.push_back(line);
-      }
-      file.close();
+      set_message("Open failed: unable to read " + path_to_open, true);
+      return;
     }
-    if (fb.lines.empty())
-      fb.lines.push_back("");
   }
 
   finish_open_file(std::move(fb), path_to_open, preview);
 }
 void Editor::finish_open_file(FileBuffer fb, const std::string &path_to_open, bool preview)
 {
-  if (!fb.is_lazy() && config.get_bool("auto_detect_indent", false))
+  if (fb.is_unsupported_type)
+  {
+    fb.read_only = true;
+    fb.lazy_provider.reset();
+    fb.lines = {"Unsupported Type"};
+  }
+
+  if (!fb.is_unsupported_type && !fb.is_lazy() && config.get_bool("auto_detect_indent", false))
   {
     int detected_tab_size = detect_indent_width(fb.lines);
     if (detected_tab_size != tab_size && detected_tab_size >= 1 && detected_tab_size <= 8)
@@ -587,7 +628,8 @@ void Editor::finish_open_file(FileBuffer fb, const std::string &path_to_open, bo
     track_recent_file(path_to_open);
   }
 
-  highlighter.set_language(get_file_extension(path_to_open));
+  highlighter.set_language(buffers.back().is_unsupported_type ? ""
+                                                             : get_file_extension(path_to_open));
 
   // The parse tree is built by the first paint, not here (get_line_syntax_colors
   // -> init_ts_for_buffer): a buffer that is opened but never shown -- one
@@ -596,25 +638,31 @@ void Editor::finish_open_file(FileBuffer fb, const std::string &path_to_open, bo
   // that is shown gets its tree on the frame that draws it, through the same
   // lazy path every large file already takes on open.
 
-  if (!zip_entry)
+  if (!zip_entry && !buffers.back().is_unsupported_type)
   {
     restore_file_fold_state(buffers.back());
   }
 
-  if (!zip_entry && lua_api)
+  if (!zip_entry && !buffers.back().is_unsupported_type && lua_api)
   {
     lua_api->on_buffer_open(path_to_open);
   }
-  else if (!zip_entry)
+  else if (!zip_entry && !buffers.back().is_unsupported_type)
   {
     notify_lsp_open(path_to_open);
   }
   if (!zip_entry)
   {
     refresh_git_status(true);
-    apply_pending_lsp_definition_jump();
+    if (!buffers.back().is_unsupported_type)
+    {
+      apply_pending_lsp_definition_jump();
+    }
   }
-  apply_pending_jump();
+  if (!buffers.back().is_unsupported_type)
+  {
+    apply_pending_jump();
+  }
   needs_redraw = true;
 }
 void Editor::create_new_buffer()
@@ -679,6 +727,14 @@ bool Editor::save_buffer_at(int index, bool announce)
     return false;
   }
   auto &buf = buffers[index];
+  if (buf.is_unsupported_type)
+  {
+    if (announce)
+    {
+      set_message("Save skipped: unsupported file type");
+    }
+    return false;
+  }
   if (buf.filepath.empty())
   {
     return false;
@@ -1003,6 +1059,12 @@ bool Editor::save_buffer_at(int index, bool announce)
 }
 void Editor::save_file_as()
 {
+  if (get_buffer().is_unsupported_type)
+  {
+    set_message("Save skipped: unsupported file type");
+    return;
+  }
+
   show_command_palette = true;
   command_palette_query = "w ";
   command_palette_selected = 0;

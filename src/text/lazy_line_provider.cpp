@@ -1,5 +1,6 @@
 #include "lazy_line_provider.h"
 #include <algorithm>
+#include "base/text_content_validator.h"
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -54,14 +55,16 @@ namespace
 #endif
 } // namespace
 
-std::unique_ptr<LazyLineProvider> LazyLineProvider::open(const std::string &filepath)
+std::unique_ptr<LazyLineProvider> LazyLineProvider::open(const std::string &filepath,
+                                                         bool &unsupported_type)
 {
+  unsupported_type = false;
   int fd = jot_open_readonly(filepath.c_str());
   if (fd < 0)
     return nullptr;
 
   auto provider = std::unique_ptr<LazyLineProvider>(new LazyLineProvider(filepath, fd));
-  if (!provider->build_index())
+  if (!provider->build_index(unsupported_type))
   {
     return nullptr;
   }
@@ -79,7 +82,7 @@ LazyLineProvider::~LazyLineProvider()
     jot_close(fd_);
 }
 
-bool LazyLineProvider::build_index()
+bool LazyLineProvider::build_index(bool &unsupported_type)
 {
   if (fd_ < 0)
     return false;
@@ -96,14 +99,25 @@ bool LazyLineProvider::build_index()
   int line_number = 0;
   int64_t byte_offset = 0;
   bool line_start = true;
+  TextContentValidator text_validator;
 
   sparse_index_.push_back({0, 0});
 
   while (true)
   {
     auto n = jot_read(fd_, buf.data(), (unsigned int)buf.size());
-    if (n <= 0)
+    if (n < 0)
+    {
+      return false;
+    }
+    if (n == 0)
       break;
+
+    if (!text_validator.append(buf.data(), static_cast<std::size_t>(n)))
+    {
+      unsupported_type = true;
+      return false;
+    }
 
     for (std::int64_t i = 0; i < n; i++)
     {
@@ -127,6 +141,12 @@ bool LazyLineProvider::build_index()
       }
     }
     byte_offset += n;
+  }
+
+  if (!text_validator.finish())
+  {
+    unsupported_type = true;
+    return false;
   }
 
   total_lines_ = line_number;

@@ -59,12 +59,13 @@ struct PaneArea
 };
 PaneArea compute_pane_area() const;
 int pane_split_at_position(int x, int y) const;
+int resize_hover_axis(int x, int y);
+bool terminal_resize_hit_test(int x, int y) const;
+bool handle_resize_drag_mouse(int x, int y, bool is_motion, bool is_release);
+void end_active_resize_drag();
 bool begin_pane_resize_drag(int x, int y);
 bool update_pane_resize_drag(int x, int y);
 void end_pane_resize_drag();
-// 0 = not on a divider, 1 = vertical divider, 2 = horizontal one (the GUI's
-// pointer shape over a draggable edge).
-int pane_resize_hover_axis(int x, int y) const;
 bool is_pane_resize_dragging() const
 {
   return pane_resize_dragging;

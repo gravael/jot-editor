@@ -408,6 +408,11 @@ bool Editor::execute_ex_command(const std::string &input_line)
   }
   else if (lcmd == "w" || lcmd == "write" || lcmd == "save")
   {
+    if (get_buffer().is_unsupported_type)
+    {
+      set_message("Save skipped: unsupported file type");
+      return true;
+    }
     if (!arg.empty())
     {
       get_buffer().filepath = arg;
@@ -416,6 +421,11 @@ bool Editor::execute_ex_command(const std::string &input_line)
   }
   else if (lcmd == "wq" || lcmd == "x" || lcmd == "xit")
   {
+    if (get_buffer().is_unsupported_type)
+    {
+      set_message("Save skipped: unsupported file type");
+      return true;
+    }
     if (!arg.empty())
     {
       get_buffer().filepath = arg;

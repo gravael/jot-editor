@@ -94,6 +94,33 @@ TEST_CASE("Right dock: closing the last tab hides the dock", "[jot]")
   REQUIRE(e.right_panel_tabs_for_test().empty());
 }
 
+TEST_CASE("Resize cursor follows dock and Explorer edges", "[jot]")
+{
+  Editor &e = probe_editor();
+  e.set_home_menu_visible(false);
+  e.create_new_buffer_for_test();
+  while (!e.right_panel_tabs_for_test().empty())
+  {
+    e.close_right_panel_tab(e.right_panel_tabs_for_test().back());
+  }
+
+  e.open_right_panel_tab(RIGHT_PANEL_SYMBOLS);
+  const int dock_x = e.ui_width_for_test() - e.right_panel_width_for_test();
+  const int y = e.side_column_top_for_test();
+  REQUIRE(e.resize_cursor_axis_for_test(dock_x - 1, y) == 1);
+
+  if (!e.sidebar_visible_for_test())
+  {
+    e.toggle_sidebar_for_test();
+  }
+  const int sidebar_x = e.sidebar_width_for_test() - 1;
+  REQUIRE(e.resize_cursor_axis_for_test(sidebar_x, y) == 1);
+
+  e.toggle_sidebar_for_test();
+  e.render_for_test();
+  REQUIRE(e.resize_cursor_axis_for_test(0, y) == 1);
+}
+
 // The Plugin tab is one shared host for every Lua panel, so it is labelled
 // with the name of the panel it is showing -- the strip said "Plugin" while
 // the LeetCode panel was up -- and falls back to the generic name only when

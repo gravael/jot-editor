@@ -1422,6 +1422,12 @@ static const int kAsyncParseThresholdLines = 1500;
 
 void Editor::init_ts_for_buffer(FileBuffer &buf)
 {
+  if (buf.is_unsupported_type)
+  {
+    buf.release_syntax();
+    return;
+  }
+
   if (buf.ts_parse_pending)
   {
     // The initial parse is running on the background worker; nothing to do

@@ -590,3 +590,108 @@ TEST_CASE("Save: markdown keeps the trailing spaces even with the setting on", "
   REQUIRE(read_back(path) == text);
   std::remove(path.c_str());
 }
+
+TEST_CASE("Unsupported file contents open as a read-only notice", "[jot][save]")
+{
+  Editor &e = saving_editor(false);
+  const std::string path = scratch_path("unsupported.bin");
+  const std::string bytes("first\0last", 10);
+  write_text(path, bytes);
+
+  e.load_file(path);
+  const int index = buffer_index_for(e, path);
+  REQUIRE(index >= 0);
+  REQUIRE(e.buffer_for_test(index).is_unsupported_type);
+  REQUIRE(e.buffer_for_test(index).read_only);
+  REQUIRE(buffer_text(e.buffer_for_test(index)) == "Unsupported Type\n");
+  REQUIRE_FALSE(e.insert_char_for_test('x'));
+  REQUIRE(buffer_text(e.buffer_for_test(index)) == "Unsupported Type\n");
+
+  const std::string save_as = scratch_path("saved-copy.txt");
+  e.run_ex_for_test("w " + save_as);
+  REQUIRE(e.buffer_for_test(index).filepath == path);
+  REQUIRE_FALSE(fs::exists(save_as));
+  REQUIRE_FALSE(e.save_buffer_for_test(index, false));
+  e.save_file_as_for_test();
+  REQUIRE_FALSE(e.command_palette_open_for_test());
+  REQUIRE(read_back(path) == bytes);
+}
+
+TEST_CASE("Malformed UTF-8 opens as an unsupported notice", "[jot][save]")
+{
+  Editor &e = saving_editor(false);
+  const std::string path = scratch_path("malformed.txt");
+  std::string bytes = "valid prefix ";
+  bytes.append("\xF0\x28\x8C\x28", 4);
+  write_text(path, bytes);
+
+  e.load_file(path);
+  const int index = buffer_index_for(e, path);
+  REQUIRE(index >= 0);
+  REQUIRE(e.buffer_for_test(index).is_unsupported_type);
+  REQUIRE(buffer_text(e.buffer_for_test(index)) == "Unsupported Type\n");
+}
+
+TEST_CASE("Text files with unknown extensions and empty files remain editable", "[jot][save]")
+{
+  Editor &e = saving_editor(false);
+  const std::string path = scratch_path("notes.unknown");
+  const std::string text = "hello \xE4\xB8\x96\xE7\x95\x8C\n";
+  write_text(path, text);
+  e.load_file(path);
+
+  int index = buffer_index_for(e, path);
+  REQUIRE(index >= 0);
+  REQUIRE_FALSE(e.buffer_for_test(index).is_unsupported_type);
+  REQUIRE_FALSE(e.buffer_for_test(index).read_only);
+  e.insert_string_for_test("x");
+  REQUIRE(buffer_text(e.buffer_for_test(index)) == "xhello \xE4\xB8\x96\xE7\x95\x8C\n");
+
+  const std::string empty_path = scratch_path("empty.txt");
+  write_text(empty_path, "");
+  e.load_file(empty_path);
+  index = buffer_index_for(e, empty_path);
+  REQUIRE(index >= 0);
+  REQUIRE_FALSE(e.buffer_for_test(index).is_unsupported_type);
+  REQUIRE(e.buffer_for_test(index).lines.size() == 1);
+  REQUIRE(e.buffer_for_test(index).lines[0].empty());
+}
+
+TEST_CASE("Large files are checked past each lazy index chunk", "[jot][save]")
+{
+  Editor &e = saving_editor(false);
+  const std::string path = scratch_path("large.bin");
+  std::string bytes(10 * 1024 * 1024 + 1, 'a');
+  bytes[256 * 1024 - 1] = static_cast<char>(0xE2);
+  bytes[256 * 1024] = static_cast<char>(0x82);
+  bytes[256 * 1024 + 1] = static_cast<char>(0xAC);
+  bytes[5 * 1024 * 1024] = '\0';
+  write_text(path, bytes);
+
+  e.load_file(path);
+  const int index = buffer_index_for(e, path);
+  REQUIRE(index >= 0);
+  REQUIRE(e.buffer_for_test(index).is_unsupported_type);
+  REQUIRE(e.buffer_for_test(index).read_only);
+  REQUIRE(buffer_text(e.buffer_for_test(index)) == "Unsupported Type\n");
+}
+
+TEST_CASE("Reopening an unsupported file reads its current contents", "[jot][save]")
+{
+  Editor &e = saving_editor(false);
+  const std::string path = scratch_path("reopened.bin");
+  const std::string binary("\0bad", 4);
+  write_text(path, binary);
+  e.load_file(path);
+  const int index = buffer_index_for(e, path);
+  REQUIRE(index >= 0);
+  REQUIRE(e.buffer_for_test(index).is_unsupported_type);
+
+  e.close_buffer_for_test();
+  write_text(path, "now readable\n");
+  e.reopen_last_closed_buffer_for_test();
+  const int reopened = buffer_index_for(e, path);
+  REQUIRE(reopened >= 0);
+  REQUIRE_FALSE(e.buffer_for_test(reopened).is_unsupported_type);
+  REQUIRE(buffer_text(e.buffer_for_test(reopened)) == "now readable\n");
+}

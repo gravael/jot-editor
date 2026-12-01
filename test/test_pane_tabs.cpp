@@ -158,6 +158,25 @@ TEST_CASE("A lone pane leaves the tab row to the workspace strip", "[jot][paneta
   REQUIRE(e.pane_shows_tab_strip_for_test(0));
 }
 
+TEST_CASE("Resize cursor keeps both pane divider directions", "[jot][panetabs]")
+{
+  seed_config_home();
+  Editor e;
+  prepare(e);
+  e.split_pane_for_test(true);
+  e.render_for_test();
+  const SplitPane &left = e.panes_for_test()[0];
+  REQUIRE(e.resize_cursor_axis_for_test(left.x + left.w - 1, left.y + left.h / 2) == 1);
+
+  seed_config_home();
+  Editor vertical_editor;
+  prepare(vertical_editor);
+  vertical_editor.split_pane_for_test(false);
+  vertical_editor.render_for_test();
+  const SplitPane &top = vertical_editor.panes_for_test()[0];
+  REQUIRE(vertical_editor.resize_cursor_axis_for_test(top.x + top.w / 2, top.y + top.h - 1) == 2);
+}
+
 TEST_CASE("A split gives every group a strip and the workspace strip yields",
           "[jot][panetabs]")
 {

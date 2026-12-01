@@ -26,6 +26,7 @@ struct ClosedBufferSnapshot
   int scroll_x;
   bool modified;
   std::vector<FoldRange> collapsed_folds;
+  bool is_unsupported_type = false;
 };
 
 #endif

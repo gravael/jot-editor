@@ -19,7 +19,8 @@ namespace
 class LazyLineProvider : public LineProvider
 {
 public:
-  static std::unique_ptr<LazyLineProvider> open(const std::string &filepath);
+  static std::unique_ptr<LazyLineProvider> open(const std::string &filepath,
+                                                bool &unsupported_type);
 
   ~LazyLineProvider() override;
 
@@ -77,7 +78,7 @@ private:
 
   LazyLineProvider(const std::string &filepath, int fd);
 
-  bool build_index();
+  bool build_index(bool &unsupported_type);
   Chunk &ensure_chunk(int chunk_id);
   Chunk &load_chunk(int chunk_id);
   void evict_lru();

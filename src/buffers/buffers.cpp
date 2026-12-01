@@ -26,8 +26,11 @@ void Editor::close_buffer_at(int index)
 
   if (!buffers[index].filepath.empty())
   {
-    save_file_fold_state(buffers[index]);
-    notify_lsp_close(buffers[index].filepath);
+    if (!buffers[index].is_unsupported_type)
+    {
+      save_file_fold_state(buffers[index]);
+      notify_lsp_close(buffers[index].filepath);
+    }
   }
 
   const FileBuffer &snapshot_source = buffers[index];
@@ -52,7 +55,8 @@ void Editor::close_buffer_at(int index)
                                      snapshot_source.scroll_offset,
                                      snapshot_source.scroll_x,
                                      snapshot_source.modified,
-                                     snapshot_source.fold_ranges});
+                                     snapshot_source.fold_ranges,
+                                     snapshot_source.is_unsupported_type});
   }
 
   if (buffers.size() == 1)
@@ -203,6 +207,12 @@ void Editor::reopen_last_closed_buffer()
 
   ClosedBufferSnapshot snap = closed_buffer_history.back();
   closed_buffer_history.pop_back();
+
+  if (snap.is_unsupported_type)
+  {
+    open_file(snap.filepath, false);
+    return;
+  }
 
   FileBuffer fb;
   fb.filepath = snap.filepath;

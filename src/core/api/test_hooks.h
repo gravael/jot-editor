@@ -497,6 +497,18 @@ bool save_buffer_for_test(int index, bool announce = true)
 {
   return save_buffer_at(index, announce);
 }
+void save_file_as_for_test()
+{
+  save_file_as();
+}
+void close_buffer_for_test()
+{
+  close_buffer();
+}
+void reopen_last_closed_buffer_for_test()
+{
+  reopen_last_closed_buffer();
+}
 // Feeds one key through the settings menu's real input handler.
 bool settings_input_for_test(int ch)
 {
@@ -790,6 +802,14 @@ void ensure_outline_fresh_for_test(bool force)
 bool terminal_resize_dragging_for_test() const
 {
   return terminal_resize_dragging;
+}
+int resize_cursor_axis_for_test(int x, int y)
+{
+  return resize_hover_axis(x, y);
+}
+bool resize_drag_mouse_for_test(int x, int y, bool is_motion, bool is_release)
+{
+  return handle_resize_drag_mouse(x, y, is_motion, is_release);
 }
 // Feeds the terminal top-border drag through the real private handlers.
 bool terminal_resize_begin_for_test(int x, int y)

@@ -406,6 +406,11 @@ void Editor::handle_mouse(void *event_ptr)
     }
   }
 
+  if (handle_resize_drag_mouse(event->x, event->y, is_motion, is_click_release))
+  {
+    return;
+  }
+
   // A save / rename / quit prompt is a modal panel over the dimmed frame: while
   // it is up the pointer belongs to it, the way it does to the pickers further
   // down. The panel has no clickable rows (the answer is a key), so these
@@ -710,66 +715,6 @@ void Editor::handle_mouse(void *event_ptr)
     {
       return;
     }
-  }
-
-  if (pane_resize_dragging)
-  {
-    if (bstate == 32)
-    {
-      update_pane_resize_drag(event->x, event->y);
-      return;
-    }
-    if (is_click_release)
-    {
-      end_pane_resize_drag();
-      return;
-    }
-    return;
-  }
-
-  if (right_panel_resize_dragging)
-  {
-    if (is_motion || is_click)
-    {
-      update_right_panel_resize_drag(event->x);
-      return;
-    }
-    if (is_click_release)
-    {
-      end_right_panel_resize_drag();
-      return;
-    }
-    return;
-  }
-
-  if (sidebar_resize_dragging)
-  {
-    if (is_motion || is_click)
-    {
-      update_sidebar_resize_drag(event->x);
-      return;
-    }
-    if (is_click_release)
-    {
-      end_sidebar_resize_drag();
-      return;
-    }
-    return;
-  }
-
-  if (terminal_resize_dragging)
-  {
-    if (is_motion || is_click)
-    {
-      update_terminal_resize_drag(event->y);
-      return;
-    }
-    if (is_click_release)
-    {
-      end_terminal_resize_drag();
-      return;
-    }
-    return;
   }
 
   // Terminal selection drag: while the button is held, every motion and

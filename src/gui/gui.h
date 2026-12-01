@@ -196,6 +196,10 @@ public:
   {
     return pointer_cell_y_;
   }
+  bool pointer_inside() const
+  {
+    return pointer_inside_;
+  }
 
   // Shapes the pointer for what is under it: 0 = the default arrow, 1 = an
   // east-west resize (a vertical pane divider), 2 = north-south (a horizontal
@@ -629,6 +633,7 @@ private:
   // hovering a divider does not allocate a cursor handle per frame).
   int pointer_cell_x_ = -1;
   int pointer_cell_y_ = -1;
+  bool pointer_inside_ = false;
   int pointer_axis_ = 0;
   SDL_Cursor *cursor_ew_ = nullptr;
   SDL_Cursor *cursor_ns_ = nullptr;
