@@ -6,6 +6,13 @@
 #include <string>
 #include <vector>
 
+enum class ResizeAxis
+{
+  None,
+  Horizontal,
+  Vertical
+};
+
 struct UIRect
 {
   int x, y, w, h;

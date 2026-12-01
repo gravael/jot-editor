@@ -486,12 +486,7 @@ void Editor::mouse_event_for_test(int x, int y, int bstate)
 
 void Editor::mouse_event_for_test(int x, int y, int bstate, bool ctrl)
 {
-  struct TestMouseEvent
-  {
-    int x, y, bstate;
-    bool ctrl, shift, alt;
-  } ev{x, y, bstate, ctrl, false, false};
-  handle_mouse(&ev);
+  handle_mouse(make_test_mouse_event(x, y, bstate, ctrl, false));
 }
 
 void Editor::create_new_buffer_for_test()

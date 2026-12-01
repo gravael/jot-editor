@@ -554,24 +554,24 @@ void Editor::end_pane_resize_drag()
 
 // Return the native cursor axis for a resize edge, or keep the active drag's
 // cursor while the pointer moves away from its starting edge.
-int Editor::resize_hover_axis(int x, int y)
+ResizeAxis Editor::resize_hover_axis(int x, int y)
 {
   if (!ui)
   {
-    return 0;
+    return ResizeAxis::None;
   }
 
   if (pane_resize_dragging)
   {
-    return pane_resize_vertical ? 1 : 2;
+    return pane_resize_vertical ? ResizeAxis::Horizontal : ResizeAxis::Vertical;
   }
   if (sidebar_resize_dragging || right_panel_resize_dragging)
   {
-    return 1;
+    return ResizeAxis::Horizontal;
   }
   if (terminal_resize_dragging)
   {
-    return 2;
+    return ResizeAxis::Vertical;
   }
 
   if (show_home_menu || show_command_palette || show_quick_pick || show_minibuffer || show_save_prompt
@@ -579,7 +579,7 @@ int Editor::resize_hover_axis(int x, int y)
       || settings_dropdown_open || show_tree_sitter_status_modal || show_context_menu
       || telescope.is_active())
   {
-    return 0;
+    return ResizeAxis::None;
   }
 
   if (show_floating_terminal)
@@ -587,26 +587,26 @@ int Editor::resize_hover_axis(int x, int y)
     const TerminalBox box = floating_terminal_rect();
     if (x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h)
     {
-      return 0;
+      return ResizeAxis::None;
     }
   }
 
   if (terminal_zoom_active && show_integrated_terminal)
   {
-    return 0;
+    return ResizeAxis::None;
   }
 
   if (sidebar_resize_hit_test(x, y) || right_panel_resize_hit_test(x, y))
   {
-    return 1;
+    return ResizeAxis::Horizontal;
   }
   if (terminal_resize_hit_test(x, y))
   {
-    return 2;
+    return ResizeAxis::Vertical;
   }
   if (pane_zoom_active || panes.size() < 2)
   {
-    return 0;
+    return ResizeAxis::None;
   }
 
   int tab_pane = -1;
@@ -616,14 +616,14 @@ int Editor::resize_hover_axis(int x, int y)
       || winbar_row_crumb_at(x, y, winbar_pane, winbar_crumb)
       || pane_tab_strip_row_at(x, y, tab_pane))
   {
-    return 0;
+    return ResizeAxis::None;
   }
   const int node = pane_split_at_position(x, y);
   if (node < 0 || node >= (int)pane_tree.size() || pane_tree[(size_t)node].leaf)
   {
-    return 0;
+    return ResizeAxis::None;
   }
-  return pane_tree[(size_t)node].vertical ? 1 : 2;
+  return pane_tree[(size_t)node].vertical ? ResizeAxis::Horizontal : ResizeAxis::Vertical;
 }
 
 bool Editor::handle_resize_drag_mouse(int x, int y, bool is_motion, bool is_release)

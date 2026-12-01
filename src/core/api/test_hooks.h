@@ -151,15 +151,30 @@ const std::string &message_for_test() const
 // the real handle_mouse path (pane hit-test, selection, edge-panning).
 void mouse_event_for_test(int x, int y, int bstate);
 void mouse_event_for_test(int x, int y, int bstate, bool ctrl);
+static MouseEvent make_test_mouse_event(int x, int y, int bstate, bool ctrl, bool alt)
+{
+  MouseEvent event{};
+  event.x = x;
+  event.y = y;
+  event.button = bstate == 32 ? MouseCode::Motion : MouseCode::Primary;
+  event.pressed = bstate == 1 || bstate == 3 || bstate == 4;
+  event.released = bstate == 2;
+  if (bstate == 3)
+  {
+    event.button = MouseCode::Secondary;
+  }
+  else if (bstate == 4)
+  {
+    event.button = MouseCode::Middle;
+  }
+  event.ctrl = ctrl;
+  event.alt = alt;
+  return event;
+}
 // Alt held: a press seeds a caret and a drag grows it into a box.
 void mouse_alt_event_for_test(int x, int y, int bstate)
 {
-  struct TestMouseEvent
-  {
-    int x, y, bstate;
-    bool ctrl, shift, alt;
-  } ev{x, y, bstate, false, false, true};
-  handle_mouse(&ev);
+  handle_mouse(make_test_mouse_event(x, y, bstate, false, true));
 }
 // The wheel's own entry point (handle_mouse_input), which the terminal
 // backend calls for a scroll notch -- a separate path from the clicks above,
@@ -805,7 +820,7 @@ bool terminal_resize_dragging_for_test() const
 }
 int resize_cursor_axis_for_test(int x, int y)
 {
-  return resize_hover_axis(x, y);
+  return static_cast<int>(resize_hover_axis(x, y));
 }
 bool resize_drag_mouse_for_test(int x, int y, bool is_motion, bool is_release)
 {

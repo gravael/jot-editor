@@ -168,7 +168,6 @@ private:
   bool handle_telescope_mouse(int x,
                               int y,
                               bool is_click,
-                              bool is_double_click,
                               bool is_scroll_up,
                               bool is_scroll_down,
                               bool is_motion = false);
@@ -214,7 +213,7 @@ private:
   void jump_to_debugger_frame(const DebuggerFrame &frame);
   void place_integrated_terminal_cursor();
   void place_floating_terminal_cursor();
-  void handle_mouse(void *event);
+  void handle_mouse(const MouseEvent &event);
 
   void move_cursor(int dx, int dy, bool extend_selection = false);
   // The read-only gate in front of every edit path: true for an ordinary

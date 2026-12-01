@@ -14,6 +14,7 @@ namespace
   constexpr int kMaxPreviewLines = 120;
   constexpr int kMaxPreviewLineLength = 240;
   constexpr std::uintmax_t kMaxPreviewFileBytes = 1024 * 1024; // 1MB
+  constexpr long long kDoubleClickIntervalMs = 350;
 
   bool should_skip_dir_name(const std::string &name)
   {
@@ -236,6 +237,10 @@ Telescope::Telescope()
 
 void Telescope::open(const std::string &root, const std::string &floor)
 {
+  last_result_click_ms_ = 0;
+  last_result_click_x_ = -1;
+  last_result_click_y_ = -1;
+  last_result_click_index_ = -1;
   cancel_scan();
   active = true;
   std::error_code ec;
@@ -285,6 +290,10 @@ void Telescope::open(const std::string &root, const std::string &floor)
 
 void Telescope::close()
 {
+  last_result_click_ms_ = 0;
+  last_result_click_x_ = -1;
+  last_result_click_y_ = -1;
+  last_result_click_index_ = -1;
   cancel_scan();
   active = false;
   query.clear();
@@ -297,6 +306,19 @@ void Telescope::close()
   scan_pending_ = false;
   scan_error_.clear();
   invalidate_preview_cache();
+}
+
+bool Telescope::register_result_click(int x, int y, int result_index, long long click_ms)
+{
+  const bool is_double_click = last_result_click_ms_ > 0
+                               && click_ms - last_result_click_ms_ <= kDoubleClickIntervalMs
+                               && last_result_click_x_ == x && last_result_click_y_ == y
+                               && last_result_click_index_ == result_index;
+  last_result_click_ms_ = click_ms;
+  last_result_click_x_ = x;
+  last_result_click_y_ = y;
+  last_result_click_index_ = result_index;
+  return is_double_click;
 }
 
 void Telescope::update_results()

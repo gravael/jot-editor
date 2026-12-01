@@ -64,6 +64,25 @@ struct KeyEvent
 // unwrap to 1008-1011. Shared by both frontends, so their events are identical.
 KeyEvent decode_key_event(int raw_ch);
 
+// SGR-style mouse button codes shared by the terminal and GUI frontends.
+namespace MouseCode
+{
+constexpr int Primary = 0;
+constexpr int Middle = 1;
+constexpr int Secondary = 2;
+constexpr int NoButton = 3;
+constexpr int ButtonMask = 0x03;
+constexpr int Shift = 0x04;
+constexpr int Alt = 0x08;
+constexpr int Control = 0x10;
+constexpr int Motion = 0x20;
+constexpr int WheelUp = 64;
+constexpr int WheelDown = 65;
+constexpr int WheelLeft = 66;
+constexpr int WheelRight = 67;
+constexpr int WheelMask = Shift | Alt | Control | Motion;
+} // namespace MouseCode
+
 struct MouseEvent
 {
   int x, y;
@@ -73,6 +92,23 @@ struct MouseEvent
   bool ctrl;
   bool shift;
   bool alt;
+
+  bool is_motion() const
+  {
+    return (button & MouseCode::Motion) != 0;
+  }
+
+  bool is_wheel() const
+  {
+    const int wheel_button = button & ~MouseCode::WheelMask;
+    return wheel_button >= MouseCode::WheelUp && wheel_button <= MouseCode::WheelRight;
+  }
+
+  bool is_primary_press() const
+  {
+    return pressed && !released && !is_motion() && !is_wheel()
+           && (button & MouseCode::ButtonMask) == MouseCode::Primary;
+  }
 };
 
 struct ResizeEvent

@@ -130,6 +130,7 @@ public:
   void move_by(int delta);
   void select_index(int index);
   void ensure_selected_visible(int visible_rows);
+  bool register_result_click(int x, int y, int result_index, long long click_ms);
   void select();
   // Steps the scan root one directory up, but never out of the directory the
   // picker was opened in: the workspace is the floor, so there is no ".."
@@ -243,6 +244,10 @@ private:
 
   std::atomic<int> scan_id_{0};
   std::shared_ptr<std::atomic<int>> scan_generation_ = std::make_shared<std::atomic<int>>(0);
+  long long last_result_click_ms_ = 0;
+  int last_result_click_x_ = -1;
+  int last_result_click_y_ = -1;
+  int last_result_click_index_ = -1;
   mutable bool preview_cache_valid = false;
   mutable std::string preview_cache_path;
   mutable TelescopePreview preview_cache;

@@ -202,10 +202,11 @@ public:
   }
 
   // Shapes the pointer for what is under it: 0 = the default arrow, 1 = an
-  // east-west resize (a vertical pane divider), 2 = north-south (a horizontal
-  // one). Applied only when the axis changes, so the compositor keeps its own
+  // Horizontal means an east-west resize at a vertical divider. Vertical means
+  // north-south resize at a horizontal divider. Applied only when it changes, so
+  // the compositor keeps its own
   // cursor handling the rest of the time.
-  void set_pointer_axis(int axis);
+  void set_pointer_axis(ResizeAxis axis);
 
   // Pops one native SDL event, translated into jot's Event convention
   // (same key codes / modifier bits / SGR mouse buttons as the terminal
@@ -634,7 +635,7 @@ private:
   int pointer_cell_x_ = -1;
   int pointer_cell_y_ = -1;
   bool pointer_inside_ = false;
-  int pointer_axis_ = 0;
+  ResizeAxis pointer_axis_ = ResizeAxis::None;
   SDL_Cursor *cursor_ew_ = nullptr;
   SDL_Cursor *cursor_ns_ = nullptr;
   // The window title currently set; see set_window_title.

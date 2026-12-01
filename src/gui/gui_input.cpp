@@ -4,9 +4,7 @@
 //  Keys:    text codepoints (uppercase A-Z carry the 0x8000 bit), special
 //           codes 13/27/127/9/1001/1008-1017, KeyCode::function(n) for
 //           F1-F24, modifier bits Shift=0x80000 Alt=0x40000 Ctrl=0x20000.
-//  Mouse:   SGR-style button codes (0 left, 1 middle, 2 right, 3 release,
-//           64/65/66/67 wheel, 0x20 motion, ctrl/shift/alt bits 0x10/0x04/
-//           0x08) with x/y in cells.
+//  Mouse:   SGR-style button codes from MouseCode with x/y in cells.
 //  Paste:   Ctrl+V synthesizes EVENT_PASTE from the SDL clipboard, the GUI
 //           analogue of bracketed paste.
 //  Compose: SDL_TEXTEDITING replaces the composing (IME) text, which is
@@ -353,22 +351,21 @@ bool UIGui::poll_event(Event &out)
     SDL_GetWindowSize(window_, &window_w, &window_h);
     pointer_inside_ = ev.motion.x >= 0 && ev.motion.y >= 0 && ev.motion.x < window_w
                       && ev.motion.y < window_h;
-    // SGR motion encoding: 0x20 bit + the held button (0/1/2), or 3 when
-    // no button is held (plain hover).
-    int base = 3;
+    // SGR motion uses the motion flag with a button code, or NoButton for hover.
+    int base = MouseCode::NoButton;
     if ((ev.motion.state & SDL_BUTTON_LMASK) != 0)
-      base = 0;
+      base = MouseCode::Primary;
     else if ((ev.motion.state & SDL_BUTTON_MMASK) != 0)
-      base = 1;
+      base = MouseCode::Middle;
     else if ((ev.motion.state & SDL_BUTTON_RMASK) != 0)
-      base = 2;
-    int button = 0x20 | base;
+      base = MouseCode::Secondary;
+    int button = MouseCode::Motion | base;
     if (ctrl)
-      button |= 0x10;
+      button |= MouseCode::Control;
     if (shift)
-      button |= 0x04;
+      button |= MouseCode::Shift;
     if (alt)
-      button |= 0x08;
+      button |= MouseCode::Alt;
     out.type = EVENT_MOUSE;
     out.mouse.x = cx;
     out.mouse.y = cy;
@@ -392,23 +389,23 @@ bool UIGui::poll_event(Event &out)
     pointer_cell_y_ = cy;
     pointer_inside_ = true;
     bool down = ev.type == SDL_MOUSEBUTTONDOWN;
-    int base = 3;
+    int base = MouseCode::NoButton;
     if (down)
     {
       if (ev.button.button == SDL_BUTTON_LEFT)
-        base = 0;
+        base = MouseCode::Primary;
       else if (ev.button.button == SDL_BUTTON_MIDDLE)
-        base = 1;
+        base = MouseCode::Middle;
       else if (ev.button.button == SDL_BUTTON_RIGHT)
-        base = 2;
+        base = MouseCode::Secondary;
     }
     int button = base;
     if (ctrl)
-      button |= 0x10;
+      button |= MouseCode::Control;
     if (shift)
-      button |= 0x04;
+      button |= MouseCode::Shift;
     if (alt)
-      button |= 0x08;
+      button |= MouseCode::Alt;
     out.type = EVENT_MOUSE;
     out.mouse.x = cx;
     out.mouse.y = cy;
@@ -442,25 +439,25 @@ bool UIGui::poll_event(Event &out)
     };
     const float dy = notch((float)ev.wheel.y, ev.wheel.preciseY);
     const float dx = notch((float)ev.wheel.x, ev.wheel.preciseX);
-    // SGR wheel buttons: 64 up, 65 down, 66 left, 67 right. Direction
+    // SGR wheel buttons use the shared codes. Direction
     // decides the button (SDL2 gives one notch per event).
     int button = 0;
     if (dy > 0.0f)
-      button = 64;
+      button = MouseCode::WheelUp;
     else if (dy < 0.0f)
-      button = 65;
+      button = MouseCode::WheelDown;
     else if (dx > 0.0f)
-      button = 67;
+      button = MouseCode::WheelRight;
     else if (dx < 0.0f)
-      button = 66;
+      button = MouseCode::WheelLeft;
     else
       return false;
     if (ctrl)
-      button |= 0x10;
+      button |= MouseCode::Control;
     if (shift)
-      button |= 0x04;
+      button |= MouseCode::Shift;
     if (alt)
-      button |= 0x08;
+      button |= MouseCode::Alt;
     // Wheel events carry the pointer cell (SGR supplies coords). Prefer the
     // event's own mouseX/mouseY -- unlike y/preciseY those fields never
     // drifted, and SDL_GetMouseState reads (0,0) whenever the pointer is
@@ -489,7 +486,7 @@ bool UIGui::poll_event(Event &out)
   }
 }
 
-void UIGui::set_pointer_axis(int axis)
+void UIGui::set_pointer_axis(ResizeAxis axis)
 {
   if (axis == pointer_axis_)
   {
@@ -500,18 +497,18 @@ void UIGui::set_pointer_axis(int axis)
   {
     return;
   }
-  if (axis == 0)
+  if (axis == ResizeAxis::None)
   {
     // NULL resets to the system's default pointer: the shape only exists while
     // the pointer is over something draggable.
     SDL_SetCursor(nullptr);
     return;
   }
-  SDL_Cursor *&cursor = (axis == 1) ? cursor_ew_ : cursor_ns_;
+  SDL_Cursor *&cursor = (axis == ResizeAxis::Horizontal) ? cursor_ew_ : cursor_ns_;
   if (!cursor)
   {
-    cursor = SDL_CreateSystemCursor(axis == 1 ? SDL_SYSTEM_CURSOR_SIZEWE
-                                             : SDL_SYSTEM_CURSOR_SIZENS);
+    cursor = SDL_CreateSystemCursor(axis == ResizeAxis::Horizontal ? SDL_SYSTEM_CURSOR_SIZEWE
+                                                                    : SDL_SYSTEM_CURSOR_SIZENS);
   }
   SDL_SetCursor(cursor);
 }

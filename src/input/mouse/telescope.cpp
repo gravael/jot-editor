@@ -7,7 +7,6 @@
 bool Editor::handle_telescope_mouse(int x,
                                     int y,
                                     bool is_click,
-                                    bool is_double_click,
                                     bool is_scroll_up,
                                     bool is_scroll_down,
                                     bool is_motion)
@@ -65,7 +64,7 @@ bool Editor::handle_telescope_mouse(int x,
     {
       telescope.select_index(target);
       telescope.ensure_selected_visible(layout.list_h);
-      if (is_double_click)
+      if (telescope.register_result_click(x, y, target, model_clock::now_ms()))
       {
         accept_telescope_selection();
       }

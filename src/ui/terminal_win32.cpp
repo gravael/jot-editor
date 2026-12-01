@@ -133,7 +133,7 @@ namespace
   {
     event.x = -1;
     event.y = -1;
-    event.button = 0;
+    event.button = MouseCode::Primary;
     event.pressed = false;
     event.released = false;
     event.ctrl = false;
@@ -155,7 +155,7 @@ namespace
     if (mouse.dwEventFlags == MOUSE_WHEELED)
     {
       const short delta = HIWORD(mouse.dwButtonState);
-      event.button = delta > 0 ? 64 : 65;
+      event.button = delta > 0 ? MouseCode::WheelUp : MouseCode::WheelDown;
       event.pressed = true;
       return true;
     }
@@ -165,7 +165,7 @@ namespace
     {
       if (mouse.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED)
       {
-        event.button = 0x20;
+        event.button = MouseCode::Motion;
         return true;
       }
       return false;
@@ -173,7 +173,7 @@ namespace
 
     if (changed & FROM_LEFT_1ST_BUTTON_PRESSED)
     {
-      event.button = 0;
+      event.button = MouseCode::Primary;
       event.pressed = (mouse.dwButtonState & FROM_LEFT_1ST_BUTTON_PRESSED) != 0;
       event.released = !event.pressed;
       g_last_button_state = mouse.dwButtonState;
@@ -181,7 +181,7 @@ namespace
     }
     if (changed & RIGHTMOST_BUTTON_PRESSED)
     {
-      event.button = 2;
+      event.button = MouseCode::Secondary;
       event.pressed = (mouse.dwButtonState & RIGHTMOST_BUTTON_PRESSED) != 0;
       event.released = !event.pressed;
       g_last_button_state = mouse.dwButtonState;
@@ -365,15 +365,15 @@ namespace
       return kVtDrop;
     }
     const bool release = final == 'm';
-    const bool motion = (b & 0x20) != 0;
-    const bool wheel = b >= 64 && b <= 67;
+    const bool motion = (b & MouseCode::Motion) != 0;
+    const bool wheel = b >= MouseCode::WheelUp && b <= MouseCode::WheelRight;
     MouseEvent m;
     fill_mouse_event(b,
                      x - 1,
                      y - 1,
-                     (b & 16) != 0,
-                     (b & 4) != 0,
-                     (b & 8) != 0,
+                     (b & MouseCode::Control) != 0,
+                     (b & MouseCode::Shift) != 0,
+                     (b & MouseCode::Alt) != 0,
                      wheel || (!release && !motion),
                      release && !motion && !wheel,
                      m);
@@ -389,22 +389,22 @@ namespace
       g_x10_last_button = 0;
       return kVtDrop;
     }
-    const bool ctrl = (code & 16) != 0;
-    const bool shift = (code & 4) != 0;
-    const bool alt = (code & 8) != 0;
+    const bool ctrl = (code & MouseCode::Control) != 0;
+    const bool shift = (code & MouseCode::Shift) != 0;
+    const bool alt = (code & MouseCode::Alt) != 0;
     MouseEvent m;
-    if (code >= 64 && code <= 67)
+    if (code >= MouseCode::WheelUp && code <= MouseCode::WheelRight)
     {
       // Wheel (X10 extension): 64 = up, 65 = down. Must not be mistaken
       // for a button press (the editor maps 64/65 to scroll events).
       fill_mouse_event(code, x - 1, y - 1, ctrl, shift, alt, true, false, m);
     }
-    else if (code & 0x20)
+    else if (code & MouseCode::Motion)
     {
       // Motion (hover / drag): no press or release state.
       fill_mouse_event(code, x - 1, y - 1, ctrl, shift, alt, false, false, m);
     }
-    else if ((code & 3) == 3)
+    else if ((code & MouseCode::ButtonMask) == MouseCode::NoButton)
     {
       // Release-all: report the button we last saw pressed.
       fill_mouse_event(g_x10_last_button, x - 1, y - 1, ctrl, shift, alt, false, true, m);

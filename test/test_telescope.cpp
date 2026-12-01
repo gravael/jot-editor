@@ -10,6 +10,25 @@ TEST_CASE("Telescope Fuzzy Match", "[jot]")
   REQUIRE_FALSE(Telescope::fuzzy_match("README.md", "xyz"));
 }
 
+TEST_CASE("Telescope double clicks belong to the current result and session", "[jot][telescope]")
+{
+  Telescope telescope;
+  REQUIRE_FALSE(telescope.register_result_click(12, 8, 2, 1000));
+  REQUIRE_FALSE(telescope.register_result_click(13, 8, 2, 1100));
+  REQUIRE_FALSE(telescope.register_result_click(13, 8, 3, 1200));
+  REQUIRE(telescope.register_result_click(13, 8, 3, 1300));
+  REQUIRE_FALSE(telescope.register_result_click(13, 8, 3, 1701));
+
+  telescope.register_result_click(13, 8, 3, 1800);
+  telescope.close();
+  REQUIRE_FALSE(telescope.register_result_click(13, 8, 3, 1900));
+
+  telescope.register_result_click(13, 8, 3, 2000);
+  const std::string workspace = fs::current_path().string();
+  telescope.open(workspace, workspace);
+  REQUIRE_FALSE(telescope.register_result_click(13, 8, 3, 2100));
+}
+
 TEST_CASE("Telescope Fuzzy Score Ranking", "[jot]")
 {
   int exact = Telescope::fuzzy_score("telescope.cpp", "telescope.cpp");

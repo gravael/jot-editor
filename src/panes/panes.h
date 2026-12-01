@@ -59,7 +59,7 @@ struct PaneArea
 };
 PaneArea compute_pane_area() const;
 int pane_split_at_position(int x, int y) const;
-int resize_hover_axis(int x, int y);
+ResizeAxis resize_hover_axis(int x, int y);
 bool terminal_resize_hit_test(int x, int y) const;
 bool handle_resize_drag_mouse(int x, int y, bool is_motion, bool is_release);
 void end_active_resize_drag();

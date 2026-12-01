@@ -113,9 +113,9 @@ void Editor::pump_gui_events()
   // The cursor tracks all resize edges and remains directional through a drag.
   // Leaving the window clears the remembered cell so stale edges do not keep
   // the resize cursor active outside the window.
-  const int pointer_axis = gui->pointer_inside()
-                               ? resize_hover_axis(gui->pointer_cell_x(), gui->pointer_cell_y())
-                               : 0;
+  const ResizeAxis pointer_axis = gui->pointer_inside()
+                                      ? resize_hover_axis(gui->pointer_cell_x(), gui->pointer_cell_y())
+                                      : ResizeAxis::None;
   gui->set_pointer_axis(pointer_axis);
 
   // The window's title: the active file, which is what the window list, the

@@ -64,16 +64,6 @@ namespace
   }
 } // namespace
 
-// Local definition of MEVENT used by handle_mouse()
-struct MEVENT
-{
-  int x, y;
-  int bstate;
-  bool ctrl = false;
-  bool shift = false;
-  bool alt = false;
-};
-
 static bool is_word_char(unsigned char c)
 {
   return std::isalnum(c) || c == '_';
@@ -357,21 +347,19 @@ static bool bracket_pair(char c, char &open, char &close, bool &is_open)
   }
 }
 
-void Editor::handle_mouse(void *event_ptr)
+void Editor::handle_mouse(const MouseEvent &event)
 {
-  MEVENT *event = (MEVENT *)event_ptr;
   if (panes.empty())
     return;
 
-  int bstate = event->bstate;
-
-  bool is_click = (bstate == 1);
-  bool is_click_release = (bstate == 2);
-  bool is_right_click = (bstate == 3);
-  bool is_middle_click = (bstate == 4);
-  bool is_motion = (bstate == 32);
-  bool is_primary_click = is_click || is_click_release;
-
+  const int button_code = event.button & MouseCode::ButtonMask;
+  const bool is_motion = event.is_motion();
+  const bool is_click = event.is_primary_press();
+  const bool is_click_release = event.released;
+  const bool is_right_click = event.pressed && !is_motion && !event.released
+                              && button_code == MouseCode::Secondary;
+  const bool is_middle_click = event.pressed && !is_motion && !event.released
+                               && button_code == MouseCode::Middle;
   if (is_click || is_click_release || is_right_click || is_middle_click || is_motion)
   {
     if (!is_motion || mouse_selecting || mouse_drag_started)
@@ -395,9 +383,9 @@ void Editor::handle_mouse(void *event_ptr)
     // affordance, driven here for every event so leaving the link, leaving the
     // panel or releasing Ctrl drops the underline. A click keeps it: it
     // advertises what the click itself is opening.
-    if (event->ctrl && (is_click || is_click_release || is_motion))
+    if (event.ctrl && (is_click || is_click_release || is_motion))
     {
-      update_terminal_link_hover(event->x, event->y);
+      update_terminal_link_hover(event.x, event.y);
     }
     else if (terminal_link_hover_active)
     {
@@ -406,7 +394,7 @@ void Editor::handle_mouse(void *event_ptr)
     }
   }
 
-  if (handle_resize_drag_mouse(event->x, event->y, is_motion, is_click_release))
+  if (handle_resize_drag_mouse(event.x, event.y, is_motion, is_click_release))
   {
     return;
   }
@@ -426,7 +414,7 @@ void Editor::handle_mouse(void *event_ptr)
   // that own their top row: a press, a close, a middle click or a drag on a tab
   // can never fall through to the text underneath.
   if ((is_click || is_click_release || is_middle_click || is_motion)
-      && handle_tabline_mouse(event->x, event->y, is_click, is_click_release, is_middle_click,
+      && handle_tabline_mouse(event.x, event.y, is_click, is_click_release, is_middle_click,
                               is_motion))
   {
     if (is_motion)
@@ -440,7 +428,7 @@ void Editor::handle_mouse(void *event_ptr)
   // hover band, and an open menu keeps the pointer until it picks (the panes
   // below never see those events).
   if ((is_click || is_click_release || is_motion)
-      && handle_winbar_mouse(event->x, event->y, is_click, is_click_release, is_motion))
+      && handle_winbar_mouse(event.x, event.y, is_click, is_click_release, is_motion))
   {
     if (is_motion)
     {
@@ -455,7 +443,7 @@ void Editor::handle_mouse(void *event_ptr)
   }
 
   if ((is_click || is_motion || is_right_click)
-      && handle_menu_bar_mouse(event->x, event->y, is_click, is_motion))
+      && handle_menu_bar_mouse(event.x, event.y, is_click, is_motion))
   {
     if (is_motion)
     {
@@ -466,7 +454,7 @@ void Editor::handle_mouse(void *event_ptr)
 
   if (show_context_menu && (is_click || is_motion))
   {
-    if (handle_context_menu_mouse(event->x, event->y, is_click))
+    if (handle_context_menu_mouse(event.x, event.y, is_click))
     {
       if (is_motion)
       {
@@ -498,15 +486,15 @@ void Editor::handle_mouse(void *event_ptr)
     }
     int modal_x = std::max(0, (screen_w - modal_w) / 2);
     int modal_y = std::max(1, (screen_h - modal_h) / 2);
-    bool inside = event->x >= modal_x && event->x < modal_x + modal_w && event->y >= modal_y
-                  && event->y < modal_y + modal_h;
+    bool inside = event.x >= modal_x && event.x < modal_x + modal_w && event.y >= modal_y
+                  && event.y < modal_y + modal_h;
     if (is_motion)
     {
       // Hover: highlight the row under the pointer (visual only).
       int hover = -1;
       if (inside)
       {
-        const int row = event->y - (modal_y + 2);
+        const int row = event.y - (modal_y + 2);
         const int idx = tree_sitter_status_scroll + row;
         if (row >= 0 && row < modal_h - 4 && idx >= 0)
         {
@@ -524,7 +512,7 @@ void Editor::handle_mouse(void *event_ptr)
     }
     if (is_click && inside)
     {
-      const int row = event->y - (modal_y + 2);
+      const int row = event.y - (modal_y + 2);
       const int idx = tree_sitter_status_scroll + row;
       if (row >= 0 && row < modal_h - 4 && idx >= 0)
       {
@@ -559,14 +547,14 @@ void Editor::handle_mouse(void *event_ptr)
     }
     int modal_x = std::max(0, (screen_w - modal_w) / 2);
     int modal_y = std::max(1, (screen_h - modal_h) / 2);
-    bool inside = event->x >= modal_x && event->x < modal_x + modal_w && event->y >= modal_y
-                  && event->y < modal_y + modal_h;
+    bool inside = event.x >= modal_x && event.x < modal_x + modal_w && event.y >= modal_y
+                  && event.y < modal_y + modal_h;
     if (is_motion)
     {
       int hover = -1;
       if (inside)
       {
-        const int row = event->y - (modal_y + 2);
+        const int row = event.y - (modal_y + 2);
         const int idx = lsp_status_scroll + row;
         if (row >= 0 && row < modal_h - 4 && idx >= 0)
         {
@@ -582,7 +570,7 @@ void Editor::handle_mouse(void *event_ptr)
     }
     if (is_click && inside)
     {
-      const int row = event->y - (modal_y + 2);
+      const int row = event.y - (modal_y + 2);
       const int idx = lsp_status_scroll + row;
       if (row >= 0 && row < modal_h - 4 && idx >= 0)
       {
@@ -606,7 +594,7 @@ void Editor::handle_mouse(void *event_ptr)
   if (show_command_palette)
   {
     if (handle_palette_mouse(
-            event->x, event->y, is_click, false, false))
+            event.x, event.y, is_click, false, false))
     {
       return;
     }
@@ -619,7 +607,7 @@ void Editor::handle_mouse(void *event_ptr)
   if (show_quick_pick)
   {
     if (handle_quick_pick_mouse(
-            event->x, event->y, is_click, false, false))
+            event.x, event.y, is_click, false, false))
     {
       return;
     }
@@ -631,7 +619,7 @@ void Editor::handle_mouse(void *event_ptr)
 
   if (search.visible())
   {
-    if (search.handle_mouse(event->x, event->y, is_click))
+    if (search.handle_mouse(event.x, event.y, is_click))
     {
       return;
     }
@@ -648,12 +636,12 @@ void Editor::handle_mouse(void *event_ptr)
   // in the pane hides the popup and a press places the caret. The box and the
   // item window are the painter's (render_lsp_completion).
   if (lsp_completion_visible && !lsp_completion_items.empty() && lsp_completion_box_w > 0
-      && event->x >= lsp_completion_box_x
-      && event->x < lsp_completion_box_x + lsp_completion_box_w
-      && event->y >= lsp_completion_box_y
-      && event->y < lsp_completion_box_y + lsp_completion_box_h)
+      && event.x >= lsp_completion_box_x
+      && event.x < lsp_completion_box_x + lsp_completion_box_w
+      && event.y >= lsp_completion_box_y
+      && event.y < lsp_completion_box_y + lsp_completion_box_h)
   {
-    const int row = event->y - (lsp_completion_box_y + 1);
+    const int row = event.y - (lsp_completion_box_y + 1);
     const int idx = lsp_completion_box_start + row;
     if (row >= 0 && row < lsp_completion_box_rows && idx >= 0
         && idx < (int)lsp_completion_items.size())
@@ -698,7 +686,7 @@ void Editor::handle_mouse(void *event_ptr)
       mouse_drag_started = false;
     }
     mouse_box_selecting = false;
-    if (!open_context_menu_for_mouse(event->x, event->y))
+    if (!open_context_menu_for_mouse(event.x, event.y))
     {
       close_context_menu();
     }
@@ -711,7 +699,7 @@ void Editor::handle_mouse(void *event_ptr)
   if (pane_tab_drag_active && (is_motion || is_click || is_click_release || is_middle_click))
   {
     if (handle_pane_tab_mouse(
-            event->x, event->y, is_click, is_click_release, is_middle_click, is_motion))
+            event.x, event.y, is_click, is_click_release, is_middle_click, is_motion))
     {
       return;
     }
@@ -724,7 +712,7 @@ void Editor::handle_mouse(void *event_ptr)
       && (is_motion || is_click_release || is_click || is_right_click || is_middle_click))
   {
     if (handle_integrated_terminal_mouse(
-            event->x, event->y, is_click, is_motion, is_click_release, event->ctrl))
+            event.x, event.y, is_click, is_motion, is_click_release, event.ctrl))
     {
       return;
     }
@@ -739,7 +727,7 @@ void Editor::handle_mouse(void *event_ptr)
   {
     if ((is_click || is_motion || is_click_release)
         && handle_integrated_terminal_mouse(
-            event->x, event->y, is_click, is_motion, is_click_release, event->ctrl))
+            event.x, event.y, is_click, is_motion, is_click_release, event.ctrl))
     {
       return;
     }
@@ -749,22 +737,22 @@ void Editor::handle_mouse(void *event_ptr)
     }
   }
 
-  if (is_click && begin_sidebar_resize_drag(event->x, event->y))
+  if (is_click && begin_sidebar_resize_drag(event.x, event.y))
   {
     return;
   }
 
-  if (is_click && begin_right_panel_resize_drag(event->x, event->y))
+  if (is_click && begin_right_panel_resize_drag(event.x, event.y))
   {
     return;
   }
 
-  if (is_click && begin_terminal_resize_drag(event->x, event->y))
+  if (is_click && begin_terminal_resize_drag(event.x, event.y))
   {
     return;
   }
 
-  if (handle_right_panel_tab_strip_mouse(event->x, event->y, is_click))
+  if (handle_right_panel_tab_strip_mouse(event.x, event.y, is_click))
   {
     return;
   }
@@ -775,23 +763,23 @@ void Editor::handle_mouse(void *event_ptr)
   // but a press or a motion never did, so the list was inert. A live selection
   // drag keeps its motions: they pan the viewport past the dock's edge.
   if ((is_click || (is_motion && !mouse_selecting && !mouse_drag_started))
-      && handle_outline_panel_mouse(event->x, event->y, is_click))
+      && handle_outline_panel_mouse(event.x, event.y, is_click))
   {
     return;
   }
 
   if ((is_click || is_click_release || is_motion)
-      && handle_debugger_mouse(event->x, event->y, is_click))
+      && handle_debugger_mouse(event.x, event.y, is_click))
   {
     return;
   }
 
-  if ((is_click || is_motion) && handle_git_panel_mouse(event->x, event->y, is_click, false))
+  if ((is_click || is_motion) && handle_git_panel_mouse(event.x, event.y, is_click, false))
   {
     return;
   }
 
-  if ((is_click || is_motion) && handle_plugin_panel_mouse(event->x, event->y, is_click))
+  if ((is_click || is_motion) && handle_plugin_panel_mouse(event.x, event.y, is_click))
   {
     return;
   }
@@ -801,7 +789,7 @@ void Editor::handle_mouse(void *event_ptr)
   // is what the pointer means when it is on one.
   if ((is_click || is_click_release || is_middle_click || is_motion)
       && handle_pane_tab_mouse(
-          event->x, event->y, is_click, is_click_release, is_middle_click, is_motion))
+          event.x, event.y, is_click, is_click_release, is_middle_click, is_motion))
   {
     if (is_motion)
     {
@@ -810,14 +798,14 @@ void Editor::handle_mouse(void *event_ptr)
     return;
   }
 
-  if (is_click && begin_pane_resize_drag(event->x, event->y))
+  if (is_click && begin_pane_resize_drag(event.x, event.y))
   {
     return;
   }
 
   if (show_settings_menu)
   {
-    if (handle_settings_mouse(event->x, event->y, is_click))
+    if (handle_settings_mouse(event.x, event.y, is_click))
     {
       return;
     }
@@ -829,7 +817,7 @@ void Editor::handle_mouse(void *event_ptr)
 
   if (show_home_menu)
   {
-    if (handle_home_menu_mouse(event->x, event->y, is_click))
+    if (handle_home_menu_mouse(event.x, event.y, is_click))
     {
       return;
     }
@@ -846,7 +834,7 @@ void Editor::handle_mouse(void *event_ptr)
   if (show_sidebar && is_motion && !mouse_selecting && !mouse_drag_started
       && !mouse_box_selecting)
   {
-    sidebar_update_hover(event->x, event->y);
+    sidebar_update_hover(event.x, event.y);
     return;
   }
   // Anywhere else, a motion means the pointer left the column: drop the band.
@@ -860,8 +848,8 @@ void Editor::handle_mouse(void *event_ptr)
   if (show_sidebar && is_click && sidebar_renaming)
   {
     const ContentColumn col = side_column();
-    const bool inside = event->x < effective_sidebar_width() && event->y >= col.top
-                        && event->y < col.bottom;
+    const bool inside = event.x < effective_sidebar_width() && event.y >= col.top
+                        && event.y < col.bottom;
     if (!inside)
     {
       sidebar_cancel_rename();
@@ -872,7 +860,7 @@ void Editor::handle_mouse(void *event_ptr)
   {
     const ContentColumn col = side_column();
     int sidebar_w = effective_sidebar_width();
-    if (event->x < sidebar_w && event->y >= col.top && event->y < col.bottom)
+    if (event.x < sidebar_w && event.y >= col.top && event.y < col.bottom)
     {
       // A click inside the column drops an inline rename: the row it belonged to
       // is no longer the one the pointer is on.
@@ -880,21 +868,21 @@ void Editor::handle_mouse(void *event_ptr)
       {
         sidebar_cancel_rename();
       }
-      sidebar_update_hover(event->x, event->y);
+      sidebar_update_hover(event.x, event.y);
       focus_state = FOCUS_SIDEBAR;
       long long now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                              std::chrono::steady_clock::now().time_since_epoch())
                              .count();
       // The double-click id is the row inside the column, so a click on the
       // same screen row after a scroll is not a double click.
-      const SidebarHit sidebar_hit = sidebar_hit_test(event->y);
+      const SidebarHit sidebar_hit = sidebar_hit_test(event.y);
       const int sidebar_index = sidebar_data_index(sidebar_hit);
       const int sidebar_row = sidebar_index + 2;
       bool sidebar_double = (last_sidebar_click_ms > 0) && (now_ms - last_sidebar_click_ms <= 350)
                             && (last_sidebar_click_row == sidebar_row);
       last_sidebar_click_ms = now_ms;
       last_sidebar_click_row = sidebar_row;
-      handle_sidebar_mouse(event->x, event->y, true, sidebar_double);
+      handle_sidebar_mouse(event.x, event.y, true, sidebar_double);
       needs_redraw = true;
       return;
     }
@@ -905,7 +893,7 @@ void Editor::handle_mouse(void *event_ptr)
   // dismisses it.
   if ((is_click || is_motion || is_click_release)
       && handle_floating_terminal_mouse(
-          event->x, event->y, is_click, is_motion, is_click_release, event->ctrl))
+          event.x, event.y, is_click, is_motion, is_click_release, event.ctrl))
   {
     return;
   }
@@ -913,7 +901,7 @@ void Editor::handle_mouse(void *event_ptr)
   // The bottom panel owns its columns: the view tabs (either view) and the
   // Problems list. It declines for the shell's own content.
   if ((is_click || is_motion || is_click_release)
-      && handle_bottom_panel_mouse(event->x, event->y, is_click))
+      && handle_bottom_panel_mouse(event.x, event.y, is_click))
   {
     return;
   }
@@ -923,7 +911,7 @@ void Editor::handle_mouse(void *event_ptr)
   // cell, closing two terminals from one click.
   if ((is_click || is_motion || is_click_release)
       && handle_integrated_terminal_mouse(
-          event->x, event->y, is_click, is_motion, is_click_release, event->ctrl))
+          event.x, event.y, is_click, is_motion, is_click_release, event.ctrl))
   {
     return;
   }
@@ -939,8 +927,8 @@ void Editor::handle_mouse(void *event_ptr)
   for (int i = 0; i < (int)panes.size(); i++)
   {
     const auto &candidate = panes[i];
-    if (event->x >= candidate.x && event->x < candidate.x + candidate.w && event->y >= candidate.y
-        && event->y < candidate.y + candidate.h)
+    if (event.x >= candidate.x && event.x < candidate.x + candidate.w && event.y >= candidate.y
+        && event.y < candidate.y + candidate.h)
     {
       target_pane = i;
       break;
@@ -968,12 +956,12 @@ void Editor::handle_mouse(void *event_ptr)
 
   if (show_minimap && is_click)
   {
-    if (event->x >= pane.x + pane.w - minimap_width && event->x < pane.x + pane.w)
+    if (event.x >= pane.x + pane.w - minimap_width && event.x < pane.x + pane.w)
     {
       int h = std::max(1, pane_viewport_h(pane));
-      if (event->y >= pane_content_top(pane) && event->y < pane_content_top(pane) + h)
+      if (event.y >= pane_content_top(pane) && event.y < pane_content_top(pane) + h)
       {
-        int rel_y = event->y - pane_content_top(pane);
+        int rel_y = event.y - pane_content_top(pane);
         int total_lines = fold_view->visible_line_count((int)buf.line_count());
         if (total_lines > 0)
         {
@@ -996,8 +984,8 @@ void Editor::handle_mouse(void *event_ptr)
 
   // Global top tab bar is disabled; pane-local headers are rendered per pane.
 
-  bool inside_pane = (event->x >= pane.x && event->x < pane.x + pane.w && event->y >= pane.y
-                      && event->y < pane.y + pane.h);
+  bool inside_pane = (event.x >= pane.x && event.x < pane.x + pane.w && event.y >= pane.y
+                      && event.y < pane.y + pane.h);
 
   if (!inside_pane && !mouse_selecting && !mouse_box_selecting)
   {
@@ -1021,12 +1009,12 @@ void Editor::handle_mouse(void *event_ptr)
   const int content_top = pane_content_top(pane);
   const int content_bottom = pane.y + pane.h - 1;
 
-  int raw_rel_y = event->y - content_top;
+  int raw_rel_y = event.y - content_top;
   int rel_y = raw_rel_y;
-  int rel_visual_x = event->x - code_start_x;
-  if (event->y < content_top)
+  int rel_visual_x = event.x - code_start_x;
+  if (event.y < content_top)
     raw_rel_y = -1;
-  if (event->y >= content_bottom)
+  if (event.y >= content_bottom)
     raw_rel_y = content_bottom - content_top;
   rel_y = raw_rel_y;
   // NOTE: rel_visual_x is intentionally left signed here. The drag path
@@ -1038,7 +1026,7 @@ void Editor::handle_mouse(void *event_ptr)
   int max_scroll_offset =
       std::max(0, fold_view->visible_line_count((int)buf.line_count()) - visible_rows);
 
-  if (bstate == 32 && (mouse_selecting || mouse_box_selecting))
+  if (is_motion && (mouse_selecting || mouse_box_selecting))
   {
     if (raw_rel_y < 0)
     {
@@ -1063,7 +1051,7 @@ void Editor::handle_mouse(void *event_ptr)
   // below, but pans scroll_x so the selection can extend past the left /
   // right edge of the viewport. Runs before click_x is computed so the
   // cursor lands in the newly revealed columns on the same event.
-  if (bstate == 32 && (mouse_selecting || mouse_box_selecting) && mouse_drag_started)
+  if (is_motion && (mouse_selecting || mouse_box_selecting) && mouse_drag_started)
   {
     // Visible code width mirrors render_buffer_content: pane width minus
     // the minimap (when shown), the right-edge safety cell, the gutter
@@ -1074,14 +1062,14 @@ void Editor::handle_mouse(void *event_ptr)
     if (code_w > 3)
       code_w = std::max(1, code_w - 1);
     const int code_end_cells = code_start_x + std::max(1, code_w - 2 - line_num_width);
-    if (event->x < code_start_x)
+    if (event.x < code_start_x)
     {
-      int overshoot = code_start_x - event->x;
+      int overshoot = code_start_x - event.x;
       buf.scroll_x = std::max(0, buf.scroll_x - std::max(1, overshoot));
     }
-    else if (event->x >= code_end_cells)
+    else if (event.x >= code_end_cells)
     {
-      int overshoot = event->x - code_end_cells + 1;
+      int overshoot = event.x - code_end_cells + 1;
       buf.scroll_x = buf.scroll_x + std::max(1, overshoot);
     }
   }
@@ -1108,8 +1096,8 @@ void Editor::handle_mouse(void *event_ptr)
   if (click_y < 0)
     return;
   if (is_motion && !mouse_selecting && !mouse_drag_started && !mouse_box_selecting
-      && inside_pane && event->y >= content_top && event->y < content_bottom
-      && event->x == breakpoint_x && !buf.filepath.empty())
+      && inside_pane && event.y >= content_top && event.y < content_bottom
+      && event.x == breakpoint_x && !buf.filepath.empty())
   {
     update_debugger_breakpoint_hover(current_pane, pane.buffer_id, click_y);
     cancel_lsp_mouse_hover();
@@ -1119,7 +1107,7 @@ void Editor::handle_mouse(void *event_ptr)
   {
     clear_debugger_breakpoint_hover();
   }
-  if (is_click && event->x == breakpoint_x && !buf.filepath.empty()
+  if (is_click && event.x == breakpoint_x && !buf.filepath.empty()
       && toggle_debugger_breakpoint(buf.filepath, click_y))
   {
     clear_debugger_breakpoint_hover();
@@ -1137,8 +1125,8 @@ void Editor::handle_mouse(void *event_ptr)
   // extend rel_visual_x past the viewport instead of clamping it, so the
   // selection keeps growing into the newly revealed columns. Note rel_x
   // is signed here - the clamp below only applied to gutter clicks.
-  int rel_x = event->x - code_start_x;
-  if (!(bstate == 32 && (mouse_selecting || mouse_box_selecting) && mouse_drag_started))
+  int rel_x = event.x - code_start_x;
+  if (!(is_motion && (mouse_selecting || mouse_box_selecting) && mouse_drag_started))
   {
     rel_x = std::max(0, rel_x);
   }
@@ -1161,7 +1149,7 @@ void Editor::handle_mouse(void *event_ptr)
   // cursor to ride past it on the right edge while panning so the
   // selection visibly extends.
   if (rel_x < 0
-      || !(bstate == 32 && (mouse_selecting || mouse_box_selecting) && mouse_drag_started))
+      || !(is_motion && (mouse_selecting || mouse_box_selecting) && mouse_drag_started))
   {
     click_x = std::clamp(click_x, 0, line_len);
   }
@@ -1174,12 +1162,12 @@ void Editor::handle_mouse(void *event_ptr)
   // underlines the token (goto-definition affordance). word_span_at_exact
   // is defined below, so this block only records the event position; the
   // actual tracking runs after click_x/click_y are computed.
-  const bool ctrl_held_now = event->ctrl;
-  const int ctrl_ev_x = event->x;
-  const int ctrl_ev_y = event->y;
+  const bool ctrl_held_now = event.ctrl;
+  const int ctrl_ev_x = event.x;
+  const int ctrl_ev_y = event.y;
 
-  if (is_click && event->alt && inside_pane && event->y >= content_top && event->y < content_bottom
-      && event->x >= code_start_x)
+  if (is_click && event.alt && inside_pane && event.y >= content_top && event.y < content_bottom
+      && event.x >= code_start_x)
   {
     focus_state = FOCUS_EDITOR;
     add_caret_at(click_y, click_x);
@@ -1187,8 +1175,8 @@ void Editor::handle_mouse(void *event_ptr)
     // plain Alt+click stays the caret it just added.
     mouse_box_selecting = true;
     mouse_box_anchor = {click_x, click_y};
-    mouse_press_screen_x = event->x;
-    mouse_press_screen_y = event->y;
+    mouse_press_screen_x = event.x;
+    mouse_press_screen_y = event.y;
     mouse_selecting = false;
     mouse_drag_started = false;
     needs_redraw = true;
@@ -1441,7 +1429,7 @@ void Editor::handle_mouse(void *event_ptr)
     int hover_token_end = -1;
     if (is_motion && !mouse_selecting && !mouse_drag_started && !mouse_box_selecting
         && !ctrl_held_now && inside_pane
-        && event->y >= content_top && event->y < content_bottom && event->x >= code_start_x
+        && event.y >= content_top && event.y < content_bottom && event.x >= code_start_x
         && row_holds_a_line
         && word_span_at_exact(click_y, click_x, hover_token_start, hover_token_end))
     {
@@ -1450,8 +1438,8 @@ void Editor::handle_mouse(void *event_ptr)
                            {click_x, click_y},
                            hover_token_start,
                            hover_token_end,
-                           event->x,
-                           event->y);
+                           event.x,
+                           event.y);
       return;
     }
     else if (is_motion && !mouse_selecting && !mouse_drag_started && !mouse_box_selecting
@@ -1462,8 +1450,8 @@ void Editor::handle_mouse(void *event_ptr)
     }
   }
 
-  if (is_click && event->ctrl && inside_pane && event->y >= content_top && event->y < content_bottom
-      && event->x >= code_start_x)
+  if (is_click && event.ctrl && inside_pane && event.y >= content_top && event.y < content_bottom
+      && event.x >= code_start_x)
   {
     int link_start = -1;
     int link_end = -1;
@@ -1520,7 +1508,7 @@ void Editor::handle_mouse(void *event_ptr)
     }
   }
 
-  if (bstate == 1)
+  if (is_click)
   {
     focus_state = FOCUS_EDITOR;
     hide_lsp_completion();
@@ -1542,8 +1530,8 @@ void Editor::handle_mouse(void *event_ptr)
     last_left_click_ms = now_ms;
     last_left_click_pos = {click_x, click_y};
 
-    mouse_press_screen_x = event->x;
-    mouse_press_screen_y = event->y;
+    mouse_press_screen_x = event.x;
+    mouse_press_screen_y = event.y;
     mouse_press_buf_x = click_x;
     mouse_press_buf_y = click_y;
     mouse_drag_started = false;
@@ -1632,14 +1620,14 @@ void Editor::handle_mouse(void *event_ptr)
       mouse_debug_log("press count=1 buf=(%d,%d) mode=CHAR", click_x, click_y);
     }
   }
-  else if (bstate == 2)
+  else if (is_click_release)
   {
     hide_lsp_completion();
 
     if (mouse_box_selecting)
     {
       // A box that never moved is just the caret the press added.
-      if (mouse_drag_started && event->alt)
+      if (mouse_drag_started && event.alt)
       {
         select_box(mouse_box_anchor, {click_x, click_y});
       }
@@ -1707,20 +1695,20 @@ void Editor::handle_mouse(void *event_ptr)
       mouse_debug_log("release stray (mouse_selecting=false) buf=(%d,%d)", click_x, click_y);
     }
   }
-  else if (bstate == 32)
+  else if (is_motion)
   {
     hide_lsp_completion();
     if (mouse_box_selecting)
     {
-      if (!event->alt)
+      if (!event.alt)
       {
         // Alt let go mid-drag: the rectangle stays as it was last drawn.
         mouse_box_selecting = false;
       }
       else
       {
-        const int dx = event->x - mouse_press_screen_x;
-        const int dy = event->y - mouse_press_screen_y;
+        const int dx = event.x - mouse_press_screen_x;
+        const int dy = event.y - mouse_press_screen_y;
         if (!mouse_drag_started && std::abs(dx) <= kMouseDragThreshold
             && std::abs(dy) <= kMouseDragThreshold)
         {
@@ -1739,8 +1727,8 @@ void Editor::handle_mouse(void *event_ptr)
     }
     if (mouse_selecting)
     {
-      int dx = event->x - mouse_press_screen_x;
-      int dy = event->y - mouse_press_screen_y;
+      int dx = event.x - mouse_press_screen_x;
+      int dy = event.y - mouse_press_screen_y;
       if (!mouse_drag_started)
       {
         if (std::abs(dx) > kMouseDragThreshold || std::abs(dy) > kMouseDragThreshold)
@@ -1783,9 +1771,9 @@ void Editor::handle_mouse(void *event_ptr)
   // scroll -- Ctrl+hover reaches this tail, and the reveal used to drag the
   // viewport back to the caret on every motion cell.
   const bool caret_moved_by_pointer =
-      bstate == 1 || bstate == 2 || (bstate == 32 && mouse_selecting && mouse_drag_started);
+      is_click || is_click_release || (is_motion && mouse_selecting && mouse_drag_started);
   if (caret_moved_by_pointer)
   {
-    ensure_cursor_visible(bstate != 32);
+    ensure_cursor_visible(!is_motion);
   }
 }

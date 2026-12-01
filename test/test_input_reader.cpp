@@ -9,6 +9,7 @@
 // is handed back instead of eaten.
 
 #include "ui/input_reader.h"
+#include "ui/terminal.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -75,6 +76,21 @@ bool has_queued(jot_ui::InputReader &input)
 }
 
 } // namespace
+
+TEST_CASE("SGR wheel events are not primary mouse presses", "[jot][input]")
+{
+  MouseEvent wheel{};
+  wheel.button = MouseCode::WheelUp;
+  wheel.pressed = true;
+  REQUIRE(wheel.is_wheel());
+  REQUIRE_FALSE(wheel.is_primary_press());
+
+  MouseEvent click{};
+  click.button = MouseCode::Primary;
+  click.pressed = true;
+  REQUIRE_FALSE(click.is_wheel());
+  REQUIRE(click.is_primary_press());
+}
 
 TEST_CASE("Input reader delivers a handed-back byte before the tty", "[jot][input]")
 {

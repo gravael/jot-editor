@@ -1079,7 +1079,7 @@ void Terminal::parse_mouse_event(int ch, MouseEvent &event)
   {
     event.x = -1;
     event.y = -1;
-    event.button = 0;
+    event.button = MouseCode::Primary;
     event.pressed = false;
     event.released = false;
     event.ctrl = false;
@@ -1099,7 +1099,7 @@ void Terminal::parse_mouse_event(int ch, MouseEvent &event)
   {
     event.x = -1;
     event.y = -1;
-    event.button = 0;
+    event.button = MouseCode::Primary;
     event.pressed = false;
     event.released = false;
     event.ctrl = false;
@@ -1118,9 +1118,9 @@ void Terminal::parse_mouse_event(int ch, MouseEvent &event)
       event.button = button;
       event.pressed = false;
       event.released = false;
-      event.ctrl = (button & 16) != 0;
-      event.shift = (button & 4) != 0;
-      event.alt = (button & 8) != 0;
+      event.ctrl = (button & MouseCode::Control) != 0;
+      event.shift = (button & MouseCode::Shift) != 0;
+      event.alt = (button & MouseCode::Alt) != 0;
       return;
     }
     event.button = button;
@@ -1128,12 +1128,12 @@ void Terminal::parse_mouse_event(int ch, MouseEvent &event)
     // and at a scale above 1 the grid cell it is part of is scale cells wide.
     event.x = (x - 1) / cell_scale_;
     event.y = (y - 1) / cell_scale_;
-    event.ctrl = (button & 16) != 0;
-    event.shift = (button & 4) != 0;
-    event.alt = (button & 8) != 0;
+    event.ctrl = (button & MouseCode::Control) != 0;
+    event.shift = (button & MouseCode::Shift) != 0;
+    event.alt = (button & MouseCode::Alt) != 0;
 
-    bool is_motion = (button & 0x20) != 0;
-    bool is_wheel = (button >= 64 && button <= 67);
+    bool is_motion = (button & MouseCode::Motion) != 0;
+    bool is_wheel = button >= MouseCode::WheelUp && button <= MouseCode::WheelRight;
     bool is_release = (terminator == 'm');
 
     if (is_wheel)
@@ -1161,7 +1161,7 @@ void Terminal::parse_mouse_event(int ch, MouseEvent &event)
   {
     event.x = -1;
     event.y = -1;
-    event.button = 0;
+    event.button = MouseCode::Primary;
     event.pressed = false;
     event.released = false;
     event.ctrl = false;

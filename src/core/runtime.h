@@ -71,6 +71,8 @@ void apply_resize(int cols, int rows);
 LSPClient *find_lsp_client(const std::string &language, const std::string &root_path);
 
 void handle_terminal_event(const Event &ev);
+void handle_terminal_key_event(const KeyEvent &key);
+void handle_terminal_mouse_event(const MouseEvent &mouse);
 void render_frame();
 // GUI frontend event pump: drains SDL events (translated to the same
 // Event convention as the terminal) and renders one frame. Backs the
