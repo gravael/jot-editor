@@ -20,7 +20,7 @@ def check(binary, root):
     env = {"JOT_SAFE_MODE": "1"}
     (config / "init.lua").write_text("""
         jot.screen.on_paint(function()
-            jot.screen.write(0, 0, 'Last painted row')
+            jot.screen.write(90, 0, 'Last painted row')
         end)
     """)
 
@@ -28,7 +28,7 @@ def check(binary, root):
         screen = run_in_pty(str(binary), args, keys, cfg=str(config), cwd=str(workspace),
                             cols=110, rows=32, settle=0.8, after=0.8, env=env, phases=phases)
         output = screen.text()
-        if (not output.startswith("Last painted row")
+        if ("Last painted row" not in output.splitlines()[0]
                 or any(text not in output for text in expected)
                 or any(text in output for text in absent)):
             raise AssertionError(f"Expected {expected!r}, should omit {absent!r}\n{output}")
@@ -36,6 +36,11 @@ def check(binary, root):
 
     scene([], b"", ("Start", "Recent Folders"), ("Frame probe body",))
     normal = scene([str(source)], b"", ("Frame probe body", "Second line"))
+    if "frame_probe.txt" not in normal.text().splitlines()[0]:
+        raise AssertionError("The workspace tab is missing from the top row")
+    split = scene([str(source)], b"\x1bp:splitv\r", ("Frame probe body", "Second line"))
+    if split.text().count("Frame probe body") != 2:
+        raise AssertionError("The split did not draw both buffers")
     scene([str(source)], b"\x1bpzzxxqq", ('No matches for "zzxxqq"', ":zzxxqq"))
     scene([str(source)], b"\x1bp:settings\r", ("Settings", "Search", "Frame probe body"))
     scene([str(source)], b"\x06Second", ("Find", "Second", "1/1"))

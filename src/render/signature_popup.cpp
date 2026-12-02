@@ -247,49 +247,15 @@ void Editor::render_lsp_signature()
     }
   }
 
-  // A registered Lua UI handler paints the popup from this state (label +
-  // highlighted parameter + documentation); the native draw is the fallback.
-  if (lua_api && lua_api->has_lua_ui_handler("lsp_signature"))
-  {
-    SignatureView view;
-    view.x = box_x;
-    view.y = box_y;
-    view.w = box_w;
-    view.h = box_h;
-    view.active_signature = sig_idx;
-    view.signature_total = signature_total;
-    view.label_hl_start = hl_start;
-    view.label_hl_len = hl_len;
-    view.lines = lines;
-    if (lua_api->emit_lsp_signature(view))
-    {
-      return;
-    }
-  }
-
-  UIRect rect = {box_x, box_y, box_w, box_h};
-  ui->fill_rect(rect, " ", theme.fg_command, theme.bg_command);
-  UIRect border_rect = {box_x - 1, box_y - 1, box_w + 2, box_h + 2};
-  ui->draw_border(border_rect, theme.fg_panel_border, theme.bg_command);
-  for (int i = 0; i < (int)lines.size() && i < box_h; i++)
-  {
-    const int fg = lines[i].role == 0 ? theme.fg_command : theme.fg_comment;
-    const std::string &text = lines[i].text;
-    ui->draw_text(box_x + 1, box_y + i, text, fg, theme.bg_command, false);
-    if (lines[i].role == 0 && i == 0 && hl_start >= 0 && hl_len > 0
-        && hl_start < (int)text.size())
-    {
-      const int kept = std::min(hl_len, (int)text.size() - hl_start);
-      const std::string hl = text.substr((size_t)hl_start, (size_t)kept);
-      if (!hl.empty())
-      {
-        ui->draw_text(box_x + 1 + (int)ui_cell_count(text.substr(0, (size_t)hl_start)),
-                      box_y + i,
-                      hl,
-                      theme.fg_selection,
-                      theme.bg_selection,
-                      true);
-      }
-    }
-  }
+  SignatureView view;
+  view.x = box_x;
+  view.y = box_y;
+  view.w = box_w;
+  view.h = box_h;
+  view.active_signature = sig_idx;
+  view.signature_total = signature_total;
+  view.label_hl_start = hl_start;
+  view.label_hl_len = hl_len;
+  view.lines = lines;
+  lua_api->emit_lsp_signature(view);
 }

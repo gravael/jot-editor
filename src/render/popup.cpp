@@ -34,10 +34,7 @@ void Editor::render_popup()
     popup.y = top + std::max(0, (usable_h - popup.h) / 2);
   }
 
-  // Modal popups (help, keymap listings, ...) hand off to a Lua UI handler
-  // when registered; hover popups keep the native path (their Lua counterpart
-  // is the lsp.hover_ui handler).
-  if (popup.presentation == POPUP_MODAL && lua_api && lua_api->has_lua_ui_handler("popup"))
+  if (popup.presentation == POPUP_MODAL)
   {
     PopupView view;
     view.title = popup.title;
@@ -47,10 +44,8 @@ void Editor::render_popup()
     view.w = popup.w;
     view.h = popup.h;
     view.lines = popup.lines;
-    if (lua_api->emit_popup(view))
-    {
-      return;
-    }
+    lua_api->emit_popup(view);
+    return;
   }
 
   UIRect rect = {popup.x, popup.y, popup.w, popup.h};

@@ -575,7 +575,6 @@ void Editor::initialize_state_defaults()
   jump_pending_location = {};
 
   // Easter egg
-  easter_egg_timer = 0;
 
   // Default embedded-runtime theme name (jot's own scheme).
   current_theme_name = "jot";

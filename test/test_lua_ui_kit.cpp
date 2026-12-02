@@ -24,7 +24,7 @@ namespace
   struct StubState
   {
     int handler_count = 0;
-    std::string handlers[24];
+    std::string handlers[32];
     int open_count = 0;
     int close_count = 0;
     int delete_count = 0;
@@ -86,7 +86,7 @@ namespace
   int stub_handler(lua_State *L)
   {
     const char *name = luaL_checkstring(L, 1);
-    if (g.handler_count < 24)
+    if (g.handler_count < static_cast<int>(std::size(g.handlers)))
     {
       g.handlers[g.handler_count++] = name;
     }
@@ -379,7 +379,7 @@ TEST_CASE("Bundled Lua UI kit renders surfaces from Lua")
   REQUIRE(luaL_loadfile(L, path.c_str()) == LUA_OK);
   REQUIRE(lua_pcall(L, 0, 1, 0) == LUA_OK);
   REQUIRE(lua_istable(L, 1));
-  REQUIRE(g.handler_count == 25);
+  REQUIRE(g.handler_count == 26);
   bool has_palette = false, has_quick_pick = false, has_popup = false;
   bool has_save = false, has_quit = false, has_ts = false;
   bool has_lsp = false, has_lsp_status = false, has_telescope = false;
@@ -1691,7 +1691,7 @@ TEST_CASE("Embedded Lua UI kit registers every handler from the binary copy")
           == LUA_OK);
   REQUIRE(lua_pcall(L, 0, 1, 0) == LUA_OK);
   REQUIRE(lua_istable(L, 1));
-  REQUIRE(g.handler_count == 25);
+  REQUIRE(g.handler_count == 26);
 
   lua_close(L);
 }

@@ -216,7 +216,7 @@ TEST_CASE("With docs off the row is never asked about", "[jot][lsp][completion]"
   REQUIRE(e.lsp_completion_docs_identity_for_test().empty());
 }
 
-TEST_CASE("The native painter draws the docs too", "[jot][lsp][completion]")
+TEST_CASE("The completion popup draws docs supplied with the first result", "[jot][lsp][completion]")
 {
   seed_config_home();
   Editor e;
@@ -227,8 +227,6 @@ TEST_CASE("The native painter draws the docs too", "[jot][lsp][completion]")
   item.detail = "int printf(const char *format, ...)";
   item.documentation = "Writes **formatted** output to stdout.";
   REQUIRE(e.seed_lsp_completion_for_test({item}));
-  // Without the Lua kit the native fallback paints the same block.
-  e.clear_lua_ui_handler_for_test("lsp_completion");
   e.request_redraw_for_test();
   e.render_for_test();
 

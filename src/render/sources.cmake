@@ -5,7 +5,6 @@ set(JOT_RENDER_SOURCES
   render/debugger.cpp
   render/pane_edges.cpp
   render/pane_tabs.cpp
-  render/easter.cpp
   render/frame.cpp
   render/completion_popup.cpp
   render/image_viewer.cpp

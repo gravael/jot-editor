@@ -5,6 +5,16 @@
 #include "ui/components.h"
 #include <string>
 
+void Editor::paint_viewport(const ViewportView &view)
+{
+  lua_api->emit_viewport(view);
+}
+
+void Editor::paint_pane_tabs(const PaneTabLayout &layout, int y, int drop_x)
+{
+  lua_api->emit_tabs(layout, y, drop_x, pane_tab_drag_active);
+}
+
 void Editor::sync_lua_ui_surfaces()
 {
   if (!lua_api)

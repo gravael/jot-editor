@@ -76,7 +76,6 @@ return function(p)
   draw.context_menu()
   draw.winbar_menu()
   if p.top_bar then draw.menu_dropdown() end
-  if p.easter_egg then draw.easter_egg() end
   if p.popup then
     if p.popup_modal then draw.dim() end
     draw.popup()

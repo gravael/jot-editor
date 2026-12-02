@@ -34,6 +34,9 @@ class TreeSitterManager;
 struct lua_State;
 struct UICell;
 struct EditorState;
+struct FileTabLayout;
+struct PaneTabLayout;
+struct ViewportView;
 class UI;
 
 #include "lua/view/runtime.h"
@@ -312,6 +315,8 @@ public:
   bool compose_frame(bool redraw);
   void emit_viewport(const ViewportView &view);
   void emit_minimap(int x, int y, int w, int h, int buffer_id);
+  void emit_tabs(const FileTabLayout &layout, int drop_x, bool dragging);
+  void emit_tabs(const PaneTabLayout &layout, int y, int drop_x, bool dragging);
   bool emit_lua_ui(const std::string &name,
                    const std::function<void(lua_State *, int)> &fill_payload);
   bool emit_lua_ui_close(const std::string &name);

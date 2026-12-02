@@ -106,7 +106,6 @@ src/render/completion_popup.cpp	src/lua/api/api.h
 src/render/debugger.cpp	src/core/editor.h
 src/render/debugger.cpp	src/lua/api/api.h
 src/render/diagnostics.cpp	src/core/editor.h
-src/render/easter.cpp	src/core/editor.h
 src/render/frame.cpp	src/core/editor.h
 src/render/frame.cpp	src/core/file_icons.h
 src/render/frame.cpp	src/lua/api/api.h
@@ -114,7 +113,6 @@ src/render/image_viewer.cpp	src/core/editor.h
 src/render/image_viewer.cpp	src/lua/api/api.h
 src/render/menus.cpp	src/core/editor.h
 src/render/menus.cpp	src/lua/api/api.h
-src/render/minimap.cpp	src/core/editor.h
 src/render/modals.cpp	src/core/editor.h
 src/render/modals.cpp	src/lsp/install.h
 src/render/modals.cpp	src/lua/api/api.h

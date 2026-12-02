@@ -621,7 +621,8 @@ bool LuaAPI::load_ui_kit_runtime(lua_State *L)
     constexpr const char *required_surfaces[] = {
         "frame", "command_palette", "quick_pick", "save_prompt", "rename_prompt", "quit_prompt",
         "home_screen", "context_menu", "menu_dropdown", "winbar_menu", "search_panel", "settings",
-        "telescope", "tree_sitter_status", "lsp_status", "viewport", "minimap",
+        "telescope", "tree_sitter_status", "lsp_status", "viewport", "minimap", "tabs",
+        "popup", "lsp_completion", "lsp_signature",
     };
     if (ok && std::all_of(std::begin(required_surfaces), std::end(required_surfaces),
                          [&](const char *name) { return candidate.count(name); }))

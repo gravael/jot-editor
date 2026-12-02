@@ -50,7 +50,6 @@ struct InputState
 
   std::vector<int> recent_keys;
   long long keyboard_press_count;
-  int easter_egg_timer = 0;
 };
 
 #endif

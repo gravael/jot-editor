@@ -255,96 +255,10 @@ void Editor::render_tabline()
     return;
   }
   const FileTabLayout layout = build_tabline_layout();
-  const int y = layout.y;
-
-  // No band across the row: the strip paints only the tabs themselves, and the
-  // cells between them and to the right of the last one keep the background the
-  // frame was cleared with. Filling the whole row with TabLine's background
-  // read as a gap beside the last tab (and painted under the explorer and the
-  // dock, which own their own columns now).
-  if (layout.scroll_left_x >= 0)
-  {
-    ui->fill_rect(
-        {layout.scroll_left_x, y, layout.scroll_left_end_x - layout.scroll_left_x, 1},
-        " ",
-        theme.fg_comment,
-        theme.bg_tab_inactive);
-    ui->draw_text(layout.scroll_left_x, y, layout.scroll_left_label, theme.fg_comment,
-                  theme.bg_tab_inactive);
-  }
-  for (const FileTabSegment &tab : layout.segments)
-  {
-    int fg = tab.active ? theme.fg_tab_active : theme.fg_tab_inactive;
-    int bg = tab.active ? theme.bg_tab_active : theme.bg_tab_inactive;
-    if (!tab.active && !tab.git_status.empty())
-    {
-      auto git_colors = ui_internal::git_tab_colors(theme, tab.git_status);
-      fg = git_colors.first;
-      bg = git_colors.second;
-    }
-    if (tab.hovered && !tab.active && tabline_drag_index < 0)
-    {
-      fg = theme.fg_tab_hover;
-      bg = theme.bg_tab_hover;
-    }
-    // The tab's whole rectangle gets its background first: the label is padded
-    // and the close cell is drawn separately, so without it the cleared
-    // background showed through as a stray cell inside the tab's right edge.
-    ui->fill_rect({tab.x, y, std::max(1, tab.end_x - tab.x), 1}, " ", fg, bg);
-    // The leading cell stays blank: the strip used to ink a ▌ block on the
-    // active tab and a separator on the rest, which read as a row of bars over
-    // the names. What tells the tabs apart now is the band and the label's own
-    // weight, so the reserved cell is only the label's left padding.
-    // Jump mode trades the file glyph for the letter the tab answers to.
-    if (tab.jump_letter)
-    {
-      ui->draw_text(tab.x + 1, y, std::string(1, tab.jump_letter), theme.fg_tab_target, bg);
-    }
-    else if (!tab.icon.empty())
-    {
-      ui->draw_text(tab.x + 1, y, tab.icon, tab.icon_fg >= 0 ? tab.icon_fg : fg, bg, tab.active,
-                    tab.preview);
-    }
-    ui->draw_text(tab.label_x, y, tab.label, fg, bg, tab.active, tab.preview);
-    if (tab.marker_x >= 0)
-    {
-      if (tab.pinned)
-      {
-        ui->draw_text(tab.marker_x, y, kPinGlyph, theme.fg_tab_pin, bg);
-      }
-      if (tab.visible_elsewhere)
-      {
-        ui->draw_text(tab.marker_x + (tab.pinned ? 1 : 0), y, kElsewhereGlyph, theme.fg_tab_alt, bg);
-      }
-    }
-    // The close affordance belongs to the tab the user is on: the active one
-    // keeps it, a hovered one shows it as the invitation, and every other tab
-    // spends the cell on nothing -- a row of × glyphs beside every name was the
-    // strip's loudest detail.
-    const bool close_shown = !tab.hidden_close && (tab.active || tab.hovered);
-    ui->draw_text(tab.close_x, y, close_shown ? "×" : " ",
-                  tab.active ? theme.fg_tab_close : theme.fg_comment, bg);
-  }
-  if (!layout.overflow_label.empty())
-  {
-    ui->fill_rect(
-        {layout.scroll_right_x, y, layout.scroll_right_end_x - layout.scroll_right_x, 1},
-        " ",
-        theme.fg_comment,
-        theme.bg_tab_inactive);
-    ui->draw_text(layout.overflow_x, y, layout.overflow_label, theme.fg_comment,
-                  theme.bg_tab_inactive);
-  }
-  if (tabline_drag_index >= 0)
-  {
-    // A drop marker between the two tabs the pointer is between: the strip is
-    // showing where the dragged tab would land.
-    const int drop_x = tabline_drop_position_x(layout);
-    if (drop_x >= layout.x && drop_x < layout.x + layout.w)
-    {
-      ui->draw_text(drop_x, y, "│", theme.fg_tab_drop, theme.bg_tab_active);
-    }
-  }
+  const bool dragging = tabline_drag_index >= 0;
+  const int slot = dragging ? tabline_drop_position_x(layout) : -1;
+  const int drop_x = slot >= layout.x && slot < layout.x + layout.w ? slot : -1;
+  lua_api->emit_tabs(layout, drop_x, dragging);
 }
 
 // Where the drop marker is drawn: the leading edge of the tab the dragged tab

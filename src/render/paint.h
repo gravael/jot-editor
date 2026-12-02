@@ -12,6 +12,8 @@ private:
 void render();
 void render_frame_graphics();
 void place_buffer_cursor();
+void paint_viewport(const ViewportView &view);
+void paint_pane_tabs(const PaneTabLayout &layout, int y, int drop_x);
 // Whether the frame just painted has to be painted again on the next tick.
 // UI's retained baseline records cells as painted when they are queued, so a
 // frame the terminal could not take completely (see UI::render) left them
@@ -120,7 +122,6 @@ void finish_pane_tab_drag();
 void cancel_pane_tab_drag();
 void render_panes();
 void render_pane_resize_guides();
-void render_easter_egg();
 void render_pane(const SplitPane &pane, int pane_index);
 int find_local_tab_index(const SplitPane &pane, int buffer_id) const;
 // Shows a buffer in the focused pane, adding it to that pane's history.

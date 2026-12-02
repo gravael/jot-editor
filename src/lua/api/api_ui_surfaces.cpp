@@ -4,6 +4,8 @@
 #include "core/editor.h"
 #include "lua/api/api.h"
 #include "lua/api/api_internal.h"
+#include "render/ui_internal.h"
+#include "render/viewport_view.h"
 #include "ui/components.h"
 #include "ui/text.h"
 #include <limits>
@@ -121,11 +123,6 @@ bool LuaAPI::compose_frame(bool redraw)
       {"floating_terminal_cursor", draw_frame_component<&Editor::place_floating_terminal_cursor>},
       {"search_cursor", [](LuaAPI &api) { api.editor->search.place_cursor(); }},
       {"search", [](LuaAPI &api) { api.editor->search.render_panel(); }},
-      {"easter_egg", [](LuaAPI &api)
-       {
-         api.editor->render_easter_egg();
-         --api.editor->easter_egg_timer;
-       }},
       {"dim", [](LuaAPI &api)
        {
          auto *ui = api.editor->ui;
@@ -153,7 +150,6 @@ bool LuaAPI::compose_frame(bool redraw)
   lua_push_bool_field(L, "terminal_zoom", editor->terminal_zoom_active);
   lua_push_bool_field(L, "telescope", editor->telescope.is_active());
   lua_push_bool_field(L, "telescope_query_focused", editor->telescope.focus() == TelescopeFocus::Query);
-  lua_push_bool_field(L, "easter_egg", editor->easter_egg_timer > 0);
   lua_push_bool_field(L, "popup", editor->popup.visible);
   lua_push_bool_field(L, "popup_modal", editor->popup.presentation == POPUP_MODAL);
   lua_push_bool_field(L, "minibuffer", editor->show_minibuffer);
@@ -280,6 +276,98 @@ bool LuaAPI::emit_lua_ui(const std::string &name,
   }
   const bool bundled_consumed = bundled_ref != LUA_NOREF && invoke(bundled_ref, false);
   return consumed || bundled_consumed;
+}
+
+namespace
+{
+  template <class Layout>
+  void push_tab_strip(lua_State *L, int payload, const Layout &layout, const Theme &theme,
+                      int y, int drop_x, bool dragging)
+  {
+    constexpr bool pane = std::is_same_v<Layout, PaneTabLayout>;
+    const int origin = pane ? layout.x : 0;
+    lua_push_bool_field(L, "pane", pane);
+    lua_push_bool_field(L, "dragging", dragging);
+    lua_push_int_field(L, "x", layout.x);
+    lua_push_int_field(L, "y", y);
+    lua_push_int_field(L, "w", layout.w);
+    lua_push_int_field(L, "drop_x", drop_x);
+    lua_push_int_field(L, "left_x", layout.scroll_left_x < 0 ? -1 : origin + layout.scroll_left_x);
+    lua_push_int_field(L, "left_width", pane ? 0 : layout.scroll_left_end_x - layout.scroll_left_x);
+    lua_push_str_field(L, "left_label", layout.scroll_left_label);
+    lua_push_int_field(L, "overflow_x", layout.overflow_x < 0 ? -1 : origin + layout.overflow_x);
+    lua_push_str_field(L, "overflow_label", layout.overflow_label);
+    if constexpr (pane)
+      lua_push_int_field(L, "right_width", 0);
+    else
+    {
+      lua_push_int_field(L, "right_width", layout.overflow_label.empty() ? 0
+                                          : layout.scroll_right_end_x - layout.scroll_right_x);
+      lua_push_int_field(L, "right_x", layout.scroll_right_x);
+    }
+
+    lua_newtable(L);
+    lua_push_int_field(L, "active_fg", theme.fg_tab_active);
+    lua_push_int_field(L, "active_bg", theme.bg_tab_active);
+    lua_push_int_field(L, "inactive_fg", theme.fg_tab_inactive);
+    lua_push_int_field(L, "inactive_bg", theme.bg_tab_inactive);
+    lua_push_int_field(L, "hover_fg", theme.fg_tab_hover);
+    lua_push_int_field(L, "hover_bg", theme.bg_tab_hover);
+    lua_push_int_field(L, "close", theme.fg_tab_close);
+    lua_push_int_field(L, "comment", theme.fg_comment);
+    lua_push_int_field(L, "target", theme.fg_tab_target);
+    lua_push_int_field(L, "border", theme.fg_active_border);
+    lua_push_int_field(L, "separator", theme.fg_tab_separator);
+    lua_push_int_field(L, "drop", theme.fg_tab_drop);
+    lua_push_int_field(L, "pin", theme.fg_tab_pin);
+    lua_push_int_field(L, "other", theme.fg_tab_alt);
+    lua_setfield(L, payload, "colors");
+
+    lua_createtable(L, layout.segments.size(), 0);
+    int index = 1;
+    for (const auto &tab : layout.segments)
+    {
+      lua_newtable(L);
+      lua_push_int_field(L, "x", origin + tab.x);
+      lua_push_int_field(L, "width", std::max(1, tab.end_x - tab.x));
+      lua_push_int_field(L, "label_x", origin + tab.label_x);
+      lua_push_int_field(L, "close_x", origin + tab.close_x);
+      lua_push_bool_field(L, "hidden_close", tab.hidden_close);
+      lua_push_bool_field(L, "active", tab.active);
+      lua_push_bool_field(L, "hovered", tab.hovered);
+      lua_push_bool_field(L, "preview", tab.preview);
+      lua_push_str_field(L, "label", tab.label);
+      lua_push_str_field(L, "icon", tab.icon);
+      lua_push_int_field(L, "icon_fg", tab.icon_fg);
+      lua_push_str_field(L, "jump", tab.jump_letter ? std::string(1, tab.jump_letter) : "");
+      if constexpr (!pane)
+      {
+        lua_push_int_field(L, "marker_x", tab.marker_x);
+        lua_push_bool_field(L, "pinned", tab.pinned);
+        lua_push_bool_field(L, "elsewhere", tab.visible_elsewhere);
+        if (!tab.git_status.empty())
+        {
+          const auto [fg, bg] = ui_internal::git_tab_colors(theme, tab.git_status);
+          lua_push_int_field(L, "git_fg", fg);
+          lua_push_int_field(L, "git_bg", bg);
+        }
+      }
+      lua_rawseti(L, -2, index++);
+    }
+    lua_setfield(L, payload, "tabs");
+  }
+} // namespace
+
+void LuaAPI::emit_tabs(const FileTabLayout &layout, int drop_x, bool dragging)
+{
+  emit_lua_ui("tabs", [&](lua_State *L, int payload)
+  { push_tab_strip(L, payload, layout, editor->theme, layout.y, drop_x, dragging); });
+}
+
+void LuaAPI::emit_tabs(const PaneTabLayout &layout, int y, int drop_x, bool dragging)
+{
+  emit_lua_ui("tabs", [&](lua_State *L, int payload)
+  { push_tab_strip(L, payload, layout, editor->theme, y, drop_x, dragging); });
 }
 
 void LuaAPI::emit_viewport(const ViewportView &view)

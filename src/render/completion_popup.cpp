@@ -325,139 +325,41 @@ void Editor::render_lsp_completion()
   lsp_completion_box_start = start_idx;
   lsp_completion_box_rows = max_items;
 
-  // A registered Lua UI handler paints the completion popup from this state;
-  // the box geometry stays native (placement is cursor-avoidance logic the
-  // Lua layer shouldn't duplicate) so the popup tracks the caret exactly.
-  if (lua_api && lua_api->has_lua_ui_handler("lsp_completion"))
-  {
-    CompletionView view;
-    view.x = box_x;
-    view.y = box_y;
-    view.w = box_w;
-    view.h = box_h;
-    view.max_items = max_items;
-    view.start = start_idx;
-    view.selected = selected;
-    view.total = (int)lsp_completion_items.size();
-    view.all_total = (int)lsp_completion_all_items.size();
-    view.filtered = view.all_total > view.total;
-    view.prefix = lsp_completion_prefix;
-    view.server = lsp_completion_server;
-    view.docs_signature = docs_signature;
-    view.docs_lines = docs_lines;
-    for (int row = 0; row < max_items; row++)
-    {
-      const int item_idx = start_idx + row;
-      if (item_idx < 0 || item_idx >= (int)lsp_completion_items.size())
-      {
-        break;
-      }
-      const auto &item = lsp_completion_items[item_idx];
-      CompletionItemView iv;
-      iv.label = item.label;
-      iv.kind = item.kind;
-      iv.kind_name = completion_kind_name(item.kind);
-      iv.kind_icon = completion_kind_icon(item.kind, use_nerd_icons);
-      iv.deprecated = item.deprecated;
-      iv.detail = one_line_text(item.detail);
-      iv.documentation = one_line_text(item.documentation);
-      iv.label_detail = one_line_text(item.label_detail);
-      iv.label_description = one_line_text(item.label_description);
-      iv.match = completion_matching::match_positions(lsp_completion_prefix, item.label);
-      view.items.push_back(std::move(iv));
-    }
-    if (lua_api->emit_lsp_completion(view))
-    {
-      return;
-    }
-  }
-
-  UIRect rect = {box_x, box_y, box_w, box_h};
-  ui->fill_rect(rect, " ", theme.fg_command, theme.bg_command);
-  UIRect border_rect = {box_x - 1, box_y - 1, box_w + 2, box_h + 2};
-  ui->draw_border(border_rect, theme.fg_panel_border, theme.bg_command);
-
-  const int label_w = std::min(box_w - 3, std::max(12, box_w * 65 / 100));
-  const int meta_x = box_x + 2 + label_w + 1;
-  int meta_w = std::max(0, box_w - (meta_x - box_x) - 1);
-
+  CompletionView view;
+  view.x = box_x;
+  view.y = box_y;
+  view.w = box_w;
+  view.h = box_h;
+  view.max_items = max_items;
+  view.start = start_idx;
+  view.selected = selected;
+  view.total = (int)lsp_completion_items.size();
+  view.all_total = (int)lsp_completion_all_items.size();
+  view.filtered = view.all_total > view.total;
+  view.prefix = lsp_completion_prefix;
+  view.server = lsp_completion_server;
+  view.docs_signature = docs_signature;
+  view.docs_lines = docs_lines;
   for (int row = 0; row < max_items; row++)
   {
-    int item_idx = start_idx + row;
+    const int item_idx = start_idx + row;
     if (item_idx < 0 || item_idx >= (int)lsp_completion_items.size())
     {
       break;
     }
-
     const auto &item = lsp_completion_items[item_idx];
-    bool selected_row = (item_idx == selected);
-    int fg = selected_row ? theme.fg_selection : theme.fg_command;
-    int bg = selected_row ? theme.bg_selection : theme.bg_command;
-    std::string icon = completion_kind_icon(item.kind, use_nerd_icons);
-    std::string label = (selected_row ? ">" : " ") + ui_truncate_cells(icon + item.label, label_w);
-    std::string meta = completion_kind_name(item.kind);
-    if (item.deprecated)
-    {
-      meta += " deprecated";
-    }
-    const std::string detail = one_line_text(item.detail);
-    if (!detail.empty())
-    {
-      meta += "  " + detail;
-    }
-    meta = clip_text(meta, meta_w);
-
-    UIRect row_rect = {box_x, box_y + row, box_w, 1};
-    ui->fill_rect(row_rect, " ", fg, bg);
-    ui->draw_text(box_x + 1, box_y + row, label, fg, bg, selected_row);
-    if (meta_w > 0)
-    {
-      ui->draw_text(meta_x,
-                    box_y + row,
-                    meta,
-                    selected_row ? theme.fg_selection : theme.fg_comment,
-                    bg,
-                    selected_row);
-    }
+    CompletionItemView iv;
+    iv.label = item.label;
+    iv.kind = item.kind;
+    iv.kind_name = completion_kind_name(item.kind);
+    iv.kind_icon = completion_kind_icon(item.kind, use_nerd_icons);
+    iv.deprecated = item.deprecated;
+    iv.detail = one_line_text(item.detail);
+    iv.documentation = one_line_text(item.documentation);
+    iv.label_detail = one_line_text(item.label_detail);
+    iv.label_description = one_line_text(item.label_description);
+    iv.match = completion_matching::match_positions(lsp_completion_prefix, item.label);
+    view.items.push_back(std::move(iv));
   }
-
-  UIRect footer_rect = {box_x, box_y + max_items, box_w, 1};
-  ui->fill_rect(footer_rect, " ", theme.fg_comment, theme.bg_command);
-  std::string footer = std::to_string(std::clamp(selected + 1, 1, (int)lsp_completion_items.size()))
-                       + "/" + std::to_string(lsp_completion_items.size());
-  ui->draw_text(box_x + 2,
-                box_y + max_items,
-                clip_text(footer, std::max(0, box_w - 2)),
-                theme.fg_comment,
-                theme.bg_command);
-
-  if (docs_extra > 0)
-  {
-    const int docs_y = box_y + max_items + footer_h;
-    std::string rule;
-    for (int i = 0; i < box_w; i++)
-    {
-      rule += "─";
-    }
-    ui->draw_text(box_x, docs_y, clip_text(rule, box_w), theme.fg_panel_border, theme.bg_command);
-    int row = docs_y + 1;
-    if (!docs_signature.empty())
-    {
-      ui->draw_text(box_x + 1,
-                    row,
-                    clip_text(docs_signature, std::max(0, box_w - 2)),
-                    theme.fg_type,
-                    theme.bg_command);
-      row++;
-    }
-    for (const auto &line : docs_lines)
-    {
-      ui->draw_text(box_x + 1,
-                    row,
-                    clip_text(line, std::max(0, box_w - 2)),
-                    theme.fg_comment,
-                    theme.bg_command);
-      row++;
-    }
-  }
+  lua_api->emit_lsp_completion(view);
 }

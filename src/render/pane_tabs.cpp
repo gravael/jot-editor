@@ -220,76 +220,15 @@ void Editor::render_pane_tab_strip(int pane_index)
     return;
   }
   const PaneTabLayout layout = build_pane_tab_layout(pane_index);
-  const int y = pane.y;
-  ui->fill_rect(
-      {pane.x, y, std::max(1, pane.w), 1}, " ", theme.fg_tab_inactive, theme.bg_tab_inactive);
-
-  if (layout.scroll_left_x >= 0)
-  {
-    ui->draw_text(layout.x + layout.scroll_left_x,
-                  y,
-                  layout.scroll_left_label,
-                  theme.fg_comment,
-                  theme.bg_tab_inactive);
-  }
-  for (const PaneTabSegment &tab : layout.segments)
-  {
-    int fg = tab.active ? theme.fg_tab_active : theme.fg_tab_inactive;
-    int bg = tab.active ? theme.bg_tab_active : theme.bg_tab_inactive;
-    if (tab.hovered && !tab.active && !pane_tab_drag_active)
-    {
-      fg = theme.fg_tab_hover;
-      bg = theme.bg_tab_hover;
-    }
-    // The leading edge: inked on the active tab, a separator on the others
-    // (the workspace strip's rule, per pane).
-    ui->draw_text(layout.x + tab.x,
-                  y,
-                  "▌",
-                  tab.active ? theme.fg_active_border : theme.fg_tab_separator,
-                  bg,
-                  tab.active);
-    // Jump mode trades the file glyph for the letter the tab answers to.
-    if (tab.jump_letter)
-    {
-      ui->draw_text(layout.x + tab.x + 1, y, std::string(1, tab.jump_letter),
-                    theme.fg_tab_target, bg);
-    }
-    else if (!tab.icon.empty())
-    {
-      ui->draw_text(layout.x + tab.x + 1,
-                    y,
-                    tab.icon,
-                    tab.icon_fg >= 0 ? tab.icon_fg : fg,
-                    bg,
-                    tab.active,
-                    tab.preview);
-    }
-    ui->draw_text(layout.x + tab.label_x, y, tab.label, fg, bg, tab.active, tab.preview);
-    ui->draw_text(layout.x + tab.close_x,
-                  y,
-                  tab.hidden_close ? " " : "×",
-                  tab.active ? theme.fg_tab_close : theme.fg_comment,
-                  bg);
-  }
-  if (layout.overflow_x >= 0)
-  {
-    ui->draw_text(layout.x + layout.overflow_x,
-                  y,
-                  layout.overflow_label,
-                  theme.fg_comment,
-                  theme.bg_tab_inactive);
-  }
-  // The live drag's slot marker, when this pane is the one it would land in.
+  int drop_x = -1;
   if (pane_tab_drag_active && pane_tab_drop.kind == PANE_TAB_DROP_INSERT
       && pane_tab_drop.pane == pane_index && pane_tab_drop.on_strip)
   {
-    const int drop_x = pane_tab_drop_x(layout);
-    if (drop_x >= 0 && drop_x < layout.w)
-    {
-      ui->draw_text(layout.x + drop_x, y, "│", theme.fg_tab_drop, theme.bg_tab_active, true);
-    }
+    const int slot = pane_tab_drop_x(layout);
+    if (slot >= 0 && slot < layout.w)
+      drop_x = layout.x + slot;
   }
+  paint_pane_tabs(layout, pane.y, drop_x);
 }
 
 // Drawn after every pane so it reads over the text: a body insert outlines the

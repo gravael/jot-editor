@@ -5,9 +5,9 @@
 #include "column_utils.h"
 #include "core/editor.h"
 #include "folding.h"
-#include "lua/api/api.h"
 #include "render/buffer_internal.h"
 #include "render/gutter.h"
+#include "render/viewport_view.h"
 #include "syntax/manager.h"
 #include "ui/text.h"
 #include "ui/xterm_palette.h"
@@ -327,7 +327,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   viewport.unsupported = buf.is_unsupported_type;
   if (viewport.unsupported)
   {
-    lua_api->emit_viewport(viewport);
+    paint_viewport(viewport);
     return;
   }
 
@@ -564,7 +564,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
     if (severity > 0)
       row.diagnostic_foreground = diagnostic_severity_color(theme, severity);
   }
-  lua_api->emit_viewport(viewport);
+  paint_viewport(viewport);
 
   int prev_line_idx = buf.scroll_offset - 1;
   for (int i = 0; i < h; i++)
