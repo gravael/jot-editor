@@ -59,6 +59,8 @@ class HostIOAPI;
 class UIGui;
 struct SidePanelView; // defined in lua/api/api.h (included by renderers)
 struct ViewportView;
+struct ViewportSelectionView;
+struct ViewportTextRun;
 struct HomeView;      // the home screen's rows, same header as SidePanelView
 
 class Editor : private EditorState

@@ -1725,7 +1725,8 @@ read as `opts`).
 
 `opts` is the same table everywhere: `fg` and `bg` take an xterm-256 index or an
 exact colour as `"#rrggbb"` (whatever the theme and `set_hl` take), and an
-absent field means the theme's default foreground or background. `bold`,
+absent field means the theme's default foreground or background. `fg_rgb` and
+`bg_rgb` take packed 24-bit integers from `0x000000` to `0xffffff`. `bold`,
 `italic`, `dim` and `reverse` are booleans, and `underline` is `0` (none), `1`
 (straight) or `2` (wavy) with `underline_fg` for its colour.
 

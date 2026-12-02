@@ -159,6 +159,11 @@ the Lua compositor can call. C++ flushes the resulting cell grid through the
 terminal or GUI backend. The `jot.screen.on_paint` callback runs after
 composition and before the grid is flushed.
 
+The built-in Lua surfaces draw through the shared grid and float APIs. The
+native viewport resolves visible buffer lines, syntax, and decorations, then
+passes positioned text runs to `runtime/lua/features/ui/viewport.lua`. Native
+layout still supplies the regions shared by drawing and mouse hit testing.
+
 `src/lua/api/api.h` keeps the `LuaAPI` class; the view structs it hands to Lua
 surface handlers are in `src/lua/view/` (surfaces, plugins, runtime
 records, shared helpers).

@@ -29,6 +29,7 @@ def serve():
         result = None
         if method == "initialize":
             result = {"capabilities": {"textDocumentSync": 1,
+                      "hoverProvider": True,
                       "completionProvider": {},
                       "signatureHelpProvider": {"triggerCharacters": ["("]}}}
         elif method == "textDocument/completion":
@@ -39,6 +40,8 @@ def serve():
             result = {"signatures": [{"label": SIGNATURE, "parameters": [
                       {"label": "int deliberately_long_first_argument"}, {"label": "int target"}]}],
                       "activeParameter": 1}
+        elif method == "textDocument/hover":
+            result = {"contents": {"kind": "markdown", "value": "```cpp\nint hover_probe;\n```"}}
         payload = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
         sys.stdout.buffer.write(f"Content-Length: {len(payload)}\r\n\r\n".encode() + payload)
         sys.stdout.buffer.flush()
@@ -54,6 +57,7 @@ def run(binary):
     with tempfile.TemporaryDirectory(prefix="jot-lsp-cards-") as tmp:
         root = Path(tmp)
         (root / "config").mkdir()
+        (root / "config" / "init.lua").write_text("jot.lsp.hover_ui(function() return false end)\n")
         clangd = root / "clangd"
         clangd.write_text('#!/bin/sh\nexec "$PROBE_PYTHON" "$PROBE_SCRIPT" --server\n')
         clangd.chmod(0o755)
@@ -89,6 +93,13 @@ def run(binary):
                     assert "…int target".encode() in text, "active argument clipped in narrow card"
                     assert re.search(rb"\x1b\[48;2;[0-9;]+m(?:\x1b\[[0-9;:]*m)*int target", signature), (
                         "active argument missing styled background")
+                    os.write(master, b"\x1b")
+                    read_until(master, 0.25)
+                    os.write(master, b"\x1bp:hover\r")
+                    hover = read_until(master, 3)
+                    text = re.sub(rb"\x1b\[[0-9;:]*m", b"", hover)
+                    assert b"int hover_probe;" in text, "missing hover fallback content"
+                    assert b"```cpp" not in text, "hover fallback exposed the markdown fence"
                 finally:
                     editor.terminate()
                     try:

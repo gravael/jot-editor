@@ -24,6 +24,9 @@ def check(binary, root):
         jot.screen.on_paint(function()
             jot.screen.write(90, 0, 'Last painted row')
         end)
+        jot.command('ProbePopup', function()
+            jot.ui.popup('int pinned = 3;', 'Probe popup')
+        end)
     """)
 
     def scene(args, keys, expected, absent=(), phases=None):
@@ -47,8 +50,12 @@ def check(binary, root):
         raise AssertionError("The split did not draw both buffers")
     scene([str(source)], b"\x1bpzzxxqq", ('No matches for "zzxxqq"', ":zzxxqq"))
     scene([str(source)], b"\x1bp:settings\r", ("Settings", "Search", "Frame probe body"))
+    scene([str(source)], b"\x1bpProbePopup\r", ("Probe popup", "int pinned = 3;"))
     scene([str(source)], b"\x06Second", ("Find", "Second", "1/1"))
     scene([str(source)], b"\x1bp:isearch\rSecond", ("I-search: Second", "plain"))
+    folded = workspace / "fold_probe.py"
+    folded.write_text("def example():\n    secret = 1\n    return secret\n\nafter_fold = 2\n")
+    scene([str(folded)], b"\x1bp:fold\r", ("… 3 lines", "after_fold"), ("secret = 1",))
     scene([str(source)], b"\x1b[<2;12;3M", ("Copy", "Paste"))
     scene([str(source)], b"\x1bp:minimap\r", ("Frame probe body", "████"))
     unsupported = workspace / "frame_probe.pdf"

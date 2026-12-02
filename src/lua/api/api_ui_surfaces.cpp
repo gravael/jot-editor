@@ -390,6 +390,62 @@ void LuaAPI::emit_minibuffer()
   });
 }
 
+void LuaAPI::emit_pane_border(const UIRect &rect, const UIBorderEdges &edges, int fg, int bg)
+{
+  if (!edges.top && !edges.bottom && !edges.left && !edges.right)
+    return;
+  emit_lua_ui("pane_border", [&](lua_State *L, int)
+  {
+    lua_push_int_field(L, "x", rect.x);
+    lua_push_int_field(L, "y", rect.y);
+    lua_push_int_field(L, "w", std::max(1, std::min(rect.w, editor->ui->get_render_width() - rect.x)));
+    lua_push_int_field(L, "h", rect.h);
+    lua_push_int_field(L, "fg", fg);
+    lua_push_int_field(L, "bg", bg);
+    lua_push_bool_field(L, "top", edges.top);
+    lua_push_bool_field(L, "bottom", edges.bottom);
+    lua_push_bool_field(L, "left", edges.left);
+    lua_push_bool_field(L, "right", edges.right);
+    lua_push_bool_field(L, "join_left", edges.join_left);
+    lua_push_bool_field(L, "join_right", edges.join_right);
+  });
+}
+
+void LuaAPI::emit_menu_bar(int width, const std::vector<std::string> &labels, int selected)
+{
+  const auto &theme = editor->theme;
+  emit_lua_ui("menu_bar", [&](lua_State *L, int payload)
+  {
+    lua_push_int_field(L, "w", width);
+    lua_push_int_field(L, "selected", selected);
+    lua_push_int_field(L, "fg", theme.fg_status);
+    lua_push_int_field(L, "bg", theme.bg_status);
+    lua_push_int_field(L, "selected_fg", theme.fg_selection);
+    lua_push_int_field(L, "selected_bg", theme.bg_selection);
+    lua_createtable(L, labels.size(), 0);
+    int index = 1;
+    for (const auto &label : labels)
+    {
+      lua_pushlstring(L, label.data(), label.size());
+      lua_rawseti(L, -2, index++);
+    }
+    lua_setfield(L, payload, "labels");
+  });
+}
+
+void LuaAPI::emit_resize_guide(int x, int y, int w, int h)
+{
+  emit_lua_ui("resize_guide", [&](lua_State *L, int)
+  {
+    lua_push_int_field(L, "x", x);
+    lua_push_int_field(L, "y", y);
+    lua_push_int_field(L, "w", w);
+    lua_push_int_field(L, "h", h);
+    lua_push_int_field(L, "fg", editor->theme.fg_active_border);
+    lua_push_int_field(L, "bg", editor->theme.bg_active_border);
+  });
+}
+
 void LuaAPI::emit_bottom_panel(const BottomPanelViewState &view)
 {
   const auto &theme = editor->theme;
@@ -649,6 +705,76 @@ void LuaAPI::emit_image_view(int x, int y, int w, int h)
     }
     lua_setfield(L, panel, "preview");
     lua_setfield(L, payload, "view");
+  });
+}
+
+void LuaAPI::emit_viewport_text(const std::vector<ViewportTextRun> &runs)
+{
+  if (runs.empty())
+    return;
+  emit_lua_ui("viewport_text", [&](lua_State *L, int payload)
+  {
+    lua_createtable(L, static_cast<int>(runs.size() * 11), 0);
+    int index = 1;
+    const auto integer = [&](lua_Integer value)
+    {
+      lua_pushinteger(L, value);
+      lua_rawseti(L, -2, index++);
+    };
+    for (const auto &run : runs)
+    {
+      integer(run.x);
+      integer(run.y);
+      lua_pushlstring(L, run.text.data(), run.text.size());
+      lua_rawseti(L, -2, index++);
+      integer(run.fg);
+      integer(run.bg);
+      integer((run.bold ? 1 : 0) + (run.italic ? 2 : 0));
+      integer(run.underline);
+      integer(run.underline_fg);
+      integer(run.fg_rgb == kNoRgb ? -1 : static_cast<lua_Integer>(run.fg_rgb));
+      integer(run.bg_rgb == kNoRgb ? -1 : static_cast<lua_Integer>(run.bg_rgb));
+      integer(run.dim ? 1 : 0);
+    }
+    lua_setfield(L, payload, "runs");
+  });
+}
+
+void LuaAPI::emit_viewport_selection(const ViewportSelectionView &view)
+{
+  const auto &theme = editor->theme;
+  emit_lua_ui("viewport_selection", [&](lua_State *L, int payload)
+  {
+    lua_push_int_field(L, "x", view.x);
+    lua_push_int_field(L, "y", view.y);
+    lua_push_int_field(L, "width", view.width);
+    lua_push_int_field(L, "cursor_x", view.cursor_x);
+    lua_push_int_field(L, "fg", theme.fg_default);
+    lua_push_int_field(L, "bg", theme.bg_default);
+    lua_push_int_field(L, "cursor_fg", theme.fg_cursor);
+    lua_push_int_field(L, "cursor_bg", theme.bg_cursor);
+    lua_push_int_field(L, "selection_fg", theme.fg_selection);
+    lua_push_int_field(L, "selection_bg", theme.bg_selection);
+    lua_createtable(L, 0, view.point_carets.size());
+    for (int x : view.point_carets)
+    {
+      lua_pushboolean(L, true);
+      lua_rawseti(L, -2, x);
+    }
+    lua_setfield(L, payload, "point_carets");
+  });
+}
+
+void LuaAPI::emit_fold_suffix(int x, int y, int available, int count, int bg)
+{
+  emit_lua_ui("fold_suffix", [&](lua_State *L, int)
+  {
+    lua_push_int_field(L, "x", x);
+    lua_push_int_field(L, "y", y);
+    lua_push_int_field(L, "available", available);
+    lua_push_int_field(L, "count", count);
+    lua_push_int_field(L, "fg", editor->theme.fg_comment);
+    lua_push_int_field(L, "bg", bg);
   });
 }
 
@@ -1032,10 +1158,11 @@ bool LuaAPI::emit_settings(const SettingsView &view)
 
 bool LuaAPI::emit_popup(const PopupView &view)
 {
-  return emit_lua_ui("popup",
+  return emit_lua_ui(view.hover ? "hover_popup" : "popup",
                      [&](lua_State *L, int t)
                      {
                        lua_set_str_field(L, t, "title", view.title);
+                       lua_set_int_field(L, t, "content_lines", view.content_lines);
                        lua_set_int_field(L, t, "scroll", view.scroll);
                        lua_set_int_field(L, t, "x", view.x);
                        lua_set_int_field(L, t, "y", view.y);

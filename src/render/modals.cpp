@@ -245,8 +245,6 @@ void Editor::render_tree_sitter_status_modal()
   int x = std::max(0, (screen_w - w) / 2);
   int y = std::max(1, (screen_h - h) / 2);
 
-  // Modal overlay: dim the editor underneath (same as popup / LSP manager).
-  ui->dim_rect({0, 0, screen_w, screen_h});
 
   tree_sitter_status_scroll = std::clamp(tree_sitter_status_scroll, 0,
       std::max(0, static_cast<int>(rows.size()) - std::max(0, h - 4)));
@@ -380,7 +378,6 @@ void Editor::render_lsp_status_modal()
   int x = std::max(0, (screen_w - w) / 2);
   int y = std::max(1, (screen_h - h) / 2);
 
-  ui->dim_rect({0, 0, screen_w, screen_h});
 
   lsp_status_scroll = std::clamp(lsp_status_scroll, 0,
       std::max(0, static_cast<int>(rows.size()) - std::max(0, h - 4)));

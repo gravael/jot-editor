@@ -97,7 +97,40 @@ local function quit_prompt(p)
 end
 
 
+local function hover_popup(p)
+  if not p then close("hover_popup"); return true end
+
+  local ui = require("jot.lib.ui")
+  local colors = p.colors
+  local rows = {}
+  local in_fence, extension = false, ""
+  local start, height = p.scroll or 0, math.max(0, p.h - 2)
+  local index = 0
+  for _, line in ipairs(p.lines or {}) do
+    local fence = line:match("^%s*```(.*)$")
+    if fence then
+      in_fence = not in_fence
+      extension = in_fence and ui.fence_extension(fence:match("^%s*([^%s]*)")) or ""
+    else
+      if index >= start + height then break end
+      if index >= start then
+        local text = h.truncate(line, math.max(0, p.w - 2))
+        rows[#rows + 1] = { text = text, spans = ui.highlight_line(text, extension, colors) }
+      end
+      index = index + 1
+    end
+  end
+
+  local options = {}
+  if p.title and p.title ~= "" then options.title = " " .. p.title .. " " end
+  if p.content_lines > height then
+    options.footer = string.format("%d-%d/%d", start + 1, start + height, p.content_lines)
+  end
+  return h.present_panel("hover_popup", p, rows, options)
+end
+
 return {
+  hover_popup = hover_popup,
   popup = popup,
   save_prompt = save_prompt,
   quit_prompt = quit_prompt,

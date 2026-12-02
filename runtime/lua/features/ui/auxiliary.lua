@@ -42,4 +42,48 @@ local function image_view(p)
   return true
 end
 
-return { minibuffer = minibuffer, image_view = image_view }
+local function pane_border(p)
+  local screen = jot.screen
+  local style = { fg = p.fg, bg = p.bg }
+  local right, bottom = p.x + p.w - 1, p.y + p.h - 1
+  if p.top then
+    screen.fill(p.x, p.y, p.w, 1, "─", style)
+    if p.left then screen.write(p.x, p.y, "┌", style) end
+    if p.right and p.w > 1 then screen.write(right, p.y, "┐", style) end
+  end
+  if p.bottom then
+    screen.fill(p.x, bottom, p.w, 1, "─", style)
+    if p.left then screen.write(p.x, bottom, p.join_left and "┴" or "└", style) end
+    if p.right and p.w > 1 then screen.write(right, bottom, p.join_right and "┴" or "┘", style) end
+  end
+  local start_row = p.y + (p.top and 1 or 0)
+  local height = p.h - (p.top and 1 or 0) - (p.bottom and 1 or 0)
+  if p.left then screen.fill(p.x, start_row, 1, height, "│", style) end
+  if p.right then screen.fill(right, start_row, 1, height, "│", style) end
+  return true
+end
+
+local function resize_guide(p)
+  jot.screen.fill(p.x, p.y, p.w, p.h, p.w == 1 and "│" or "─",
+    { fg = p.fg, bg = p.bg, bold = true })
+  return true
+end
+
+local function menu_bar(p)
+  local screen = jot.screen
+  local normal = { fg = p.fg, bg = p.bg }
+  local selected = { fg = p.selected_fg, bg = p.selected_bg, bold = true }
+  screen.fill(0, 0, p.w, 1, normal)
+  local x = 0
+  for i, label in ipairs(p.labels) do
+    local text = " " .. label .. " "
+    screen.write(x, 0, text, i - 1 == p.selected and selected or normal)
+    x = x + #text
+  end
+  return true
+end
+
+return {
+  minibuffer = minibuffer, image_view = image_view,
+  pane_border = pane_border, resize_guide = resize_guide, menu_bar = menu_bar,
+}

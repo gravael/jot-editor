@@ -80,4 +80,55 @@ local function minimap(p)
   return true
 end
 
-return { paint = paint, minimap = minimap }
+local function selection(p)
+  local screen = jot.screen
+  local cursor = { fg = p.fg, bg = p.bg }
+  local extra = { fg = p.cursor_fg, bg = p.cursor_bg }
+  local selected = { bg = p.selection_bg }
+  for x = p.x, p.x + p.width - 1 do
+    if x == p.cursor_x then
+      screen.write(x, p.y, " ", cursor)
+    else
+      local existing = screen.cell(x, p.y)
+      local glyph = existing and existing.text ~= "" and existing.text or " "
+      if p.point_carets[x] then
+        extra.bold = existing and existing.bold or false
+        screen.write(x, p.y, glyph, extra)
+      else
+        selected.fg = existing and existing.fg or p.selection_fg
+        selected.bold = existing and existing.bold or false
+        selected.italic = existing and existing.italic or false
+        selected.underline = existing and existing.underline or 0
+        selected.underline_fg = existing and existing.underline_fg or -1
+        screen.write(x, p.y, glyph, selected)
+      end
+    end
+  end
+  return true
+end
+
+local function text(p)
+  local write = jot.screen.write
+  local style = {}
+  local runs = p.runs
+  for i = 1, #runs, 11 do
+    style.fg, style.bg = runs[i + 3], runs[i + 4]
+    local weight = runs[i + 5]
+    style.bold, style.italic = weight % 2 == 1, weight >= 2
+    style.underline, style.underline_fg = runs[i + 6], runs[i + 7]
+    style.fg_rgb, style.bg_rgb = runs[i + 8], runs[i + 9]
+    style.dim = runs[i + 10] ~= 0
+    write(runs[i], runs[i + 1], runs[i + 2], style)
+  end
+  return true
+end
+
+local function fold_suffix(p)
+  local text = "… " .. tostring(p.count) .. " lines"
+  if #text <= p.available then
+    jot.screen.write(p.x, p.y, text, { fg = p.fg, bg = p.bg })
+  end
+  return true
+end
+
+return { paint = paint, text = text, minimap = minimap, selection = selection, fold_suffix = fold_suffix }

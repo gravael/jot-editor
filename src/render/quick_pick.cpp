@@ -13,10 +13,6 @@ void Editor::render_quick_pick()
   int screen_w = ui->get_render_width();
   int screen_h = ui->get_height();
 
-  // Modal overlay: dim the editor underneath, matching the palette / popup /
-  // LSP manager treatment, then draw the panel on top.
-  ui->dim_rect({0, 0, screen_w, screen_h});
-
   int w = std::min(std::max(56, screen_w - 10), 112);
   int h = std::min(std::max(12, screen_h - 8), 26);
   if (screen_w < 62)

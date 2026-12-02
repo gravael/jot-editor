@@ -110,27 +110,20 @@ void Editor::render_menu_bar()
     return;
   }
 
-  UIRect row = {0, 0, w, 1};
-  ui->fill_rect(row, " ", theme.fg_status, theme.bg_status);
   menu_bar_segments.clear();
-
-  std::vector<MenuBarMenu> menus = build_menu_bar_model();
+  const auto menus = build_menu_bar_model();
+  std::vector<std::string> labels;
   int x = 0;
-  for (int i = 0; i < (int)menus.size(); i++)
+  for (int i = 0; i < (int)menus.size(); ++i)
   {
-    std::string label = " " + menus[i].label + " ";
-    int label_w = (int)label.size();
-    if (x + label_w > w)
-    {
+    const int width = static_cast<int>(menus[i].label.size()) + 2;
+    if (x + width > w)
       break;
-    }
-    bool active = show_menu_bar_dropdown && i == menu_bar_active;
-    int fg = active ? theme.fg_selection : theme.fg_status;
-    int bg = active ? theme.bg_selection : theme.bg_status;
-    ui->draw_text(x, 0, label, fg, bg, active);
-    menu_bar_segments.push_back({i, x, x + label_w});
-    x += label_w;
+    labels.push_back(menus[i].label);
+    menu_bar_segments.push_back({i, x, x + width});
+    x += width;
   }
+  lua_api->emit_menu_bar(w, labels, show_menu_bar_dropdown ? menu_bar_active : -1);
 }
 
 void Editor::render_menu_dropdown()

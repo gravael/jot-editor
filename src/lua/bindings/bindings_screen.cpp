@@ -24,6 +24,12 @@ namespace lua_bind
       }
       style.fg = jot_lua::table_color(L, index, "fg");
       style.bg = jot_lua::table_color(L, index, "bg");
+      const int fg_rgb = jot_lua::table_int(L, index, "fg_rgb", -1);
+      const int bg_rgb = jot_lua::table_int(L, index, "bg_rgb", -1);
+      if (fg_rgb >= 0 && fg_rgb <= 0xffffff)
+        style.fg_rgb = static_cast<std::uint32_t>(fg_rgb);
+      if (bg_rgb >= 0 && bg_rgb <= 0xffffff)
+        style.bg_rgb = static_cast<std::uint32_t>(bg_rgb);
       style.underline = jot_lua::table_int(L, index, "underline", 0);
       style.underline_fg = jot_lua::table_color(L, index, "underline_fg");
       style.bold = jot_lua::table_bool(L, index, "bold", false);
@@ -38,7 +44,9 @@ namespace lua_bind
   {
     const int x = (int)luaL_checkinteger(L, 1);
     const int y = (int)luaL_checkinteger(L, 2);
-    std::string text = luaL_optstring(L, 3, " ");
+    std::size_t length;
+    const char *bytes = luaL_optlstring(L, 3, " ", &length);
+    std::string text(bytes, length);
     lua_pushinteger(L, api(L).screen_write(x, y, text, style_at(L, 4)));
     return 1;
   }

@@ -60,7 +60,6 @@ void Editor::render_settings_menu()
   const int screen_h = ui->get_height();
 
   // Modal overlay: dim the editor underneath, same as quick pick / palette.
-  ui->dim_rect({0, 0, screen_w, screen_h});
 
   const int match_count = (int)settings_filtered.size();
   // The painted rows: the matches plus a header wherever a section starts.

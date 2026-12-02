@@ -12,6 +12,7 @@
 --   fn(nil)   -> native dismissed the hover; close the float
 
 local jot = jot
+local ui = require("jot.lib.ui")
 
 -- Tune these to restyle the hover popup.
 local HOVER_MAX_WIDTH = 96  -- wrap width for content
@@ -159,29 +160,6 @@ local function wrap_line(line, width)
   return out
 end
 
--- Maps a markdown fence language tag to a file extension the syntax
--- highlighter understands (mirrors the native popup's mapping).
-local function lang_to_ext(lang)
-  lang = lang:lower():gsub("^%s+", ""):gsub("%s+$", "")
-  local map = {
-    ["c++"] = ".cpp", cpp = ".cpp", cc = ".cpp", cxx = ".cpp",
-    c = ".c",
-    ["python"] = ".py", py = ".py",
-    ["javascript"] = ".js", js = ".js", jsx = ".jsx",
-    ["typescript"] = ".ts", ts = ".ts", tsx = ".tsx",
-    ["rust"] = ".rs", rs = ".rs",
-    ["go"] = ".go", golang = ".go",
-    ["bash"] = ".sh", sh = ".sh", ["shell"] = ".sh", zsh = ".sh",
-    json = ".json", html = ".html", css = ".css", xml = ".xml",
-    ["yaml"] = ".yaml", yml = ".yaml", toml = ".toml",
-    ["markdown"] = ".md", md = ".md",
-    cmake = ".cmake",
-    ["make"] = ".make", makefile = ".make", dockerfile = ".dockerfile",
-    lua = ".lua",
-  }
-  return map[lang] or ""
-end
-
 -- Lightweight markdown cleanup so hover reads well in a plain text float.
 -- Inside code fences the line is kept verbatim (no marker stripping).
 local function clean_line(ln, code)
@@ -213,7 +191,7 @@ local function split_logical(contents)
     local fence = raw:match("^%s*```%s*([%w+#.%-]*)%s*$")
     if fence then
       in_code = not in_code
-      code_ext = in_code and lang_to_ext(fence) or ""
+      code_ext = in_code and ui.fence_extension(fence) or ""
     else
       local ln = clean_line(raw, in_code)
       if not ln or ln == "" then
@@ -232,29 +210,6 @@ local function split_logical(contents)
     logical[#logical] = nil
   end
   return logical
-end
-
--- Highlights one code line via jot.syntax.highlight and maps the returned
--- token kinds to theme colors. Returns {{start, len, fg}, ...} with byte
--- offsets into `ln` (empty when nothing matches).
-local function highlight_line(ln, ext, colors)
-  local spans = {}
-  if ext == "" or not colors or type(jot.syntax) ~= "table" then
-    return spans
-  end
-  local ok, caps = pcall(jot.syntax.highlight, ext, ln)
-  if not ok or type(caps) ~= "table" then
-    return spans
-  end
-  for _, cap in ipairs(caps) do
-    if type(cap) == "table" and cap.kind then
-      local color = colors[cap.kind]
-      if color then
-        spans[#spans + 1] = { start = cap.start, len = cap.len, fg = color }
-      end
-    end
-  end
-  return spans
 end
 
 -- Builds the display line list from raw markdown contents (fences stripped,
@@ -344,7 +299,7 @@ local function build_display(contents, colors)
       local idx = #lines + 1
       lines[idx] = wl
       if logical.code then
-        local s = highlight_line(wl, logical.ext, colors)
+        local s = ui.highlight_line(wl, logical.ext, colors)
         if #s > 0 then
           spans[idx] = s
         end
@@ -395,7 +350,7 @@ local function build_sectioned(contents, colors)
           spans[idx] = { { start = 0, len = 4, fg = -2 } }
         end
         if sec.code then
-          local s = highlight_line(wl, sec.ext, colors)
+          local s = ui.highlight_line(wl, sec.ext, colors)
           for _, sp in ipairs(s) do
             spans[idx] = spans[idx] or {}
             -- highlight_line returns byte offsets into wl; shift past the
@@ -568,7 +523,7 @@ return {
   build_sectioned = build_sectioned,
   wrap_line = wrap_line,
   clean_line = clean_line,
-  lang_to_ext = lang_to_ext,
+  lang_to_ext = ui.fence_extension,
   present = present,
   close = close_float,
   -- Copy-button state for tests: { copied = bool, hover = bool }.

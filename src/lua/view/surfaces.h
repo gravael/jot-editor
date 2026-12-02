@@ -140,6 +140,8 @@ struct PopupView
   std::string title;
   std::vector<std::string> lines;
   int scroll = 0;
+  int content_lines = 0;
+  bool hover = false;
   int x = 0, y = 0, w = 0, h = 0;
 };
 

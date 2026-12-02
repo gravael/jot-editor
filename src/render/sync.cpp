@@ -10,6 +10,21 @@ void Editor::paint_viewport(const ViewportView &view)
   lua_api->emit_viewport(view);
 }
 
+void Editor::paint_viewport_selection(const ViewportSelectionView &view)
+{
+  lua_api->emit_viewport_selection(view);
+}
+
+void Editor::paint_viewport_text(const std::vector<ViewportTextRun> &runs)
+{
+  lua_api->emit_viewport_text(runs);
+}
+
+void Editor::paint_fold_suffix(int x, int y, int available, int count, int bg)
+{
+  lua_api->emit_fold_suffix(x, y, available, count, bg);
+}
+
 void Editor::paint_pane_tabs(const PaneTabLayout &layout, int y, int drop_x)
 {
   lua_api->emit_tabs(layout, y, drop_x, pane_tab_drag_active);
@@ -41,6 +56,11 @@ void Editor::paint_problems(const ProblemsViewState &view)
   lua_api->emit_problems(view);
 }
 
+void Editor::paint_pane_border(const UIRect &rect, const UIBorderEdges &edges, int fg, int bg)
+{
+  lua_api->emit_pane_border(rect, edges, fg, bg);
+}
+
 void Editor::sync_lua_ui_surfaces()
 {
   if (!lua_api)
@@ -48,6 +68,7 @@ void Editor::sync_lua_ui_surfaces()
     lua_ui_prev_command_palette = false;
     lua_ui_prev_quick_pick = false;
     lua_ui_prev_popup = false;
+    lua_ui_prev_hover_popup = false;
     lua_ui_prev_save_prompt = false;
     lua_ui_prev_rename_prompt = false;
     lua_ui_prev_quit_prompt = false;
@@ -77,6 +98,7 @@ void Editor::sync_lua_ui_surfaces()
   sync(show_command_palette, lua_ui_prev_command_palette, "command_palette");
   sync(show_quick_pick, lua_ui_prev_quick_pick, "quick_pick");
   sync(popup.visible && popup.presentation == POPUP_MODAL, lua_ui_prev_popup, "popup");
+  sync(popup.visible && popup.presentation != POPUP_MODAL, lua_ui_prev_hover_popup, "hover_popup");
   sync(show_save_prompt, lua_ui_prev_save_prompt, "save_prompt");
   sync(show_rename_prompt, lua_ui_prev_rename_prompt, "rename_prompt");
   sync(show_quit_prompt, lua_ui_prev_quit_prompt, "quit_prompt");

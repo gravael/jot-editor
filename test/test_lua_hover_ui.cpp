@@ -298,6 +298,7 @@ TEST_CASE("Bundled Lua hover UI renders and dismisses a float")
   lua_State *L = luaL_newstate();
   REQUIRE(L != nullptr);
   luaL_openlibs(L);
+  REQUIRE(jot_lua::install_bundled_lua_lib(L));
   push_stub_jot(L);
 
   const std::string path = std::string(JOT_LUA_SOURCE_DIR) + "/features/hover.lua";

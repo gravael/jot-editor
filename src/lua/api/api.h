@@ -33,10 +33,14 @@ class EditorHostAPI;
 class TreeSitterManager;
 struct lua_State;
 struct UICell;
+struct UIRect;
+struct UIBorderEdges;
 struct EditorState;
 struct FileTabLayout;
 struct PaneTabLayout;
 struct ViewportView;
+struct ViewportSelectionView;
+struct ViewportTextRun;
 struct TerminalView;
 struct TerminalBox;
 struct BottomPanelViewState;
@@ -319,6 +323,9 @@ public:
   bool has_lua_ui_handler(const std::string &name) const;
   bool compose_frame(bool redraw);
   void emit_viewport(const ViewportView &view);
+  void emit_viewport_selection(const ViewportSelectionView &view);
+  void emit_viewport_text(const std::vector<ViewportTextRun> &runs);
+  void emit_fold_suffix(int x, int y, int available, int count, int bg);
   void emit_minimap(int x, int y, int w, int h, int buffer_id);
   void emit_tabs(const FileTabLayout &layout, int drop_x, bool dragging);
   void emit_tabs(const PaneTabLayout &layout, int y, int drop_x, bool dragging);
@@ -330,6 +337,9 @@ public:
   void emit_floating_terminal(const TerminalBox &box, int fg, int bg);
   void emit_terminal_sessions(const TerminalSessionListView &view);
   void emit_problems(const ProblemsViewState &view);
+  void emit_pane_border(const UIRect &rect, const UIBorderEdges &edges, int fg, int bg);
+  void emit_resize_guide(int x, int y, int w, int h);
+  void emit_menu_bar(int width, const std::vector<std::string> &labels, int selected);
   bool emit_lua_ui(const std::string &name,
                    const std::function<void(lua_State *, int)> &fill_payload);
   bool emit_lua_ui_close(const std::string &name);
@@ -867,6 +877,8 @@ public:
   {
     int fg = -1;
     int bg = -1;
+    std::uint32_t fg_rgb = 0xffffffffu;
+    std::uint32_t bg_rgb = 0xffffffffu;
     int underline = 0;
     int underline_fg = -1;
     bool bold = false;

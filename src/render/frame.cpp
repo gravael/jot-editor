@@ -275,10 +275,7 @@ void Editor::render_pane_resize_guides()
       if (node_index == pane_resize_node)
       {
         int bx = x + first_w - 1;
-        for (int row = y; row < y + h; row++)
-        {
-          ui->draw_text(bx, row, "│", theme.fg_active_border, theme.bg_active_border, true);
-        }
+        lua_api->emit_resize_guide(bx, y, 1, h);
       }
       int second_w = std::max(1, w - first_w);
       draw_node(node.first, x, y, first_w, h);
@@ -294,10 +291,7 @@ void Editor::render_pane_resize_guides()
       if (node_index == pane_resize_node)
       {
         int by = y + first_h - 1;
-        for (int col = x; col < x + w; col++)
-        {
-          ui->draw_text(col, by, "─", theme.fg_active_border, theme.bg_active_border, true);
-        }
+        lua_api->emit_resize_guide(x, by, w, 1);
       }
       int second_h = std::max(1, h - first_h);
       draw_node(node.first, x, y, w, first_h);
@@ -550,10 +544,9 @@ void Editor::render_pane(const SplitPane &pane, int pane_index)
   const int render_w = ui ? ui->get_render_width() : 0;
   const bool dock_edge = right_panel_resize_dragging && dock_w > 0
                          && pane.x + draw_w >= render_w - dock_w;
-  ui->draw_border(rect,
-                  dock_edge ? theme.fg_active_border : theme.fg_panel_border,
-                  theme.bg_panel_border,
-                  pane_layout::border_edges(rect, pane_neighbours(pane, draw_w)));
+  paint_pane_border(rect, pane_layout::border_edges(rect, pane_neighbours(pane, draw_w)),
+                    dock_edge ? theme.fg_active_border : theme.fg_panel_border,
+                    theme.bg_panel_border);
 
   // The pane draws no tab strip of its own: the workspace strip owns row 0
   // (render_tabline), and this pane's text starts at pane_content_top.

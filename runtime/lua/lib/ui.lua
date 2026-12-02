@@ -591,4 +591,50 @@ function M.list(opts)
   return handle
 end
 
+-- Maps a markdown fence language tag to a file extension the syntax
+-- highlighter understands.
+function M.fence_extension(lang)
+  lang = lang:lower():gsub("^%s+", ""):gsub("%s+$", "")
+  local map = {
+    ["c++"] = ".cpp", cpp = ".cpp", cc = ".cpp", cxx = ".cpp",
+    c = ".c",
+    ["python"] = ".py", py = ".py",
+    ["javascript"] = ".js", js = ".js", jsx = ".jsx",
+    ["typescript"] = ".ts", ts = ".ts", tsx = ".tsx",
+    ["rust"] = ".rs", rs = ".rs",
+    ["go"] = ".go", golang = ".go",
+    ["bash"] = ".sh", sh = ".sh", ["shell"] = ".sh", zsh = ".sh",
+    json = ".json", html = ".html", css = ".css", xml = ".xml",
+    ["yaml"] = ".yaml", yml = ".yaml", toml = ".toml",
+    ["markdown"] = ".md", md = ".md",
+    cmake = ".cmake",
+    ["make"] = ".make", makefile = ".make", dockerfile = ".dockerfile",
+    lua = ".lua",
+  }
+  return map[lang] or ""
+end
+
+-- Highlights one code line via jot.syntax.highlight and maps the returned
+-- token kinds to theme colors. Returns {{start, len, fg}, ...} with byte
+-- offsets into `ln` (empty when nothing matches).
+function M.highlight_line(ln, ext, colors)
+  local spans = {}
+  if ext == "" or not colors or not jot or type(jot.syntax) ~= "table" then
+    return spans
+  end
+  local ok, caps = pcall(jot.syntax.highlight, ext, ln)
+  if not ok or type(caps) ~= "table" then
+    return spans
+  end
+  for _, cap in ipairs(caps) do
+    if type(cap) == "table" and cap.kind then
+      local color = colors[cap.kind]
+      if color then
+        spans[#spans + 1] = { start = cap.start, len = cap.len, fg = color }
+      end
+    end
+  end
+  return spans
+end
+
 return M

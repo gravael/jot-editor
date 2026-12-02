@@ -566,6 +566,40 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   }
   paint_viewport(viewport);
 
+  std::vector<ViewportTextRun> text_runs;
+  text_runs.reserve(std::max(1, w) * 2);
+  const auto flush_text = [&]
+  {
+    paint_viewport_text(text_runs);
+    text_runs.clear();
+  };
+  const auto add_text = [&](int col, int row, std::string text, int fg, int bg,
+                            bool bold = false, bool italic = false, int underline = 0,
+                            int underline_fg = -1, std::uint32_t fg_rgb = kNoRgb,
+                            std::uint32_t bg_rgb = kNoRgb, bool dim = false)
+  {
+    if (text.empty())
+      return;
+    if (!text_runs.empty())
+    {
+      auto &previous = text_runs.back();
+      const bool adjacent_ascii = text.size() == 1 && text[0] >= ' ' && text[0] <= '~'
+          && previous.x + previous.cells == col;
+      if (adjacent_ascii && previous.y == row && previous.fg == fg && previous.bg == bg
+          && previous.bold == bold && previous.italic == italic && previous.underline == underline
+          && previous.underline_fg == underline_fg && previous.fg_rgb == fg_rgb
+          && previous.bg_rgb == bg_rgb && previous.dim == dim)
+      {
+        previous.text += text[0];
+        ++previous.cells;
+        return;
+      }
+    }
+    const int cells = ui_cell_count(text);
+    text_runs.push_back({col, row, std::move(text), fg, bg, bold, italic, underline,
+                         underline_fg, fg_rgb, bg_rgb, dim, cells});
+  };
+
   int prev_line_idx = buf.scroll_offset - 1;
   for (int i = 0; i < h; i++)
   {
@@ -660,7 +694,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
               const std::string txt = ui_truncate_cells(label, visible_len - label_vis);
               if (!txt.empty())
               {
-                ui->draw_text(current_x + label_vis,
+                add_text(current_x + label_vis,
                               draw_y,
                               txt,
                               theme.fg_comment,
@@ -1095,7 +1129,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
                 {
                   guide = "│";
                 }
-                ui->draw_text(current_x + vis_idx + hint_offset + fill,
+                add_text(current_x + vis_idx + hint_offset + fill,
                               draw_y,
                               guide,
                               cell_guide_fg,
@@ -1212,7 +1246,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
             {
               for (int fill = 0; fill < char_w && vis_idx + hint_offset + fill < visible_len; fill++)
               {
-                ui->draw_text(current_x + vis_idx + hint_offset + fill,
+                add_text(current_x + vis_idx + hint_offset + fill,
                               draw_y,
                               " ",
                               fg,
@@ -1228,7 +1262,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
             }
             else
             {
-              ui->draw_text(current_x + vis_idx + hint_offset,
+              add_text(current_x + vis_idx + hint_offset,
                             draw_y,
                             line.substr(char_idx, next_idx - char_idx),
                             fg,
@@ -1424,7 +1458,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
             {
               break;
             }
-            ui->draw_text(current_x + line_vis_end, draw_y, txt, vfg, vbg);
+            add_text(current_x + line_vis_end, draw_y, txt, vfg, vbg);
             break;
           }
         }
@@ -1451,7 +1485,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
             {
               break;
             }
-            ui->draw_text(current_x + line_vis_end,
+            add_text(current_x + line_vis_end,
                           draw_y,
                           "\u25A0",
                           theme.fg_default,
@@ -1488,12 +1522,9 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
         {
           line_vis_end += 1; // one cell between the header and its count
         }
-        const std::string suffix =
-            "… " + std::to_string(fold_view->hidden_count_for_header(line_idx)) + " lines";
-        if (line_vis_end + (int)suffix.size() <= visible_len)
-        {
-          ui->draw_text(current_x + line_vis_end, draw_y, suffix, theme.fg_comment, row_bg);
-        }
+        flush_text();
+        paint_fold_suffix(current_x + line_vis_end, draw_y, visible_len - line_vis_end,
+                          fold_view->hidden_count_for_header(line_idx), row_bg);
       }
       // Bracket color must depend on file position only, and the walk above can
       // stop at the visible edge, so the depth it reached is not the line's. The
@@ -1563,71 +1594,24 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
           int tail_x = current_x + (tail_start - start_visual);
           int max_tail = std::max(0, visible_len - (tail_start - start_visual));
           int draw_cells = std::min(tail_cells, max_tail);
-          // Point carets on this row, in visual columns: they are painted as
-          // cursor cells on top of the selection fill below.
-          std::unordered_set<int> point_caret_visuals;
+          const int cursor_x = block_cursor && pane.active && line_idx == buf.cursor.y
+              ? current_x + compute_visual_column(line, buf.cursor.x, tab_size)
+                    + hint_cells_at_byte(buf.cursor.x) - start_visual
+              : -1;
+          ViewportSelectionView selection{tail_x, draw_y, draw_cells, cursor_x, {}};
           for (const auto &caret : buf.extra_carets)
           {
             if (!caret.active && caret.end.y == line_idx)
             {
-              point_caret_visuals.insert(
-                  compute_visual_column(line, caret.end.x, tab_size)
+              selection.point_carets.push_back(current_x
+                  + compute_visual_column(line, caret.end.x, tab_size)
                   + hint_cells_at_byte(caret.end.x) - start_visual);
             }
           }
-          // The tail repaint only fixes the BACKGROUND of the selected range:
-          // the glyphs were already painted by the walk above, so repainting them
-          // would draw a blank over the code and hide it behind the box.
-          const int cursor_cell_visual =
-              (line_idx == buf.cursor.y)
-                  ? compute_visual_column(line, buf.cursor.x, tab_size)
-                        + hint_cells_at_byte(buf.cursor.x) - start_visual
-                                             : -1;
-          for (int fill = 0; fill < draw_cells; fill++)
+          if (draw_cells > 0)
           {
-            const int cell_visual = (tail_start - start_visual) + fill;
-            const bool cursor_cell = block_cursor && pane.active
-                                     && cell_visual == cursor_cell_visual;
-            const UICell *existing = ui->cell_at(tail_x + fill, draw_y);
-            const std::string glyph =
-                (existing && !existing->ch.empty()) ? existing->ch : " ";
-            if (cursor_cell)
-            {
-              ui->draw_text(tail_x + fill,
-                            draw_y,
-                            " ",
-                            theme.fg_default,
-                            theme.bg_default);
-            }
-            else if (point_caret_visuals.count(cell_visual) != 0)
-            {
-              // An extra point caret is a painted cell, so it takes the cursor
-              // pair rather than the selection fill: it has to read as a caret
-              // you can type at, not as a one-character selection.
-              ui->draw_text(tail_x + fill,
-                            draw_y,
-                            glyph,
-                            theme.fg_cursor,
-                            theme.bg_cursor,
-                            existing ? existing->bold : false);
-            }
-            else
-            {
-              // Preserve the glyph painted by the character walk; only
-              // ensure the selection background on this cell. draw_text
-              // with the cell's own character keeps fg/bold/underline from
-              // the syntax pass and just swaps in the selection bg.
-              const int glyph_fg = existing ? existing->fg : theme.fg_selection;
-              ui->draw_text(tail_x + fill,
-                            draw_y,
-                            glyph,
-                            glyph_fg,
-                            theme.bg_selection,
-                            existing ? existing->bold : false,
-                            existing ? existing->italic : false,
-                            existing ? existing->underline : 0,
-                            existing ? existing->underline_fg : -1);
-            }
+            flush_text();
+            paint_viewport_selection(selection);
           }
         }
       }
@@ -1639,7 +1623,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
             + hint_cells_before_visual(bracket_guide.visual_column);
         if (guide_vis_idx >= 0 && guide_vis_idx < visible_len)
         {
-          ui->draw_text(current_x + guide_vis_idx,
+          add_text(current_x + guide_vis_idx,
                         draw_y,
                         "│",
                         active_guide_ink.mix(
@@ -1683,7 +1667,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
               {
                 break;
               }
-              ui->draw_text(current_x + vis_idx,
+              add_text(current_x + vis_idx,
                             draw_y,
                             "│",
                             plain_guide_ink.mix(theme.fg_line_num, row_bg),
@@ -1731,7 +1715,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
               ui_truncate_cells(lsp_completion_ghost_text, visible_len - ghost_vis - ghost_off);
           if (!txt.empty())
           {
-            ui->draw_text(current_x + ghost_vis + ghost_off,
+            add_text(current_x + ghost_vis + ghost_off,
                           draw_y,
                           txt,
                           theme.fg_comment,
@@ -1823,8 +1807,9 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
           {
             inline_bg = theme.bg_default;
           }
-          ui->draw_text(inline_x, inline_y, inline_text, theme.fg_comment, inline_bg);
+          add_text(inline_x, inline_y, inline_text, theme.fg_comment, inline_bg);
       }      }
     }
   }
+  flush_text();
 }

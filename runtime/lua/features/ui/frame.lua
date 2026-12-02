@@ -32,7 +32,10 @@ return function(p)
       draw.menu_dropdown()
     end
     draw.status_line()
-    draw.prompt()
+    if p.save or p.rename or p.quit then
+      draw.dim()
+      draw.prompt()
+    end
     draw.floats()
     return true
   end
@@ -68,11 +71,11 @@ return function(p)
   end
 
   draw.command_palette()
-  draw.quick_pick()
-  draw.settings()
+  if p.quick_pick then draw.dim(); draw.quick_pick() end
+  if p.settings then draw.dim(); draw.settings() end
   draw.search()
-  draw.tree_sitter_status()
-  draw.lsp_status()
+  if p.tree_sitter_status then draw.dim(); draw.tree_sitter_status() end
+  if p.lsp_status then draw.dim(); draw.lsp_status() end
   draw.context_menu()
   draw.winbar_menu()
   if p.top_bar then draw.menu_dropdown() end
@@ -80,7 +83,10 @@ return function(p)
     if p.popup_modal then draw.dim() end
     draw.popup()
   end
-  draw.prompt()
+  if p.save or p.rename or p.quit then
+    draw.dim()
+    draw.prompt()
+  end
   draw.floats()
   draw.floating_terminal()
   draw.minibuffer()

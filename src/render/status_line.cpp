@@ -142,9 +142,6 @@ void Editor::render_status_line()
   int y = ui->get_height() - status_height;
   int w = ui->get_render_width();
 
-  UIRect rect = {0, y, w, status_height};
-  ui->fill_rect(rect, " ", theme.fg_status, theme.bg_status);
-
   if (w <= 0)
   {
     return;

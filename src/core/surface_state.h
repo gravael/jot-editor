@@ -115,6 +115,7 @@ struct SurfaceState
   bool lua_ui_prev_command_palette = false;
   bool lua_ui_prev_quick_pick = false;
   bool lua_ui_prev_popup = false;
+  bool lua_ui_prev_hover_popup = false;
   bool lua_ui_prev_save_prompt = false;
   bool lua_ui_prev_rename_prompt = false;
   bool lua_ui_prev_quit_prompt = false;

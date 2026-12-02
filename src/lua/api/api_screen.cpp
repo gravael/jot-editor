@@ -39,6 +39,8 @@ namespace
     cell.ch = cluster;
     cell.fg = style.fg >= 0 ? style.fg : th.fg_default;
     cell.bg = style.bg >= 0 ? style.bg : th.bg_default;
+    cell.fg_rgb = style.fg_rgb;
+    cell.bg_rgb = style.bg_rgb;
     cell.bold = style.bold;
     cell.italic = style.italic;
     cell.dim = style.dim;
