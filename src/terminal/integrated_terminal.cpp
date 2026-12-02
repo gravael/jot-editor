@@ -1288,141 +1288,14 @@ void Editor::render_integrated_terminal()
 
 void Editor::render_terminal_rows(const TerminalView &view, int term_fg, int term_bg)
 {
-  IntegratedTerminal *term = view.term;
-  if (!term)
-  {
+  if (!view.term)
     return;
-  }
 
-  const int content_x = view.x;
-  const int content_y = view.y;
-  const int max_cols = std::max(1, view.w);
-  const int content_h = std::max(1, view.h);
-  auto rows = term->get_recent_output_rows(content_h);
-  auto all_blank = [](const std::vector<IntegratedTerminal::OutputRow> &v)
-  {
-    for (const auto &row : v)
-    {
-      if (!row.text.empty() || !row.cells.empty())
-      {
-        return false;
-      }
-    }
-    return true;
-  };
-  if (!term->is_active() && (rows.empty() || all_blank(rows)))
-  {
-    rows.clear();
-    rows.push_back({"[terminal inactive: shell failed or exited]", {}});
-    rows.push_back({"[try :terminalnew or check $SHELL]", {}});
-  }
-  // Full-space row of the top displayed line; display row i is full-space
-  // row full_base + i when the window is full (synthetic placeholder rows
-  // for a dead terminal map back to 0-based instead).
-  const int full_base = term->get_top_visible_row(content_h);
-  const TerminalSelectionRange sel = terminal_selection_range(
-      terminal_sel_anchor_row, terminal_sel_anchor_col, terminal_sel_cur_row, terminal_sel_cur_col);
-  // Only the view that began the drag paints the band: the anchors are shared
-  // state, so a selection made in the floating box must not tint the dock.
-  const bool selected =
-      terminal_sel_active && terminal_sel_in_float == view.floating && sel.end_row >= 0;
-  const bool full_window = (int)rows.size() >= content_h;
-  // The Ctrl+hover underline belongs to the view it was armed in.
-  const bool link_hover =
-      terminal_link_hover_active && terminal_link_hover_in_float == view.floating;
-  for (int i = 0; i < content_h; i++)
-  {
-    int idx = i;
-    if (idx >= (int)rows.size())
-    {
-      break;
-    }
-    std::string line = rows[idx].text;
-    int trim_from = std::max(0, (int)line.size() - max_cols);
-    if ((int)line.size() > max_cols)
-    {
-      line = line.substr(trim_from);
-    }
-
-    // Selection window on this row: sel_left inclusive, sel_right
-    // exclusive; unbounded in between the boundary rows.
-    int full_row = full_window ? full_base + i : i;
-    bool row_sel = selected && full_row >= sel.start_row && full_row <= sel.end_row;
-    int sel_left = 0;
-    int sel_right = INT_MAX;
-    if (row_sel)
-    {
-      if (full_row == sel.start_row)
-      {
-        sel_left = sel.start_col;
-      }
-      if (full_row == sel.end_row)
-      {
-        sel_right = sel.end_col;
-      }
-      if (sel_right < sel_left)
-      {
-        sel_right = sel_left;
-      }
-    }
-
-    bool drew_styled = false;
-    if (idx >= 0 && idx < (int)rows.size())
-    {
-      auto &styled = rows[idx].cells;
-      if (!styled.empty())
-      {
-        int sx = content_x;
-        int start_cell = std::max(0, (int)styled.size() - max_cols);
-        for (int j = start_cell; j < (int)styled.size() && sx < content_x + max_cols; j++)
-        {
-          auto colors = IntegratedTerminal::resolve_cell_colors(styled[j], term_fg, term_bg);
-          // No clamp here: a cell colour is an index, but the shell's default
-          // colours are theme values, which may be exact 24-bit colours.
-          int fg = colors.fg;
-          bool sel_cell = row_sel && j >= sel_left && j < sel_right;
-          int bg = sel_cell ? theme.bg_selection : colors.bg;
-          bool link_cell = link_hover && full_row == terminal_link_hover_row
-                           && j >= terminal_link_hover_start && j < terminal_link_hover_end;
-          ui->draw_text(sx,
-                        content_y + i,
-                        styled[j].ch,
-                        fg,
-                        bg,
-                        false,
-                        false,
-                        link_cell ? 1 : 0,
-                        link_cell ? theme.fg_function : -1);
-          sx++;
-        }
-        drew_styled = true;
-      }
-    }
-
-    if (!drew_styled)
-    {
-      if (row_sel)
-      {
-        // Byte-granular highlight for plain rows (no vterm cells): each
-        // byte occupies one column, so the anchor's column maps directly.
-        int sx = content_x;
-        for (size_t k = 0; k < line.size() && sx < content_x + max_cols; k++, sx++)
-        {
-          int ccol = trim_from + (int)k;
-          bool sel_cell = ccol >= sel_left && ccol < sel_right;
-          ui->draw_text(sx,
-                        content_y + i,
-                        line.substr(k, 1),
-                        term_fg,
-                        sel_cell ? theme.bg_selection : term_bg);
-        }
-      }
-      else
-      {
-        ui->draw_text(content_x, content_y + i, line, term_fg, term_bg);
-      }
-    }
-  }
+  const bool selected = terminal_sel_active && terminal_sel_in_float == view.floating;
+  const auto selection = terminal_selection_range(terminal_sel_anchor_row, terminal_sel_anchor_col,
+                                                   terminal_sel_cur_row, terminal_sel_cur_col);
+  paint_terminal_rows(view, term_fg, term_bg, selection.start_row, selection.start_col,
+                      selected ? selection.end_row : -1, selection.end_col);
 }
 
 void Editor::toggle_bottom_panel()

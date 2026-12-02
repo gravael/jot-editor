@@ -291,18 +291,8 @@ Winbar::WinbarLayout Editor::build_winbar_layout(const SplitPane &pane, int pane
   return layout;
 }
 
-// The whole winbar surface, once per frame and before the panes paint: every
-// pane's row arrives together so the painter can tell which rows this frame has
-// and close the ones it does not -- the same shape the crumb cascade uses.
-// Returns whether the Lua painter took the rows; when it declines (or there is
-// no handler) the panes fall back to painting their own rows natively.
-bool Editor::emit_winbar_rows()
+void Editor::emit_winbar_rows()
 {
-  winbar_lua_rows = false;
-  if (!lua_api || !lua_api->has_lua_ui_handler("winbar"))
-  {
-    return false;
-  }
   WinbarView view;
   for (int i = 0; i < (int)panes.size(); i++)
   {
@@ -318,81 +308,7 @@ bool Editor::emit_winbar_rows()
     }
     view.rows.push_back(winbar_row_view(pane, i, buffers[(size_t)pane.buffer_id].filepath, layout));
   }
-  winbar_lua_rows = lua_api->emit_winbar(view);
-  return winbar_lua_rows;
-}
-
-void Editor::render_winbar(const SplitPane &pane, int pane_index)
-{
-  if (!ui || !pane_has_winbar(pane))
-  {
-    return;
-  }
-  // The Lua painter drew every row this frame (emit_winbar_rows, before the
-  // panes), so the cells are already covered.
-  if (winbar_lua_rows)
-  {
-    return;
-  }
-  const Winbar::WinbarLayout layout = build_winbar_layout(pane, pane_index);
-  if (layout.crumbs.empty())
-  {
-    return;
-  }
-  const int y = layout.y;
-
-  // The row is the pane's own: it stops one cell short on the right, the column
-  // the text leaves to the scrollbar.
-  ui->fill_rect({pane.x, y, std::max(1, pane.w - 1), 1}, " ", theme.fg_winbar, theme.bg_winbar);
-
-  for (const Winbar::WinbarSegment &segment : layout.segments)
-  {
-    int fg = theme.fg_winbar_crumb;
-    int bg = theme.bg_winbar;
-    if (segment.crumb_index < 0)
-    {
-      ui->draw_text(segment.x, y, segment.label, theme.fg_winbar_separator, bg);
-      continue;
-    }
-    const Winbar::Crumb &crumb = layout.crumbs[(size_t)segment.crumb_index];
-    // The tail of the chain is the line's own file and symbol: it is inked with
-    // the row's foreground and set bold, everything above it stays quiet.
-    if (crumb.current || crumb.kind == "file")
-    {
-      fg = theme.fg_winbar;
-    }
-    if (segment.hovered)
-    {
-      fg = theme.fg_winbar_hover;
-      bg = theme.bg_winbar_hover;
-    }
-    if (segment.active)
-    {
-      fg = theme.fg_selection;
-      bg = theme.bg_selection;
-    }
-    // The first crumb on the row starts with its padding cell instead of a
-    // separator: nothing comes before it.
-    ui->draw_text(segment.x,
-                  y,
-                  segment.crumb_index == layout.first_crumb ? " " : kSeparatorGlyph,
-                  theme.fg_winbar_separator,
-                  bg);
-    if (segment.icon_x >= 0)
-    {
-      int icon_fg = crumb.icon_fg;
-      if (crumb.kind == "folder")
-      {
-        icon_fg = theme.fg_sidebar_directory;
-      }
-      else if (crumb.kind == "symbol")
-      {
-        icon_fg = Winbar::symbol_color(theme, crumb.symbol_kind);
-      }
-      ui->draw_text(segment.icon_x, y, crumb.icon, icon_fg >= 0 ? icon_fg : fg, bg);
-    }
-    ui->draw_text(segment.label_x, y, segment.label, fg, bg, crumb.current || crumb.kind == "file");
-  }
+  lua_api->emit_winbar(view);
 }
 
 // ---------------------------------------------------------------------------

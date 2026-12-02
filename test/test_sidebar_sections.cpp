@@ -285,7 +285,6 @@ TEST_CASE("An empty expanded explorer explains why its tree is blank", "[jot]")
   REQUIRE(mkdtemp(tmpl) != nullptr);
   e.host().io.open_workspace(tmpl);
   e.apply_resize_for_test(100, 30);
-  e.clear_lua_ui_handler_for_test("sidebar");
   e.render_for_test();
 
   REQUIRE(row_text(e, 0).find("▾") != std::string::npos);

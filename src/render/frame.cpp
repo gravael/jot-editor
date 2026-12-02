@@ -503,10 +503,6 @@ void Editor::render_pane(const SplitPane &pane, int pane_index)
     draw_w = std::max(1, draw_w - minimap_width);
   }
 
-  // The pane's breadcrumb row, when its buffer has one: the pane's own chrome,
-  // drawn before the text because the text starts below it.
-  render_winbar(pane, pane_index);
-
   // An image tab draws the picture inside the pane's own frame, the way any
   // other file draws its contents, instead of as a window-wide overlay.
   const std::string pane_path =

@@ -390,6 +390,76 @@ void LuaAPI::emit_minibuffer()
   });
 }
 
+void LuaAPI::emit_terminal_rows(const TerminalView &view, int fg, int bg,
+                                int start_row, int start_col, int end_row, int end_col)
+{
+  auto &ed = *editor;
+  const int height = std::max(1, view.h);
+  const auto rows = view.term->get_recent_output_rows(height);
+  emit_lua_ui("terminal_rows", [&](lua_State *L, int payload)
+  {
+    lua_push_int_field(L, "x", view.x);
+    lua_push_int_field(L, "y", view.y);
+    lua_push_int_field(L, "w", std::max(1, view.w));
+    lua_push_int_field(L, "h", height);
+    lua_push_int_field(L, "fg", fg);
+    lua_push_int_field(L, "bg", bg);
+    lua_push_int_field(L, "top_row", view.term->get_top_visible_row(height));
+    lua_push_int_field(L, "selection_bg", ed.theme.bg_selection);
+    lua_push_int_field(L, "link_fg", ed.theme.fg_function);
+    const bool inactive = !view.term->is_active()
+        && std::all_of(rows.begin(), rows.end(), [](const auto &row)
+           { return row.text.empty() && row.cells.empty(); });
+    lua_push_bool_field(L, "inactive", inactive);
+
+    if (end_row >= 0)
+    {
+      lua_newtable(L);
+      lua_push_int_field(L, "top", start_row);
+      lua_push_int_field(L, "bottom", end_row);
+      lua_push_int_field(L, "left", start_col);
+      lua_push_int_field(L, "right", end_col);
+      lua_setfield(L, payload, "selection");
+    }
+    if (ed.terminal_link_hover_active && ed.terminal_link_hover_in_float == view.floating)
+    {
+      lua_newtable(L);
+      lua_push_int_field(L, "row", ed.terminal_link_hover_row);
+      lua_push_int_field(L, "left", ed.terminal_link_hover_start);
+      lua_push_int_field(L, "right", ed.terminal_link_hover_end);
+      lua_setfield(L, payload, "link");
+    }
+
+    const int count = std::min(height, static_cast<int>(rows.size()));
+    lua_createtable(L, count, 0);
+    for (int row_index = 0; row_index < count; ++row_index)
+    {
+      const auto &row = rows[row_index];
+      lua_createtable(L, 2, 0);
+      lua_pushlstring(L, row.text.data(), row.text.size());
+      lua_rawseti(L, -2, 1);
+      if (!row.cells.empty())
+      {
+        lua_createtable(L, row.cells.size() * 3, 0);
+        int index = 1;
+        for (const auto &cell : row.cells)
+        {
+          const auto colors = IntegratedTerminal::resolve_cell_colors(cell, fg, bg);
+          lua_pushlstring(L, cell.ch.data(), cell.ch.size());
+          lua_rawseti(L, -2, index++);
+          lua_pushinteger(L, colors.fg);
+          lua_rawseti(L, -2, index++);
+          lua_pushinteger(L, colors.bg);
+          lua_rawseti(L, -2, index++);
+        }
+        lua_rawseti(L, -2, 2);
+      }
+      lua_rawseti(L, -2, row_index + 1);
+    }
+    lua_setfield(L, payload, "rows");
+  });
+}
+
 void LuaAPI::emit_image_view(int x, int y, int w, int h)
 {
   const auto &image = editor->image_viewer;

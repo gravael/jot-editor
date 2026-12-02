@@ -14,6 +14,8 @@ void render_frame_graphics();
 void place_buffer_cursor();
 void paint_viewport(const ViewportView &view);
 void paint_pane_tabs(const PaneTabLayout &layout, int y, int drop_x);
+void paint_terminal_rows(const TerminalView &view, int fg, int bg,
+                         int start_row, int start_col, int end_row, int end_col);
 // Whether the frame just painted has to be painted again on the next tick.
 // UI's retained baseline records cells as painted when they are queued, so a
 // frame the terminal could not take completely (see UI::render) left them
@@ -59,8 +61,7 @@ void close_other_tabs(int keep_buffer);
 const std::vector<SymbolMatch> &winbar_symbols(int buffer_id);
 Winbar::WinbarLayout build_winbar_layout(const SplitPane &pane, int pane_index);
 // Emits every pane's breadcrumb row as one surface, before the panes paint.
-bool emit_winbar_rows();
-void render_winbar(const SplitPane &pane, int pane_index);
+void emit_winbar_rows();
 void render_winbar_menu();
 bool handle_winbar_mouse(int x, int y, bool is_click, bool is_click_release, bool is_motion);
 // The cascade's own input, taken before any editing key: Esc puts the whole

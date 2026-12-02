@@ -1,7 +1,6 @@
 #include "base/string_util.h"
 #include "core/editor.h"
 #include "lua/api/api.h"
-#include "render/pane_edges.h"
 
 #include <algorithm>
 #include <string_view>
@@ -40,20 +39,6 @@ void Editor::render_debugger_panel()
   int panel_x = std::max(0, ui->get_render_width() - panel_w);
   int panel_y = side_column_top();
   int panel_h = std::max(1, ui->get_height() - status_height - panel_y);
-  UIRect panel = {panel_x, panel_y, panel_w, panel_h};
-
-  ui->fill_rect(panel, " ", theme.fg_terminal, theme.bg_terminal);
-  ui->draw_border(panel, theme.fg_panel_border, theme.bg_terminal, pane_layout::kNoEdges);
-
-  ui->draw_text(panel_x + 1,
-                panel_y,
-                " Debug ",
-                theme.fg_terminal_tab_focused,
-                theme.bg_terminal_tab_focused,
-                true);
-
-  // Hand the model to a Lua UI handler when one is registered; it owns the
-  // paint. Native fallback below stays byte-identical.
   SidePanelView view;
   view.mode = "debugger";
   view.x = panel_x;
@@ -62,19 +47,8 @@ void Editor::render_debugger_panel()
   view.h = panel_h;
   view.title = " Debug ";
   build_right_panel_tab_strip_view(view);
-  render_right_panel_tab_strip(panel_x, panel_y, panel_w);
-
-  auto emit_view = [&]() -> bool
-  {
-    if (lua_api && lua_api->has_lua_ui_handler("side_panel"))
-    {
-      return lua_api->emit_side_panel(view);
-    }
-    return false;
-  };
 
   int tab_x = panel_x + 1;
-  int tab_y = panel_y + 2;
   for (int i = 0; i < (int)debugger_session_state.size(); i++)
   {
     const auto &state = debugger_session_state[i];
@@ -86,20 +60,12 @@ void Editor::render_debugger_panel()
     }
     bool active = i == current_debugger_session;
     view.tabs.push_back({label, active});
-    ui->draw_text(tab_x,
-                  tab_y,
-                  label,
-                  active ? theme.fg_terminal_tab_focused : theme.fg_terminal_tab_inactive,
-                  active ? theme.bg_terminal_tab_focused : theme.bg_terminal_tab_inactive,
-                  active);
     tab_x += (int)label.size() + 1;
   }
 
-  int content_y = panel_y + 3;
   // No bottom border row to reserve: the panel's last row is content, and the
   // error line below writes into it rather than over a rule (see pane_edges.h).
   int content_h = std::max(1, panel_h - 3);
-  int content_x = panel_x + 1;
   int content_w = std::max(1, panel_w - 2);
 
   if (debugger_sessions.empty() || debugger_session_state.empty() || current_debugger_session < 0
@@ -128,8 +94,6 @@ void Editor::render_debugger_panel()
       r.bold = row == 0;
       r.kind = row == 0 ? "empty" : "";
       view.rows.push_back(std::move(r));
-      ui->draw_text(
-          content_x, content_y + row, clip(line, content_w), fg, theme.bg_terminal, row == 0);
       row++;
     }
     if (!debugger_configs.empty() && row + 1 < content_h)
@@ -141,8 +105,6 @@ void Editor::render_debugger_panel()
       r.bold = true;
       r.kind = "section";
       view.rows.push_back(std::move(r));
-      ui->draw_text(
-          content_x, content_y + row, "Configs", theme.fg_status_info, theme.bg_terminal, true);
       row++;
       for (const auto &cfg : debugger_configs)
       {
@@ -156,34 +118,16 @@ void Editor::render_debugger_panel()
         rc.bg = theme.bg_terminal;
         rc.kind = "config";
         view.rows.push_back(std::move(rc));
-        ui->draw_text(content_x,
-                      content_y + row,
-                      clip("  " + cfg.name, content_w),
-                      theme.fg_terminal,
-                      theme.bg_terminal);
         row++;
       }
     }
-    if (emit_view())
-    {
-      return;
-    }
+    lua_api->emit_side_panel(view);
     return;
   }
 
-  int x1 = content_x;
-  int x2 = content_x;
-  int x3 = content_x;
-  int x4 = content_x;
-  int col1_w = content_w;
-  int col2_w = content_w;
-  int col3_w = content_w;
-  int col4_w = content_w;
 
   // Non-const: the render clamps output_scroll against the visible window.
   auto &state = debugger_session_state[current_debugger_session];
-  // Session summary line (adapter + program), consumed by the Lua side panel;
-  // the native fallback paint does not draw it.
   view.header = state.adapter + "  " + state.program;
   {
     SidePanelRowView r;
@@ -194,7 +138,6 @@ void Editor::render_debugger_panel()
     r.kind = "section";
     view.rows.push_back(std::move(r));
   }
-  ui->draw_text(x1, content_y, "Threads / Stack", theme.fg_status_info, theme.bg_terminal, true);
 
   int row = 1;
   for (const auto &thread : state.threads)
@@ -206,18 +149,13 @@ void Editor::render_debugger_panel()
     std::string prefix = thread.id == state.active_thread_id ? "> " : "  ";
     {
       SidePanelRowView r;
-      r.text = clip(prefix + "T" + std::to_string(thread.id) + " " + thread.name, col1_w);
+      r.text = clip(prefix + "T" + std::to_string(thread.id) + " " + thread.name, content_w);
       r.fg = theme.fg_terminal;
       r.bg = theme.bg_terminal;
       r.bold = thread.id == state.active_thread_id;
       r.kind = thread.id == state.active_thread_id ? "thread_active" : "thread";
       view.rows.push_back(std::move(r));
     }
-    ui->draw_text(x1,
-                  content_y + row,
-                  clip(prefix + "T" + std::to_string(thread.id) + " " + thread.name, col1_w),
-                  theme.fg_terminal,
-                  theme.bg_terminal);
     row++;
     for (const auto &frame : thread.frames)
     {
@@ -231,19 +169,13 @@ void Editor::render_debugger_panel()
                             : get_filename(frame.filepath) + ":" + std::to_string(frame.line + 1);
       {
         SidePanelRowView r;
-        r.text = clip("  #" + loc, col1_w);
+        r.text = clip("  #" + loc, content_w);
         r.fg = active_frame ? theme.fg_terminal : theme.fg_comment;
         r.bg = theme.bg_terminal;
         r.bold = active_frame;
         r.kind = active_frame ? "frame_active" : "frame";
         view.rows.push_back(std::move(r));
       }
-      ui->draw_text(x1,
-                    content_y + row,
-                    clip("  #" + loc, col1_w),
-                    active_frame ? theme.fg_terminal : theme.fg_comment,
-                    theme.bg_terminal,
-                    active_frame);
       row++;
     }
   }
@@ -263,7 +195,6 @@ void Editor::render_debugger_panel()
       r.kind = "section";
       view.rows.push_back(std::move(r));
     }
-    ui->draw_text(x2, content_y + row, "Variables", theme.fg_status_info, theme.bg_terminal, true);
     row++;
   }
   for (const auto &var : state.variables)
@@ -279,13 +210,12 @@ void Editor::render_debugger_panel()
     }
     {
       SidePanelRowView r;
-      r.text = clip(text, col2_w);
+      r.text = clip(text, content_w);
       r.fg = theme.fg_terminal;
       r.bg = theme.bg_terminal;
       r.kind = "var";
       view.rows.push_back(std::move(r));
     }
-    ui->draw_text(x2, content_y + row, clip(text, col2_w), theme.fg_terminal, theme.bg_terminal);
     row++;
   }
 
@@ -304,7 +234,6 @@ void Editor::render_debugger_panel()
       r.kind = "section";
       view.rows.push_back(std::move(r));
     }
-    ui->draw_text(x3, content_y + row, "Memory", theme.fg_status_info, theme.bg_terminal, true);
     row++;
   }
   for (const auto &mem : state.memory_rows)
@@ -315,17 +244,12 @@ void Editor::render_debugger_panel()
     }
     {
       SidePanelRowView r;
-      r.text = clip(mem.address + "  " + mem.bytes + "  " + mem.ascii, col3_w);
+      r.text = clip(mem.address + "  " + mem.bytes + "  " + mem.ascii, content_w);
       r.fg = theme.fg_terminal;
       r.bg = theme.bg_terminal;
       r.kind = "memory";
       view.rows.push_back(std::move(r));
     }
-    ui->draw_text(x3,
-                  content_y + row,
-                  clip(mem.address + "  " + mem.bytes + "  " + mem.ascii, col3_w),
-                  theme.fg_terminal,
-                  theme.bg_terminal);
     row++;
   }
 
@@ -344,8 +268,6 @@ void Editor::render_debugger_panel()
       r.kind = "section";
       view.rows.push_back(std::move(r));
     }
-    ui->draw_text(
-        x4, content_y + row, "Disassembly / Output", theme.fg_status_info, theme.bg_terminal, true);
     row++;
   }
   for (const auto &inst : state.instructions)
@@ -354,14 +276,13 @@ void Editor::render_debugger_panel()
     {
       break;
     }
-    const std::string text = clip(inst.address + "  " + inst.instruction, col4_w);
+    const std::string text = clip(inst.address + "  " + inst.instruction, content_w);
     SidePanelRowView r;
     r.text = text;
     r.fg = theme.fg_terminal;
     r.bg = theme.bg_terminal;
     r.kind = "instruction";
     view.rows.push_back(std::move(r));
-    ui->draw_text(x4, content_y + row, text, theme.fg_terminal, theme.bg_terminal);
     row++;
   }
 
@@ -378,29 +299,19 @@ void Editor::render_debugger_panel()
     for (std::string_view line :
          string_util::tail_lines(state.output, (size_t)visible, (size_t)scroll))
     {
-      const std::string text = clip(line, col4_w);
+      const std::string text = clip(line, content_w);
       SidePanelRowView r;
       r.text = text;
       r.fg = theme.fg_comment;
       r.bg = theme.bg_terminal;
       r.kind = "output";
       view.rows.push_back(std::move(r));
-      ui->draw_text(x4, content_y + row, text, theme.fg_comment, theme.bg_terminal);
       row++;
     }
   }
   if (!state.last_error.empty())
   {
     view.error = clip(" " + state.last_error, panel_w - 2);
-    ui->draw_text(panel_x + 1,
-                  panel_y + panel_h - 1,
-                  clip(" " + state.last_error, panel_w - 2),
-                  theme.fg_status_error,
-                  theme.bg_status_error,
-                  true);
   }
-  if (emit_view())
-  {
-    return;
-  }
+  lua_api->emit_side_panel(view);
 }

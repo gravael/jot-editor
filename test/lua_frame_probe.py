@@ -17,7 +17,8 @@ def check(binary, root):
     workspace.mkdir()
     source = workspace / "frame_probe.txt"
     source.write_text("Frame probe body\nSecond line\n")
-    env = {"JOT_SAFE_MODE": "1"}
+    env = {"JOT_SAFE_MODE": "1", "SHELL": "/bin/sh"}
+    (config / "config.lua").write_text("jot.config.set('winbar', 'on')\n")
     (config / "init.lua").write_text("""
         jot.screen.on_paint(function()
             jot.screen.write(90, 0, 'Last painted row')
@@ -38,6 +39,8 @@ def check(binary, root):
     normal = scene([str(source)], b"", ("Frame probe body", "Second line"))
     if "frame_probe.txt" not in normal.text().splitlines()[0]:
         raise AssertionError("The workspace tab is missing from the top row")
+    if "frame_probe.txt" not in normal.text().splitlines()[1]:
+        raise AssertionError("The breadcrumb is missing below the workspace tab")
     split = scene([str(source)], b"\x1bp:splitv\r", ("Frame probe body", "Second line"))
     if split.text().count("Frame probe body") != 2:
         raise AssertionError("The split did not draw both buffers")
@@ -53,6 +56,10 @@ def check(binary, root):
     image = workspace / "frame_probe.ppm"
     image.write_text("P3\n1 1\n255\n255 0 0\n")
     scene([str(image)], b"", ("frame_probe.ppm", "1x1"))
+    scene([str(source)], b"\x1bp:terminalnew\r", ("terminal probe output",),
+          phases=[(0, b"printf 'terminal probe %s\\n' output\r")])
+    scene([str(source)], b"\x1bp:debugpanel\r", ("Debug", "No debug session"))
+    scene([str(workspace)], b"", ("workspace", "frame_probe.txt"))
     telescope = scene([str(source)], b"\x05", ("frame_probe.txt", "Frame probe body"))
     if normal.cells == telescope.cells:
         raise AssertionError("The file finder did not change the screen")

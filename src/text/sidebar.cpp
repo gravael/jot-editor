@@ -561,9 +561,6 @@ void Editor::render_sidebar()
   if (w < 2 || h < 1)
     return;
 
-  // Hand the full panel model to a Lua UI handler when one is registered; it
-  // owns the frame, rail, header, rows and footer. The native paint below
-  // remains as the exact fallback when Lua is disabled.
   const int border_fg = sidebar_resize_dragging ? theme.fg_active_border : theme.fg_sidebar_border;
   const int rail_w =
       explorer_only() ? 0 : std::min(sidebar_activity_rail_width(), std::max(1, w - 1));
@@ -586,70 +583,11 @@ void Editor::render_sidebar()
   view.content_x = sidebar_content_x();
   view.content_w = std::max(0, w - view.content_x - 1);
 
-  auto emit_sidebar_view = [&]() -> bool
-  {
-    if (lua_api && lua_api->has_lua_ui_handler("sidebar"))
-    {
-      return lua_api->emit_sidebar(view);
-    }
-    return false;
-  };
-
-  for (int i = y; i < y + h; i++)
-  {
-    ui->draw_text(0, i, std::string(w, ' '), theme.fg_sidebar, theme.bg_sidebar);
-  }
-
-  // One line, and only where it delimits something: the right edge, where the
-  // panes sit. The top, left and bottom of the column are the screen's own edge
-  // or a background change against the status line, so nothing is inked there --
-  // the rule the panes follow (see pane_edges.h). It runs through every row,
-  // including the column's last one, because that row is a tree row: inking a
-  // bottom border over it was spending a file row on chrome. The Lua handler,
-  // which normally owns the surface, paints the same way.
-  for (int i = y; i < y + h; i++)
-  {
-    ui->draw_text(w - 1, i, "│", border_fg, theme.bg_sidebar, sidebar_resize_dragging);
-  }
-
-  auto draw_rail_item = [&](int row, const std::string &label, bool active)
-  {
-    if (row < 0 || row >= h)
-      return;
-    int fg = active ? theme.fg_sidebar_directory : theme.fg_comment;
-    // The panel's left border occupies column 0, so the activity rail lives
-    // one cell inside the frame.
-    ui->draw_text(1, y + row, std::string(std::max(0, rail_w - 2), ' '), fg, theme.bg_sidebar);
-    ui->draw_text(1, y + row, active ? "▌" : " ", fg, theme.bg_sidebar, active);
-    if (rail_w >= 3)
-    {
-      ui->draw_text(2, y + row, label, fg, theme.bg_sidebar, active);
-    }
-  };
-
-  if (!explorer_only())
-  {
-    draw_rail_item(1, "󰉋 ", active_sidebar_view == SIDEBAR_VIEW_EXPLORER);
-    // The git item launches the git panel (":gitpanel"), so its marker
-    // follows that panel rather than which sidebar view is showing.
-    draw_rail_item(3, " ", view.git_panel_active);
-    for (int i = y + 1; i < y + h; i++)
-    {
-      ui->draw_text(std::max(0, rail_w - 1), i, "│", theme.fg_sidebar_border, theme.bg_sidebar);
-    }
-  }
-
-  // Content lives inside the frame: at least column 1 (the left border)
-  // plus the activity rail when present. Geometry mirrors view.content_x /
-  // view.content_w set above so the Lua handler and native paint agree.
   const int content_x = view.content_x;
   const int content_w = view.content_w;
   if (content_w < 2)
   {
-    if (emit_sidebar_view())
-    {
-      return;
-    }
+    lua_api->emit_sidebar(view);
     return;
   }
 
@@ -703,8 +641,6 @@ void Editor::render_sidebar()
     view.header_x = content_x + 1;
     view.header_y = header_y;
     view.header_fg = theme.fg_sidebar_directory;
-    ui->draw_text(
-        content_x + 1, header_y, view.header, theme.fg_sidebar_directory, theme.bg_sidebar, true);
 
     if (!git_rows.empty())
     {
@@ -717,17 +653,17 @@ void Editor::render_sidebar()
     int max_scroll = std::max(0, (int)git_rows.size() - std::max(1, list_h));
     git_sidebar_scroll = std::clamp(git_sidebar_scroll, 0, max_scroll);
 
-    if (git_rows.empty())
+    if (git_rows.empty() && list_h > 0)
     {
-      std::string empty = has_git_repo() ? "No changes" : "Not a Git repo";
-      if (list_h > 0)
-      {
-        ui->draw_text(content_x + 1,
-                      list_y,
-                      truncate_cells(empty, std::max(0, content_w - 3)),
-                      theme.fg_comment,
-                      theme.bg_sidebar);
-      }
+      SidebarPanelRowView row;
+      row.x = content_x + 1;
+      row.y = list_y;
+      row.w = std::max(1, content_w - 2);
+      row.text_x = row.x;
+      row.text = has_git_repo() ? "No changes" : "Not a Git repo";
+      row.fg = theme.fg_comment;
+      row.bg = theme.bg_sidebar;
+      view.rows.push_back(std::move(row));
     }
     else
     {
@@ -746,8 +682,6 @@ void Editor::render_sidebar()
         {
           row_fg = git_colors.first;
           row_bg = git_colors.second;
-          ui->fill_rect(
-              {content_x, list_y + i, std::max(1, content_w - 1), 1}, " ", row_fg, row_bg);
         }
         if (selected)
         {
@@ -761,8 +695,6 @@ void Editor::render_sidebar()
             row_fg = theme.fg_sidebar_selected_inactive;
             row_bg = theme.bg_sidebar_selected_inactive;
           }
-          ui->draw_text(
-              content_x, list_y + i, std::string(std::max(0, content_w - 1), ' '), row_fg, row_bg);
         }
 
         std::string symbol = git_status_symbol(row.status);
@@ -770,13 +702,7 @@ void Editor::render_sidebar()
         {
           symbol = " ";
         }
-        ui->draw_text(content_x + 1, list_y + i, symbol, git_colors.first, row_bg, true);
         std::string label = " " + row.relative_path;
-        ui->draw_text(content_x + 3,
-                      list_y + i,
-                      truncate_cells(label, std::max(0, content_w - 5)),
-                      row_fg,
-                      row_bg);
 
         SidebarPanelRowView r;
         r.x = content_x;
@@ -814,13 +740,9 @@ void Editor::render_sidebar()
       view.footer_x = content_x + 1;
       view.footer_y = y + h - 1;
       view.footer_fg = theme.fg_comment;
-      ui->draw_text(content_x + 1, y + h - 1, view.footer, theme.fg_comment, theme.bg_sidebar);
     }
 
-    if (emit_sidebar_view())
-    {
-      return;
-    }
+    lua_api->emit_sidebar(view);
     return;
   }
 
@@ -851,9 +773,6 @@ void Editor::render_sidebar()
     view.header_bg = root_selected ? (explorer_focused ? theme.bg_sidebar_selected
                                                        : theme.bg_sidebar_selected_inactive)
                                    : theme.bg_sidebar;
-    ui->fill_rect(
-        {content_x, root_y, std::max(0, content_w - 1), 1}, " ", view.header_fg, view.header_bg);
-    ui->draw_text(content_x + 1, root_y, view.header, view.header_fg, view.header_bg, true);
   }
 
   int tree_y = root_y + 1;
@@ -883,7 +802,6 @@ void Editor::render_sidebar()
     empty_row.text_x = content_x + 1;
     empty_row.fg = theme.fg_sidebar;
     empty_row.bg = theme.bg_sidebar;
-    ui->draw_text(empty_row.text_x, empty_row.y, empty_row.text, empty_row.fg, empty_row.bg);
     view.rows.push_back(std::move(empty_row));
   }
 
@@ -918,8 +836,6 @@ void Editor::render_sidebar()
         row_fg = theme.fg_sidebar_selected_inactive;
         row_bg = theme.bg_sidebar_selected_inactive;
       }
-      ui->draw_text(
-          content_x, tree_y + i, std::string(std::max(0, content_w - 1), ' '), row_fg, row_bg);
     }
 
     const int border_x = w - 1;
@@ -998,14 +914,6 @@ void Editor::render_sidebar()
     int row_name_col = content_x + 1;
     int row_name_fg = row_fg;
     int row_name_bg = row_bg;
-    if (!row.guide.empty())
-    {
-      ui->draw_text(content_x + 1,
-                    tree_y + i,
-                    truncate_cells(row.guide, std::min(guide_cells, label_max)),
-                    theme.fg_comment,
-                    row_bg);
-    }
     if (editing_row)
     {
       sidebar_rename_visible_cells = std::max(0, label_max - guide_cells - 1);
@@ -1035,7 +943,6 @@ void Editor::render_sidebar()
         row_name_fg = row_bg;
         row_name_bg = row_fg;
       }
-      ui->draw_text(row_name_col, tree_y + i, row_name, row_name_fg, row_name_bg);
     }
     else if (colored_icon)
     {
@@ -1048,26 +955,6 @@ void Editor::render_sidebar()
       const int name_budget = std::max(0, label_max - guide_cells - glyph_cells - 1);
       row_name = truncate_cells(row.name, name_budget);
     }
-    else
-    {
-      // Label = guide + folder glyph + name: draw the remainder after the
-      // guides (which were painted above in the comment color).
-      std::string rest = row_label;
-      if (rest.size() >= row.guide.size() && rest.compare(0, row.guide.size(), row.guide) == 0)
-      {
-        rest = rest.substr(row.guide.size());
-      }
-      ui->draw_text(content_x + 1 + guide_cells, tree_y + i, rest, row_fg, row_bg, active_file);
-    }
-    if (colored_icon && !editing_row)
-    {
-      ui->draw_text(row_icon_col, tree_y + i, row_icon, row_icon_fg, row_bg);
-      if (!row_name.empty())
-      {
-        ui->draw_text(row_name_col, tree_y + i, row_name, row_fg, row_bg, active_file);
-      }
-    }
-
     SidebarPanelRowView r;
     r.x = content_x + 1;
     r.y = tree_y + i;
@@ -1090,31 +977,10 @@ void Editor::render_sidebar()
     r.text_x = colored_icon ? row_name_col : content_x + 1 + guide_cells;
     if (editing_row)
     {
-      // The Lua sidebar paints these rows itself: hand it the text being typed
-      // in the same place the native paint puts it, with no icon beside it, and
-      // the selected band under that text alone.
-      const int visible_cells = std::max(0, label_max - guide_cells - 1);
-      sidebar_rename_visible_start =
-          ui_cursor_window_start(sidebar_rename_input, sidebar_rename_cursor, visible_cells);
-      if (sidebar_rename_input.empty() && row.is_pending_creation)
-      {
-        r.text = truncate_cells(sidebar_inline_edit_mode == SidebarInlineEditMode::NewFolder
-                                    ? "Folder name"
-                                    : "File name",
-                                visible_cells);
-        r.fg = theme.fg_comment;
-      }
-      else
-      {
-        r.text = ui_take_cells(sidebar_rename_input.substr((size_t)sidebar_rename_visible_start),
-                               visible_cells);
-      }
-      r.text_x = content_x + 1 + guide_cells;
-      if (sidebar_rename_select_all)
-      {
-        r.fg = row_name_fg;
-        r.text_bg = row_name_bg;
-      }
+      r.text = row_name;
+      r.text_x = row_name_col;
+      r.fg = row_name_fg;
+      r.text_bg = row_name_bg;
     }
     if (!row.guide.empty())
     {
@@ -1167,13 +1033,9 @@ void Editor::render_sidebar()
     view.footer_x = content_x + 1;
     view.footer_y = y + h - 1;
     view.footer_fg = theme.fg_comment;
-    ui->draw_text(content_x + 1, y + h - 1, view.footer, theme.fg_comment, theme.bg_sidebar);
   }
 
-  if (emit_sidebar_view())
-  {
-    return;
-  }
+  lua_api->emit_sidebar(view);
 }
 
 void Editor::render_collapsed_sidebar_handle()
