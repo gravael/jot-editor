@@ -4,11 +4,9 @@
 
 #include "core/editor.h"
 #include "lua/api/api.h"
-#include "ui/components.h"
 #include "ui/text.h"
 #include <algorithm>
 #include <string>
-#include <vector>
 
 namespace
 {
@@ -101,80 +99,21 @@ void SearchController::render_panel()
 
   const PanelGeometry geo = panel_geometry();
 
-  // A registered Lua UI handler paints the search panel from this state; the
-  // native rect and row geometry stay the source of truth so the input caret
-  // (placed natively) lands on the Lua-drawn fields.
-  if (editor_.lua_api && editor_.lua_api->has_lua_ui_handler("search_panel"))
-  {
-    SearchView view;
-    view.x = geo.x;
-    view.y = geo.y;
-    view.w = geo.w;
-    view.h = geo.h;
-    view.query = query_;
-    view.replace_text = replace_text_;
-    view.replace_visible = replace_visible_;
-    view.focus_replace = replace_visible_ && focus_replace_;
-    view.case_sensitive = case_sensitive_;
-    view.whole_word = whole_word_;
-    view.regex = regex_;
-    view.scoped_to_selection = scoped_to_selection_;
-    view.count = geo.count;
-    if (editor_.lua_api->emit_search(view))
-    {
-      return;
-    }
-  }
-
-  UIRect rect = {geo.x, geo.y, geo.w, geo.h};
-  ui_draw_panel(*editor_.ui,
-                rect,
-                {editor_.theme.fg_command,
-                 editor_.theme.bg_command,
-                 editor_.theme.fg_panel_border,
-                 editor_.theme.bg_command});
-  ui_draw_panel_title(*editor_.ui,
-                      rect,
-                      scoped_to_selection_ ? " Find in Selection " : " Find ",
-                      editor_.theme.fg_command,
-                      editor_.theme.bg_command);
-
-  const bool replace_focus = replace_visible_ && focus_replace_;
-  auto draw_field = [&](int row_y, const std::string &label, const std::string &text, bool focused)
-  {
-    editor_.ui->draw_text(geo.x + 1, row_y, label, editor_.theme.fg_comment, editor_.theme.bg_command);
-    const int field_fg = focused ? editor_.theme.fg_selection : editor_.theme.fg_command;
-    const int field_bg = focused ? editor_.theme.bg_selection : editor_.theme.bg_command;
-    // Fill the field the whole width the hit-test and the caret use, so the
-    // focused field reads as an input box rather than a run of text.
-    editor_.ui->draw_text(geo.input_x, row_y, std::string((size_t)geo.input_w, ' '), field_fg, field_bg);
-    editor_.ui->draw_text(geo.input_x,
-                          row_y,
-                          ui_truncate_cells(text, geo.input_w),
-                          field_fg,
-                          field_bg,
-                          focused);
-  };
-
-  draw_field(geo.y + 1, "Find", query_, !replace_focus);
-  if (replace_visible_)
-  {
-    draw_field(geo.y + 2, "Replace", replace_text_, replace_focus);
-  }
-
-  // The cluster is right-aligned on the find row: comment for the count and the
-  // inactive buttons, accent for the live ones.
-  editor_.ui->draw_text(geo.cluster_x, geo.y + 1, geo.chips, editor_.theme.fg_comment, editor_.theme.bg_command);
-  for (const PanelGeometry::Chip &chip : geo.chip_hits)
-  {
-    if (!chip.on)
-      continue;
-    editor_.ui->draw_text(geo.cluster_x + chip.start,
-                          geo.y + 1,
-                          geo.chips.substr((size_t)chip.start, (size_t)chip.width),
-                          editor_.theme.fg_keyword,
-                          editor_.theme.bg_command);
-  }
+  SearchView view;
+  view.x = geo.x;
+  view.y = geo.y;
+  view.w = geo.w;
+  view.h = geo.h;
+  view.query = query_;
+  view.replace_text = replace_text_;
+  view.replace_visible = replace_visible_;
+  view.focus_replace = replace_visible_ && focus_replace_;
+  view.case_sensitive = case_sensitive_;
+  view.whole_word = whole_word_;
+  view.regex = regex_;
+  view.scoped_to_selection = scoped_to_selection_;
+  view.count = geo.count;
+  editor_.lua_api->emit_search(view);
 }
 
 void SearchController::place_cursor()

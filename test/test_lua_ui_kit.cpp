@@ -378,7 +378,8 @@ TEST_CASE("Bundled Lua UI kit renders surfaces from Lua")
   const std::string path = std::string(JOT_LUA_SOURCE_DIR) + "/features/ui.lua";
   REQUIRE(luaL_loadfile(L, path.c_str()) == LUA_OK);
   REQUIRE(lua_pcall(L, 0, 1, 0) == LUA_OK);
-  REQUIRE(lua_istable(L, 1));  REQUIRE( g.handler_count == 22 );
+  REQUIRE(lua_istable(L, 1));
+  REQUIRE(g.handler_count == 23);
   bool has_palette = false, has_quick_pick = false, has_popup = false;
   bool has_save = false, has_quit = false, has_ts = false;
   bool has_lsp = false, has_lsp_status = false, has_telescope = false;
@@ -1689,7 +1690,8 @@ TEST_CASE("Embedded Lua UI kit registers every handler from the binary copy")
   REQUIRE(luaL_loadbuffer(L, reinterpret_cast<const char *>(emb), emb_size, "embedded ui.lua")
           == LUA_OK);
   REQUIRE(lua_pcall(L, 0, 1, 0) == LUA_OK);
-  REQUIRE(lua_istable(L, 1));  REQUIRE( g.handler_count == 22 );
+  REQUIRE(lua_istable(L, 1));
+  REQUIRE(g.handler_count == 23);
 
   lua_close(L);
 }

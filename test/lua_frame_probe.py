@@ -31,12 +31,15 @@ def check(binary, root):
         if (not output.startswith("Last painted row")
                 or any(text not in output for text in expected)
                 or any(text in output for text in absent)):
-            raise AssertionError(f"Expected {expected!r}, missing {absent!r}\n{output}")
+            raise AssertionError(f"Expected {expected!r}, should omit {absent!r}\n{output}")
         return screen
 
     scene([], b"", ("Start", "Recent Folders"), ("Frame probe body",))
     normal = scene([str(source)], b"", ("Frame probe body", "Second line"))
     scene([str(source)], b"\x1bpzzxxqq", ('No matches for "zzxxqq"', ":zzxxqq"))
+    scene([str(source)], b"\x1bp:settings\r", ("Settings", "Search", "Frame probe body"))
+    scene([str(source)], b"\x06Second", ("Find", "Second", "1/1"))
+    scene([str(source)], b"\x1b[<2;12;3M", ("Copy", "Paste"))
     telescope = scene([str(source)], b"\x05", ("frame_probe.txt", "Frame probe body"))
     if normal.cells == telescope.cells:
         raise AssertionError("The file finder did not change the screen")

@@ -1,7 +1,6 @@
 // Menu bar, dropdowns, and the right-click context menu.
 #include "core/editor.h"
 #include "lua/api/api.h"
-#include "ui/components.h"
 #include "ui/text.h"
 #include <algorithm>
 #include <string>
@@ -22,63 +21,20 @@ void Editor::render_context_menu()
   if (y + h > ui->get_height())
     y = std::max(0, ui->get_height() - h);
 
-  // A registered Lua UI handler paints the menu from this state; the native
-  // rect (already clamped) is passed through so mouse hits stay aligned.
-  if (lua_api && lua_api->has_lua_ui_handler("context_menu"))
+  ContextMenuView view;
+  view.x = x;
+  view.y = y;
+  view.w = w;
+  view.h = h;
+  view.selected = context_menu_selected;
+  for (const auto &item : context_menu_items)
   {
-    ContextMenuView view;
-    view.x = x;
-    view.y = y;
-    view.w = w;
-    view.h = h;
-    view.selected = context_menu_selected;
-    for (const auto &item : context_menu_items)
-    {
-      ContextMenuItemView iv;
-      iv.label = item.label;
-      iv.enabled = item.enabled;
-      view.items.push_back(std::move(iv));
-    }
-    if (lua_api->emit_context_menu(view))
-    {
-      return;
-    }
+    ContextMenuItemView iv;
+    iv.label = item.label;
+    iv.enabled = item.enabled;
+    view.items.push_back(std::move(iv));
   }
-
-  // Same panel surface convention as the popup / palette / quick-pick.
-  const Theme panel_theme = [&]()
-  {
-    Theme t = theme;
-    t.bg_command = theme.bg_panel_border;
-    return t;
-  }();
-
-  UIRect rect = {x, y, w, h};
-  ui_draw_panel(
-      *ui,
-      rect,
-      {theme.fg_command, panel_theme.bg_command, theme.fg_panel_border, panel_theme.bg_command});
-
-  std::vector<UISelectableRow> rows;
-  rows.reserve(context_menu_items.size());
-  for (size_t i = 0; i < context_menu_items.size(); i++)
-  {
-    rows.push_back({context_menu_items[i].label,
-                    (int)i == context_menu_selected,
-                    context_menu_items[i].enabled});
-  }
-  ui_draw_selectable_rows(*ui,
-                          x + 1,
-                          y + 1,
-                          std::max(1, w - 2),
-                          std::max(0, h - 2),
-                          rows,
-                          {theme.fg_command,
-                           panel_theme.bg_command,
-                           theme.fg_selection,
-                           theme.bg_selection,
-                           theme.fg_comment,
-                           panel_theme.bg_command});
+  lua_api->emit_context_menu(view);
 }
 
 std::vector<Editor::MenuBarMenu> Editor::build_menu_bar_model() const
@@ -219,61 +175,19 @@ void Editor::render_menu_dropdown()
   int max_h = std::max(1, ui->get_height() - y - status_height);
   h = std::min(h, max_h);
 
-  // A registered Lua UI handler paints the dropdown from this state; the rect
-  // stays native so the bar highlight and mouse hover keep their hit regions.
-  if (lua_api && lua_api->has_lua_ui_handler("menu_dropdown"))
+  MenuDropdownView view;
+  view.menu_label = menu.label;
+  view.x = x;
+  view.y = y;
+  view.w = w;
+  view.h = h;
+  view.selected = menu_bar_selected;
+  for (const auto &item : menu.items)
   {
-    MenuDropdownView view;
-    view.menu_label = menu.label;
-    view.x = x;
-    view.y = y;
-    view.w = w;
-    view.h = h;
-    view.selected = menu_bar_selected;
-    for (const auto &item : menu.items)
-    {
-      MenuItemView iv;
-      iv.label = item.label;
-      iv.enabled = item.enabled;
-      view.items.push_back(std::move(iv));
-    }
-    if (lua_api->emit_menu_dropdown(view))
-    {
-      return;
-    }
+    MenuItemView iv;
+    iv.label = item.label;
+    iv.enabled = item.enabled;
+    view.items.push_back(std::move(iv));
   }
-
-  const Theme panel_theme = [&]()
-  {
-    Theme t = theme;
-    t.bg_command = theme.bg_panel_border;
-    return t;
-  }();
-
-  UIRect rect = {x, y, w, h};
-  ui_draw_panel(
-      *ui,
-      rect,
-      {theme.fg_command, panel_theme.bg_command, theme.fg_panel_border, panel_theme.bg_command});
-
-  std::vector<UISelectableRow> rows;
-  rows.reserve(menu.items.size());
-  for (int i = 0; i < (int)menu.items.size(); i++)
-  {
-    rows.push_back(
-        {menu.items[(size_t)i].label, i == menu_bar_selected, menu.items[(size_t)i].enabled});
-  }
-  ui_draw_selectable_rows(*ui,
-                          x + 1,
-                          y + 1,
-                          std::max(1, w - 2),
-                          std::max(0, h - 2),
-                          rows,
-                          {theme.fg_command,
-                           panel_theme.bg_command,
-                           theme.fg_selection,
-                           theme.bg_selection,
-                           theme.fg_comment,
-                           panel_theme.bg_command});
+  lua_api->emit_menu_dropdown(view);
 }
-

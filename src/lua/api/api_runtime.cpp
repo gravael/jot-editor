@@ -618,9 +618,13 @@ bool LuaAPI::load_ui_kit_runtime(lua_State *L)
     const bool ok = jot_lua::load_ui_kit_modules(L, embedded_only)
                     && load_bundled_lua_file(L, "features/ui.lua", "UI kit", embedded_only);
     loading_ui_handlers_ = nullptr;
-    if (ok && candidate.count("frame") && candidate.count("command_palette") && candidate.count("quick_pick")
-        && candidate.count("save_prompt") && candidate.count("rename_prompt")
-        && candidate.count("quit_prompt"))
+    constexpr const char *required_surfaces[] = {
+        "frame", "command_palette", "quick_pick", "save_prompt", "rename_prompt", "quit_prompt",
+        "home_screen", "context_menu", "menu_dropdown", "winbar_menu", "search_panel", "settings",
+        "telescope", "tree_sitter_status", "lsp_status",
+    };
+    if (ok && std::all_of(std::begin(required_surfaces), std::end(required_surfaces),
+                         [&](const char *name) { return candidate.count(name); }))
       return true;
     release(candidate);
     return false;

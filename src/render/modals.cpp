@@ -292,92 +292,26 @@ void Editor::render_tree_sitter_status_modal()
   // Modal overlay: dim the editor underneath (same as popup / LSP manager).
   ui->dim_rect({0, 0, screen_w, screen_h});
 
-  // Lua UI handler takes over rendering when registered; geometry is passed
-  // unchanged so wheel-scroll and click-outside-to-close keep working.
-  if (lua_api && lua_api->has_lua_ui_handler("tree_sitter_status"))
+  tree_sitter_status_scroll = std::clamp(tree_sitter_status_scroll, 0,
+      std::max(0, static_cast<int>(rows.size()) - std::max(0, h - 4)));
+  TsStatusView view;
+  view.scroll = tree_sitter_status_scroll;
+  view.hover = tree_sitter_status_hover_row;
+  view.x = x;
+  view.y = y;
+  view.w = w;
+  view.h = h;
+  view.rows.reserve(rows.size());
+  for (const auto &row : rows)
   {
-    TsStatusView view;
-    view.scroll = tree_sitter_status_scroll;
-    view.hover = tree_sitter_status_hover_row;
-    view.x = x;
-    view.y = y;
-    view.w = w;
-    view.h = h;
-    view.rows.reserve(rows.size());
-    for (const auto &row : rows)
-    {
-      TsStatusRowView v;
-      v.section = !row.section.empty();
-      v.label = v.section ? row.section : row.language;
-      v.detail = row.detail;
-      v.color = row.color;
-      view.rows.push_back(std::move(v));
-    }
-    if (lua_api->emit_tree_sitter_status(view))
-    {
-      return;
-    }
+    TsStatusRowView v;
+    v.section = !row.section.empty();
+    v.label = v.section ? row.section : row.language;
+    v.detail = row.detail;
+    v.color = row.color;
+    view.rows.push_back(std::move(v));
   }
-
-  // Same panel surface convention as the popup / LSP manager / palette.
-  const Theme panel_theme = [&]()
-  {
-    Theme t = theme;
-    t.bg_command = theme.bg_panel_border;
-    return t;
-  }();
-
-  UIRect rect = {x, y, w, h};
-  ui_draw_panel(
-      *ui,
-      rect,
-      {theme.fg_command, panel_theme.bg_command, theme.fg_panel_border, panel_theme.bg_command});
-  ui_draw_panel_title(*ui, rect, " Tree-sitter", theme.fg_command, panel_theme.bg_command);
-
-  int list_h = std::max(0, h - 4);
-  int max_scroll = std::max(0, (int)rows.size() - list_h);
-  tree_sitter_status_scroll = std::clamp(tree_sitter_status_scroll, 0, max_scroll);
-
-  int lang_w = std::max(12, std::min(24, w / 3));
-  for (int i = 0; i < list_h; i++)
-  {
-    int idx = tree_sitter_status_scroll + i;
-    if (idx < 0 || idx >= (int)rows.size())
-    {
-      break;
-    }
-    const auto &row = rows[idx];
-    int row_y = y + 2 + i;
-    if (!row.section.empty())
-    {
-      std::string title = row.section + " (" + row.detail + ")";
-      ui->draw_text(x + 1,
-                    row_y,
-                    ui_truncate_cells(title, w - 2),
-                    theme.fg_comment,
-                    panel_theme.bg_command,
-                    true);
-      continue;
-    }
-    std::string lang = ui_truncate_cells(row.language, lang_w);
-    std::string detail = ui_truncate_cells(row.detail, w - lang_w - 5);
-    // Language names must stay readable on the flat panel background. The
-    // status chip colors (fg_status_info / fg_status_warning) default to 0
-    // (black) when a theme does not define them, which is invisible here, so
-    // fall back to the panel text color instead of trusting row.color.
-    int name_fg = row.color != 0 ? row.color : theme.fg_command;
-    ui->draw_text(x + 2, row_y, lang, name_fg, panel_theme.bg_command, true);
-    ui->draw_text(x + 2 + lang_w, row_y, detail, theme.fg_comment, panel_theme.bg_command);
-  }
-
-  std::string footer = "Esc close  Up/Down scroll";
-  if (max_scroll > 0)
-  {
-    footer +=
-        "  " + std::to_string(tree_sitter_status_scroll + 1) + "/" + std::to_string(max_scroll + 1);
-  }
-  ui_draw_footer(
-      *ui, rect, ui_truncate_cells(footer, w - 2), theme.fg_comment, panel_theme.bg_command);
+  lua_api->emit_tree_sitter_status(view);
 }
 
 void Editor::render_lsp_status_modal()
@@ -492,82 +426,24 @@ void Editor::render_lsp_status_modal()
 
   ui->dim_rect({0, 0, screen_w, screen_h});
 
-  if (lua_api && lua_api->has_lua_ui_handler("lsp_status"))
+  lsp_status_scroll = std::clamp(lsp_status_scroll, 0,
+      std::max(0, static_cast<int>(rows.size()) - std::max(0, h - 4)));
+  TsStatusView view;
+  view.scroll = lsp_status_scroll;
+  view.hover = lsp_status_hover_row;
+  view.x = x;
+  view.y = y;
+  view.w = w;
+  view.h = h;
+  view.rows.reserve(rows.size());
+  for (const auto &row : rows)
   {
-    TsStatusView view;
-    view.scroll = lsp_status_scroll;
-    view.hover = lsp_status_hover_row;
-    view.x = x;
-    view.y = y;
-    view.w = w;
-    view.h = h;
-    view.rows.reserve(rows.size());
-    for (const auto &row : rows)
-    {
-      TsStatusRowView v;
-      v.section = !row.section.empty();
-      v.label = v.section ? row.section : row.language;
-      v.detail = row.detail;
-      v.color = row.color;
-      view.rows.push_back(std::move(v));
-    }
-    if (lua_api->emit_lsp_status(view))
-    {
-      return;
-    }
+    TsStatusRowView v;
+    v.section = !row.section.empty();
+    v.label = v.section ? row.section : row.language;
+    v.detail = row.detail;
+    v.color = row.color;
+    view.rows.push_back(std::move(v));
   }
-
-  const Theme panel_theme = [&]()
-  {
-    Theme t = theme;
-    t.bg_command = theme.bg_panel_border;
-    return t;
-  }();
-
-  UIRect rect = {x, y, w, h};
-  ui_draw_panel(*ui,
-                rect,
-                {theme.fg_command, panel_theme.bg_command, theme.fg_panel_border,
-                 panel_theme.bg_command});
-  ui_draw_panel_title(*ui, rect, " LSP", theme.fg_command, panel_theme.bg_command);
-
-  int list_h = std::max(0, h - 4);
-  int max_scroll = std::max(0, (int)rows.size() - list_h);
-  lsp_status_scroll = std::clamp(lsp_status_scroll, 0, max_scroll);
-
-  int lang_w = std::max(12, std::min(24, w / 3));
-  for (int i = 0; i < list_h; i++)
-  {
-    int idx = lsp_status_scroll + i;
-    if (idx < 0 || idx >= (int)rows.size())
-    {
-      break;
-    }
-    const auto &row = rows[idx];
-    int row_y = y + 2 + i;
-    if (!row.section.empty())
-    {
-      std::string title = row.section + " (" + row.detail + ")";
-      ui->draw_text(x + 1,
-                    row_y,
-                    ui_truncate_cells(title, w - 2),
-                    theme.fg_comment,
-                    panel_theme.bg_command,
-                    true);
-      continue;
-    }
-    std::string lang = ui_truncate_cells(row.language, lang_w);
-    std::string detail = ui_truncate_cells(row.detail, w - lang_w - 5);
-    int name_fg = row.color != 0 ? row.color : theme.fg_command;
-    ui->draw_text(x + 2, row_y, lang, name_fg, panel_theme.bg_command, true);
-    ui->draw_text(x + 2 + lang_w, row_y, detail, theme.fg_comment, panel_theme.bg_command);
-  }
-
-  std::string footer = "Esc close  Up/Down scroll";
-  if (max_scroll > 0)
-  {
-    footer += "  " + std::to_string(lsp_status_scroll + 1) + "/" + std::to_string(max_scroll + 1);
-  }
-  ui_draw_footer(*ui, rect, ui_truncate_cells(footer, w - 2), theme.fg_comment, panel_theme.bg_command);
+  lua_api->emit_lsp_status(view);
 }
-

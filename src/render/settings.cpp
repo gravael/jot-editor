@@ -8,8 +8,6 @@
 // what was drawn and the Lua surface paints into those same rects.
 #include "core/editor.h"
 #include "lua/api/api.h"
-#include "render/ui_internal.h"
-#include "ui/components.h"
 #include "ui/text.h"
 
 #include <algorithm>
@@ -211,247 +209,76 @@ void Editor::render_settings_menu()
       settings_dropdown_scroll = settings_dropdown_index - rows + 1;
   }
 
-  // A registered Lua UI handler takes over rendering (the panel then paints as a
-  // float over the modal scrim); the layout and hit rects above are shared by
-  // both paths.
-  if (lua_api && lua_api->has_lua_ui_handler("settings"))
-  {
-    SettingsView view;
-    view.x = x;
-    view.y = y;
-    view.w = w;
-    view.h = h;
-    view.selected = settings_selected;
-    view.scroll = settings_scroll;
-    view.all_count = (int)settings_entries.size();
-    view.match_count = match_count;
-    view.query = settings_query;
-    view.search_x = x + 2;
-    view.search_y = search_y;
-    view.items.reserve((size_t)list_h);
-    for (int row = 0; row < list_h; row++)
-    {
-      const int display = settings_scroll + row;
-      if (display < 0 || display >= row_count)
-        break;
-      const SettingsRow &r = settings_rows[(size_t)display];
-      SettingsItemView item;
-      if (r.entry_pos < 0)
-      {
-        // A section header is an item like any other row, so the surface
-        // paints exactly the window it was handed.
-        item.header = true;
-        item.label = r.header;
-        view.items.push_back(std::move(item));
-        continue;
-      }
-      const SettingsEntry &e = settings_entries[(size_t)settings_filtered[(size_t)r.entry_pos]];
-      item.label = e.label;
-      item.value = value_display(e);
-      item.type = e.type == SettingsEntry::Type::Bool
-                      ? "bool"
-                      : (e.type == SettingsEntry::Type::Int
-                             ? "int"
-                             : (e.type == SettingsEntry::Type::Enum ? "enum" : "string"));
-      item.selected = r.entry_pos == settings_selected;
-      item.editing = e.editing;
-      item.edit_input = e.edit_input;
-      item.options = e.options;
-      item.option_index = -1;
-      for (int i = 0; i < (int)e.options.size(); i++)
-      {
-        if (e.options[(size_t)i] == e.value)
-        {
-          item.option_index = i;
-          break;
-        }
-      }
-      item.value_x = e.value_x;
-      item.value_w = e.value_w;
-      item.step_down_x = e.step_down_x;
-      item.step_up_x = e.step_up_x;
-      item.row_y = e.row_y;
-      view.items.push_back(std::move(item));
-    }
-    if (dropdown_row)
-    {
-      view.dropdown_open = true;
-      view.dropdown_x = settings_dropdown_x;
-      view.dropdown_y = settings_dropdown_y;
-      view.dropdown_w = settings_dropdown_w;
-      view.dropdown_h = settings_dropdown_h;
-      view.dropdown_index = settings_dropdown_index;
-      view.dropdown_scroll = settings_dropdown_scroll;
-      view.dropdown_options = dropdown_row->options;
-      view.dropdown_value = dropdown_row->value;
-    }
-    lua_api->emit_settings(view);
-    return;
-  }
-
-  const Theme panel_theme = [&]()
-  {
-    Theme t = theme;
-    t.bg_command = theme.bg_panel_border;
-    return t;
-  }();
-
-  UIRect rect = {x, y, w, h};
-  ui_draw_panel(
-      *ui, rect,
-      {theme.fg_command, panel_theme.bg_command, theme.fg_panel_border, panel_theme.bg_command});
-  ui_draw_panel_title(*ui, rect, ui_truncate_cells(" Settings", w - 2), theme.fg_command,
-                      panel_theme.bg_command);
-
-  ui->draw_text(std::max(x + 1, x + w - 12),
-                y,
-                match_count == (int)settings_entries.size()
-                    ? std::to_string(settings_entries.size()) + " keys"
-                    : std::to_string(match_count) + "/"
-                          + std::to_string(settings_entries.size()),
-                theme.fg_comment,
-                panel_theme.bg_command);
-
-  // --- Search bar: a prompt mark, the query (or what to type), and the match
-  // count against the right edge once a query is actually narrowing the list.
-  ui->fill_rect({x + 1, search_y, std::max(1, w - 2), 1},
-                " ",
-                theme.fg_command,
-                panel_theme.bg_command);
-  ui->draw_text(x + 2, search_y, ">", theme.fg_comment, panel_theme.bg_command);
-  if (settings_query.empty())
-  {
-    ui->draw_text(x + 4,
-                  search_y,
-                  truncate("Search " + std::to_string(settings_entries.size()) + " settings",
-                           w - 8),
-                  theme.fg_comment,
-                  panel_theme.bg_command);
-  }
-  else
-  {
-    const std::string count = std::to_string(match_count) + "/"
-                              + std::to_string(settings_entries.size());
-    const int count_x = x + w - 3 - (int)ui_cell_count(count);
-    ui->draw_text(x + 4,
-                  search_y,
-                  truncate(settings_query, std::max(1, count_x - x - 6)),
-                  theme.fg_keyword,
-                  panel_theme.bg_command);
-    ui->draw_text(count_x, search_y, count, theme.fg_comment, panel_theme.bg_command);
-  }
-
-  if (match_count == 0)
-    ui->draw_text(x + 3, list_y, "No settings match", theme.fg_comment, panel_theme.bg_command);
-
-  // Divider between the search bar and the list.
-  ui->fill_rect(
-      {x + 1, y + 2, std::max(1, w - 2), 1}, "─", theme.fg_panel_border, panel_theme.bg_command);
-
+  SettingsView view;
+  view.x = x;
+  view.y = y;
+  view.w = w;
+  view.h = h;
+  view.selected = settings_selected;
+  view.scroll = settings_scroll;
+  view.all_count = (int)settings_entries.size();
+  view.match_count = match_count;
+  view.query = settings_query;
+  view.search_x = x + 2;
+  view.search_y = search_y;
+  view.items.reserve((size_t)list_h);
   for (int row = 0; row < list_h; row++)
   {
     const int display = settings_scroll + row;
     if (display < 0 || display >= row_count)
       break;
     const SettingsRow &r = settings_rows[(size_t)display];
+    SettingsItemView item;
     if (r.entry_pos < 0)
     {
-      // A section header: no chevron, no value, no row emphasis, just the
-      // group's name in the panel's quiet ink on the label column.
-      ui->fill_rect(
-          {x + 1, list_y + row, std::max(1, w - 2), 1}, " ", theme.fg_comment, panel_theme.bg_command);
-      ui->draw_text(x + 2,
-                    list_y + row,
-                    truncate(r.header, std::max(1, w - 4)),
-                    theme.fg_comment,
-                    panel_theme.bg_command);
+      // A section header is an item like any other row, so the surface
+      // paints exactly the window it was handed.
+      item.header = true;
+      item.label = r.header;
+      view.items.push_back(std::move(item));
       continue;
     }
-    SettingsEntry &e = settings_entries[(size_t)settings_filtered[(size_t)r.entry_pos]];
-
-    const bool selected = r.entry_pos == settings_selected;
-    const int fg = selected ? theme.fg_selection : theme.fg_command;
-    const int bg = selected ? theme.bg_selection : panel_theme.bg_command;
-    ui->fill_rect({e.row_x, e.row_y, e.row_w, 1}, " ", fg, bg);
-    if (selected)
-      // Nerd Font chevron (nf-fa-chevron-right) marks the selected row.
-      ui->draw_text(e.row_x, e.row_y, "\uF054", theme.fg_selection, bg);
-
-    ui->draw_text(e.row_x + 1, e.row_y, truncate(e.label, key_w - 3), fg, bg);
-
-    if (selected && e.editing)
+    const SettingsEntry &e = settings_entries[(size_t)settings_filtered[(size_t)r.entry_pos]];
+    item.label = e.label;
+    item.value = value_display(e);
+    item.type = e.type == SettingsEntry::Type::Bool
+                    ? "bool"
+                    : (e.type == SettingsEntry::Type::Int
+                           ? "int"
+                           : (e.type == SettingsEntry::Type::Enum ? "enum" : "string"));
+    item.selected = r.entry_pos == settings_selected;
+    item.editing = e.editing;
+    item.edit_input = e.edit_input;
+    item.options = e.options;
+    item.option_index = -1;
+    for (int i = 0; i < (int)e.options.size(); i++)
     {
-      // Inline edit: show the input text on the selected row with a "> "
-      // prompt (the text cursor is placed by place_settings_cursor).
-      std::string input = "> " + e.edit_input;
-      ui->draw_text(e.value_x, e.row_y, truncate(input, e.value_w), theme.fg_selection, bg);
-      continue;
+      if (e.options[(size_t)i] == e.value)
+      {
+        item.option_index = i;
+        break;
+      }
     }
-
-    const std::string val = value_display(e);
-    // An "off" toggle reads as inert, an "on" one as live; on the selection
-    // bar both take the selection's ink so they stay legible.
-    const int val_fg = selected ? theme.fg_selection
-                                : (e.type == SettingsEntry::Type::Bool && e.value != "true"
-                                       ? theme.fg_comment
-                                       : theme.fg_keyword);
-    ui->draw_text(e.value_x, e.row_y, truncate(val, e.value_w), val_fg, bg);
-    // The cycling chevrons / steppers, in the row's own ink so they read on
-    // the selection bar (where the accent colour can vanish into the fill).
-    const int grip_fg = selected ? theme.fg_selection : theme.fg_comment;
-    if (e.type == SettingsEntry::Type::Enum && e.step_down_x >= 0)
-    {
-      ui->draw_text(e.step_down_x, e.row_y, "\u2039", grip_fg, bg);
-      ui->draw_text(e.step_up_x, e.row_y, "\u203A", grip_fg, bg);
-    }
-    else if (e.type == SettingsEntry::Type::Int && e.step_down_x >= 0)
-    {
-      ui->draw_text(e.step_down_x, e.row_y, "\uF068", grip_fg, bg);
-      ui->draw_text(e.step_up_x, e.row_y, "\uF067", grip_fg, bg);
-    }
+    item.value_x = e.value_x;
+    item.value_w = e.value_w;
+    item.step_down_x = e.step_down_x;
+    item.step_up_x = e.step_up_x;
+    item.row_y = e.row_y;
+    view.items.push_back(std::move(item));
   }
-
-  // --- The choices drop-down, over the list it belongs to.
   if (dropdown_row)
   {
-    UIRect box = {settings_dropdown_x,
-                  settings_dropdown_y,
-                  settings_dropdown_w,
-                  settings_dropdown_h};
-    ui_draw_panel(
-        *ui, box,
-        {theme.fg_command, panel_theme.bg_command, theme.fg_active_border, panel_theme.bg_command});
-    const int rows = settings_dropdown_h - 2;
-    for (int i = 0; i < rows; i++)
-    {
-      const int option = settings_dropdown_scroll + i;
-      if (option < 0 || option >= (int)dropdown_row->options.size())
-        break;
-      const bool cursor = option == settings_dropdown_index;
-      const bool current = dropdown_row->options[(size_t)option] == dropdown_row->value;
-      const int row_y = settings_dropdown_y + 1 + i;
-      const int row_fg = cursor ? theme.fg_selection : theme.fg_command;
-      const int row_bg = cursor ? theme.bg_selection : panel_theme.bg_command;
-      ui->fill_rect({settings_dropdown_x + 1, row_y, settings_dropdown_w - 2, 1}, " ", row_fg, row_bg);
-      if (current)
-        // nf-fa-check on the value in force, so the list says both what the
-        // choices are and which one the config currently holds.
-        ui->draw_text(settings_dropdown_x + 1, row_y, "\uF00C", cursor ? theme.fg_selection
-                                                                      : theme.fg_keyword,
-                      row_bg);
-      ui->draw_text(settings_dropdown_x + 3,
-                    row_y,
-                    truncate(dropdown_row->options[(size_t)option], settings_dropdown_w - 4),
-                    row_fg,
-                    row_bg);
-    }
+    view.dropdown_open = true;
+    view.dropdown_x = settings_dropdown_x;
+    view.dropdown_y = settings_dropdown_y;
+    view.dropdown_w = settings_dropdown_w;
+    view.dropdown_h = settings_dropdown_h;
+    view.dropdown_index = settings_dropdown_index;
+    view.dropdown_scroll = settings_dropdown_scroll;
+    view.dropdown_options = dropdown_row->options;
+    view.dropdown_value = dropdown_row->value;
   }
-
-  // The footer row keeps its background but no longer spells out the bindings.
-  ui->fill_rect({rect.x + 1, rect.y + rect.h - 1, std::max(1, rect.w - 2), 1},
-                " ",
-                theme.fg_comment,
-                panel_theme.bg_command);
+  lua_api->emit_settings(view);
 }
 
 void Editor::place_settings_cursor()

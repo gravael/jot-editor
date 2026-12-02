@@ -899,71 +899,19 @@ void Editor::render_winbar_menu()
     return;
   }
 
-  // A registered Lua handler paints every level from this state; the rects stay
-  // native so mouse hits keep landing on the rows the handler drew.
-  if (lua_api && lua_api->has_lua_ui_handler("winbar_menu"))
-  {
-    WinbarMenuView view;
-    for (const WinbarMenuLevel &menu : winbar_menus)
-    {
-      WinbarMenuLevelView level;
-      level.x = menu.x;
-      level.y = menu.y;
-      level.w = menu.w;
-      level.h = menu.h;
-      level.title = menu.title;
-      level.selected = menu.selected;
-      level.scroll = menu.scroll;
-      level.total = (int)menu.entries.size();
-      const int rows = std::max(1, menu.h - 2);
-      for (int i = 0; i < rows; i++)
-      {
-        const int index = menu.scroll + i;
-        if (index < 0 || index >= (int)menu.entries.size())
-        {
-          break;
-        }
-        const Winbar::Entry &entry = menu.entries[(size_t)index];
-        WinbarMenuEntryView row;
-        row.label = entry.label;
-        row.icon = entry.icon;
-        row.kind = entry.kind;
-        row.is_dir = entry.is_dir;
-        row.current = entry.current;
-        row.index = index;
-        level.entries.push_back(std::move(row));
-      }
-      view.levels.push_back(std::move(level));
-    }
-    if (lua_api->emit_winbar_menu(view))
-    {
-      return;
-    }
-  }
-
-  // Same panel surface convention as the context menu and the menu bar's
-  // drop-down: a raised box in the panel color, the title on the top border.
-  const Theme panel_theme = [&]()
-  {
-    Theme t = theme;
-    t.bg_command = theme.bg_panel_border;
-    return t;
-  }();
-
+  WinbarMenuView view;
   for (const WinbarMenuLevel &menu : winbar_menus)
   {
+    WinbarMenuLevelView level;
+    level.x = menu.x;
+    level.y = menu.y;
+    level.w = menu.w;
+    level.h = menu.h;
+    level.title = menu.title;
+    level.selected = menu.selected;
+    level.scroll = menu.scroll;
+    level.total = (int)menu.entries.size();
     const int rows = std::max(1, menu.h - 2);
-    UIRect rect = {menu.x, menu.y, menu.w, menu.h};
-    ui_draw_panel(
-        *ui,
-        rect,
-        {theme.fg_winbar, panel_theme.bg_command, theme.fg_panel_border, panel_theme.bg_command});
-    ui_draw_panel_title(
-        *ui, rect, " " + menu.title + " ", theme.fg_winbar_crumb, panel_theme.bg_command);
-
-    const int inner_w = std::max(1, menu.w - 2);
-    std::vector<UISelectableRow> out;
-    out.reserve((size_t)rows);
     for (int i = 0; i < rows; i++)
     {
       const int index = menu.scroll + i;
@@ -972,44 +920,16 @@ void Editor::render_winbar_menu()
         break;
       }
       const Winbar::Entry &entry = menu.entries[(size_t)index];
-      // A folder row keeps its last two cells for the chevron, so a long name
-      // is trimmed rather than drawn under the glyph.
-      const std::string text = entry.is_dir ? ellipsize_middle(entry_text(entry), std::max(1, inner_w - 2))
-                                            : entry_text(entry);
-      out.push_back({text, index == menu.selected, true});
+      WinbarMenuEntryView row;
+      row.label = entry.label;
+      row.icon = entry.icon;
+      row.kind = entry.kind;
+      row.is_dir = entry.is_dir;
+      row.current = entry.current;
+      row.index = index;
+      level.entries.push_back(std::move(row));
     }
-    ui_draw_selectable_rows(*ui,
-                            menu.x + 1,
-                            menu.y + 1,
-                            inner_w,
-                            rows,
-                            out,
-                            {theme.fg_winbar,
-                             panel_theme.bg_command,
-                             theme.fg_selection,
-                             theme.bg_selection,
-                             theme.fg_comment,
-                             panel_theme.bg_command});
-
-    // The chevron on the right edge of every folder row: the glyph that says
-    // the row opens another panel beside this one.
-    for (int i = 0; i < rows; i++)
-    {
-      const int index = menu.scroll + i;
-      if (index < 0 || index >= (int)menu.entries.size())
-      {
-        break;
-      }
-      if (!menu.entries[(size_t)index].is_dir)
-      {
-        continue;
-      }
-      const bool selected = index == menu.selected;
-      ui->draw_text(menu.x + std::max(1, menu.w - 3),
-                    menu.y + 1 + i,
-                    kChevronGlyph,
-                    selected ? theme.fg_selection : theme.fg_winbar_crumb,
-                    selected ? theme.bg_selection : panel_theme.bg_command);
-    }
+    view.levels.push_back(std::move(level));
   }
+  lua_api->emit_winbar_menu(view);
 }

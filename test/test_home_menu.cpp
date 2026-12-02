@@ -212,7 +212,6 @@ TEST_CASE("Home screen owns the frame: the explorer float is torn down", "[jot]"
 TEST_CASE("The home header stays compact and the lists adapt to window width", "[jot]")
 {
   Editor &e = probe_editor();
-  e.clear_lua_ui_handler_for_test("home_screen");
   e.set_home_menu_visible(true);
   e.apply_resize_for_test(120, 32);
   e.render_for_test();
