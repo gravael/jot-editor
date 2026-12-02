@@ -317,6 +317,8 @@ public:
   void emit_minimap(int x, int y, int w, int h, int buffer_id);
   void emit_tabs(const FileTabLayout &layout, int drop_x, bool dragging);
   void emit_tabs(const PaneTabLayout &layout, int y, int drop_x, bool dragging);
+  void emit_minibuffer();
+  void emit_image_view(int x, int y, int w, int h);
   bool emit_lua_ui(const std::string &name,
                    const std::function<void(lua_State *, int)> &fill_payload);
   bool emit_lua_ui_close(const std::string &name);

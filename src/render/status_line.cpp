@@ -65,80 +65,6 @@ namespace
     int symbol_fg = -1;
   };
 
-  int status_layout_width(const std::vector<StatusSegment> &segments)
-  {
-    if (segments.empty())
-      return 0;
-    int width = 0;
-    for (const auto &segment : segments)
-    {
-      width += ui_cell_count(segment.symbol) + ui_cell_count(segment.text);
-    }
-    width += std::max(0, (int)segments.size() - 1);
-    return width;
-  }
-
-  void status_drop_optional_to_fit(std::vector<StatusSegment> &segments, int max_w)
-  {
-    while (status_layout_width(segments) > max_w)
-    {
-      auto removable = segments.end();
-      for (auto it = segments.begin(); it != segments.end(); ++it)
-      {
-        if (!it->optional)
-          continue;
-        if (removable == segments.end() || it->priority < removable->priority)
-        {
-          removable = it;
-        }
-      }
-      if (removable == segments.end())
-        break;
-      segments.erase(removable);
-    }
-  }
-
-  void status_draw_clipped(
-      UI *ui, int x, int y, int w, const std::string &text, int fg, int bg, bool bold = false)
-  {
-    if (w <= 0)
-      return;
-    ui->draw_text(x, y, ui_take_cells(text, w), fg, bg, bold);
-  }
-
-    int status_draw_segmented_at(
-        UI *ui, int x, int y, int w, const std::vector<StatusSegment> &segments)
-    {
-      int pos = x;
-      const int end = x + std::max(0, w);
-      for (size_t i = 0; i < segments.size() && pos < end; i++)
-      {
-        const auto &segment = segments[i];
-        const int remaining = end - pos;
-        // Symbol first (own color, survives truncation), then the label.
-        if (!segment.symbol.empty() && pos < end)
-        {
-          std::string symbol = ui_take_cells(segment.symbol, remaining);
-          int sf = segment.symbol_fg >= 0 ? segment.symbol_fg : segment.fg;
-          ui->draw_text(pos, y, symbol, sf, segment.bg, segment.bold);
-          pos += ui_cell_count(symbol);
-        }
-        if (pos < end)
-        {
-          std::string text = ui_take_cells(segment.text, end - pos);
-          ui->draw_text(pos, y, text, segment.fg, segment.bg, segment.bold);
-          pos += ui_cell_count(text);
-        }
-  
-        if (pos < end && i + 1 < segments.size())
-        {
-          ui->draw_text(pos, y, "", segment.bg, segments[i + 1].bg, true);
-          pos++;
-        }
-      }
-      return pos;
-    }
-  
 } // namespace
 
 // The bar carries two labels that move on their own: the local clock and the
@@ -596,118 +522,28 @@ void Editor::render_status_line()
         {"  " + message, theme.fg_status_message, theme.bg_status, true, false, 95});
   }
 
-  // Hand the raw model to a Lua UI handler when one is registered; it owns
-  // layout, drop-to-fit and painting. Native fallback below keeps the exact
-  // same behavior when Lua is disabled or no handler exists.
-  if (lua_api && lua_api->has_lua_ui_handler("status_line"))
+  StatusView view;
+  view.x = content_x;
+  view.y = y;
+  view.w = content_w;
+  view.h = status_height;
+  view.message = message;
+  view.context = status_context_label;
+  view.has_selection = (!show_home_menu && active_buf && active_buf->selection.active);
+  if (view.has_selection)
   {
-    StatusView view;
-    view.x = content_x;
-    view.y = y;
-    view.w = content_w;
-    view.h = status_height;
-    view.message = message;
-    view.context = status_context_label;
-    view.has_selection = (!show_home_menu && active_buf && active_buf->selection.active);
-    if (view.has_selection)
-    {
-      view.sel_lines = std::abs(active_buf->selection.end.y - active_buf->selection.start.y) + 1;
-      view.sel_cols = std::abs(active_buf->selection.end.x - active_buf->selection.start.x);
-    }
-    for (const auto &s : left_segments)
-    {
-      view.segments.push_back(
-          {s.text, s.fg, s.bg, s.bold, s.optional, s.priority, "left", s.symbol, s.symbol_fg});
-    }
-    for (const auto &s : right_segments)
-    {
-      view.segments.push_back(
-          {s.text, s.fg, s.bg, s.bold, s.optional, s.priority, "right", s.symbol, s.symbol_fg});
-    }
-    if (lua_api->emit_status(view))
-    {
-      return;
-    }
+    view.sel_lines = std::abs(active_buf->selection.end.y - active_buf->selection.start.y) + 1;
+    view.sel_cols = std::abs(active_buf->selection.end.x - active_buf->selection.start.x);
   }
-
-  const int min_gap = content_w >= 40 ? 2 : 1;
-  // Both sides share one budget; social chrome must yield before language tooling.
-  while (status_layout_width(left_segments) + status_layout_width(right_segments) + min_gap
-         > content_w)
+  for (const auto &s : left_segments)
   {
-    std::vector<StatusSegment> *owner = nullptr;
-    size_t index = 0;
-    for (auto *segments : {&left_segments, &right_segments})
-    {
-      for (size_t i = 0; i < segments->size(); ++i)
-      {
-        if ((*segments)[i].optional
-            && (!owner || (*segments)[i].priority < (*owner)[index].priority))
-        {
-          owner = segments;
-          index = i;
-        }
-      }
-    }
-    if (!owner)
-      break;
-    owner->erase(owner->begin() + index);
+    view.segments.push_back(
+        {s.text, s.fg, s.bg, s.bold, s.optional, s.priority, "left", s.symbol, s.symbol_fg});
   }
-  int right_w = status_layout_width(right_segments);
-  int left_budget = std::max(0, content_w - right_w - (right_w > 0 ? min_gap : 0));
-  status_drop_optional_to_fit(left_segments, left_budget);
-
-  if (status_layout_width(left_segments) > left_budget && left_segments.size() > 2)
+  for (const auto &s : right_segments)
   {
-    auto logo = std::find_if(left_segments.begin(),
-                             left_segments.end(),
-                             [](const StatusSegment &segment)
-                             { return segment.text.find("jot") != std::string::npos; });
-    if (logo != left_segments.end())
-    {
-      left_segments.erase(logo);
-    }
+    view.segments.push_back(
+        {s.text, s.fg, s.bg, s.bold, s.optional, s.priority, "right", s.symbol, s.symbol_fg});
   }
-
-  if (status_layout_width(left_segments) > left_budget && left_segments.size() > 2)
-  {
-    int excess = status_layout_width(left_segments) - left_budget;
-    size_t file_index = 0;
-    for (size_t i = 0; i < left_segments.size(); i++)
-    {
-      if (left_segments[i].text.find(file_label) != std::string::npos)
-      {
-        file_index = i;
-        break;
-      }
-    }
-    StatusSegment &file_segment = left_segments[file_index];
-    int target = std::max(4, ui_cell_count(file_segment.text) - excess);
-    file_segment.text = ui_truncate_cells(file_segment.text, target);
-  }
-
-  while (status_layout_width(left_segments) > left_budget && !left_segments.empty())
-  {
-    StatusSegment &last = left_segments.back();
-    int target = ui_cell_count(last.text) - (status_layout_width(left_segments) - left_budget);
-    if (target <= 0)
-    {
-      left_segments.pop_back();
-    }
-    else
-    {
-      last.text = ui_take_cells(last.text, target);
-      break;
-    }
-  }
-
-  right_w = status_layout_width(right_segments);
-  int right_x = content_x + std::max(0, content_w - right_w);
-  int left_w = std::max(0, right_x - (right_w > 0 ? min_gap : 0));
-  status_draw_segmented_at(ui, content_x, y, left_w - content_x, left_segments);
-  if (right_w > 0)
-  {
-    status_draw_segmented_at(ui, right_x, y, right_w, right_segments);
-  }
+  lua_api->emit_status(view);
 }
-

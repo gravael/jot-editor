@@ -104,34 +104,7 @@ void Editor::render_minibuffer()
   {
     return;
   }
-  const int w = ui->get_render_width();
-  const int y = ui->get_height() - 1;
-  const std::string text = minibuffer_label + minibuffer_input;
-  // A failing search is the one state of the prompt worth a colour: the label
-  // and the text stay the command slots every other input uses.
-  const int fg = isearch_failed ? theme.fg_status_error : theme.fg_command;
-  ui->fill_rect({0, y, w, 1}, " ", fg, theme.bg_command);
-  ui->draw_text(0, y, ui_truncate_cells(text, w), fg, theme.bg_command);
-
-  // What the prompt is offering, right-aligned and quieter: Tab's candidate
-  // count for a path, the mode for a search.
-  std::string hint;
-  if (minibuffer_kind == MINIBUFFER_FIND_FILE && !minibuffer_matches.empty())
-  {
-    hint = std::to_string((int)minibuffer_matches.size()) + " match(es)";
-  }
-  else if (minibuffer_kind == MINIBUFFER_ISEARCH)
-  {
-    hint = isearch_regex ? "regexp" : "plain";
-  }
-  if (!hint.empty())
-  {
-    const int hint_w = ui_cell_count(hint);
-    if (hint_w + 2 < w)
-    {
-      ui->draw_text(w - hint_w - 1, y, hint, theme.fg_comment, theme.bg_command);
-    }
-  }
+  lua_api->emit_minibuffer();
 }
 
 void Editor::place_minibuffer_cursor()

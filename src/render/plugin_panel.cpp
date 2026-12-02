@@ -45,22 +45,7 @@ void Editor::render_plugin_panel()
   int panel_x = std::max(0, ui->get_render_width() - panel_w);
   int panel_y = side_column_top();
   int panel_h = std::max(1, ui->get_height() - status_height - panel_y);
-  UIRect panel = {panel_x, panel_y, panel_w, panel_h};
-
-  ui->fill_rect(panel, " ", theme.fg_terminal, theme.bg_terminal);
-  ui->draw_border(panel, theme.fg_panel_border, theme.bg_terminal, pane_layout::kNoEdges);
-
-  std::string title = active_plugin_panel.empty() ? " Plugin " : " " + active_plugin_panel + " ";
-  ui->draw_text(panel_x + 1,
-                panel_y,
-                ui_truncate_cells(title, panel_w - 2),
-                theme.fg_terminal_tab_focused,
-                theme.bg_terminal_tab_focused,
-                true);
-
   const TerminalBox body = plugin_panel_body();
-  // Hand the model to a Lua UI handler when one is registered; it owns the
-  // paint. Native fallback below stays byte-identical.
   SidePanelView view;
   view.x = panel_x;
   view.y = panel_y;
@@ -68,7 +53,6 @@ void Editor::render_plugin_panel()
   view.h = panel_h;
   view.title = active_plugin_panel.empty() ? " Plugin " : " " + active_plugin_panel + " ";
   build_right_panel_tab_strip_view(view);
-  render_right_panel_tab_strip(panel_x, panel_y, panel_w);
 
   std::vector<PluginPanelRow> rows;
   if (lua_api && !active_plugin_panel.empty())
@@ -80,11 +64,7 @@ void Editor::render_plugin_panel()
   {
     view.note = "No plugin panel content";
     view.note_fg = theme.fg_comment;
-    if (lua_api && lua_api->has_lua_ui_handler("side_panel") && lua_api->emit_side_panel(view))
-    {
-      return;
-    }
-    ui->draw_text(body.x, body.y, "No plugin panel content", theme.fg_comment, theme.bg_terminal);
+    lua_api->emit_side_panel(view);
     return;
   }
 
@@ -135,29 +115,7 @@ void Editor::render_plugin_panel()
     r.hovered = !source.selected && index == plugin_panel_hover_row;
     view.rows.push_back(std::move(r));
   }
-  if (lua_api && lua_api->has_lua_ui_handler("side_panel") && lua_api->emit_side_panel(view))
-  {
-    return;
-  }
-  for (int row = 0; row < (int)view.rows.size(); row++)
-  {
-    const SidePanelRowView &r = view.rows[(size_t)row];
-    const int row_fg = r.selected ? theme.fg_selection : r.fg;
-    const int row_bg = r.selected ? theme.bg_selection : (r.hovered ? theme.bg_selection : r.bg);
-    int draw_x = body.x;
-    if (r.selected)
-    {
-      ui->draw_text(draw_x, body.y + row, "\u258C", theme.fg_selection, row_bg, true);
-      draw_x += 1;
-    }
-    if (!r.icon.empty())
-    {
-      ui->draw_text(draw_x, body.y + row, r.icon, r.icon_fg >= 0 ? r.icon_fg : row_fg, row_bg);
-      draw_x += (int)ui_cell_count(r.icon) + 1;
-    }
-    std::string text = ui_truncate_cells(r.text, body.w - (draw_x - body.x));
-    ui->draw_text(draw_x, body.y + row, text, row_fg, row_bg, r.bold);
-  }
+  lua_api->emit_side_panel(view);
 }
 
 bool Editor::handle_plugin_panel_mouse(int x, int y, bool is_click)

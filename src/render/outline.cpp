@@ -313,34 +313,17 @@ void Editor::render_outline_panel()
   const int panel_x = std::max(0, ui->get_render_width() - panel_w);
   const int panel_y = side_column_top();
   const int panel_h = std::max(1, ui->get_height() - status_height - panel_y);
-  UIRect panel = {panel_x, panel_y, panel_w, panel_h};
-
-  ui->fill_rect(panel, " ", theme.fg_terminal, theme.bg_terminal);
-  ui->draw_border(panel, theme.fg_panel_border, theme.bg_terminal, pane_layout::kNoEdges);
-
-  const std::string title = " Outline ";
-  ui->draw_text(panel_x + 1,
-                panel_y,
-                title,
-                theme.fg_terminal_tab_focused,
-                theme.bg_terminal_tab_focused,
-                true);
-
-  const int content_x = panel_x + 1;
   // The dock's tab strip owns panel_y + 1 and the header sits directly under
   // it: the outline has no view-tab row of its own, so nothing is reserved
   // between the two (the panels that do have one -- git, debugger -- keep
   // their tab row at panel_y + 2 and their header at panel_y + 3). The Lua
   // side_panel kit lays the outline out the same way, so the two paint paths
   // put the rows on the same cells.
-  const int content_y = panel_y + 2;
   const int content_w = std::max(1, panel_w - 2);
   // No bottom border row to reserve: the panel's last row is content, marked
   // off from the status line by its background (see pane_edges.h).
   const int content_h = std::max(0, panel_h - 2);
 
-  // Hand the model to a Lua UI handler when one is registered; it owns the
-  // paint. Native fallback below stays byte-identical.
   SidePanelView view;
   view.x = panel_x;
   view.y = panel_y;
@@ -348,7 +331,6 @@ void Editor::render_outline_panel()
   view.h = panel_h;
   view.title = " Outline ";
   build_right_panel_tab_strip_view(view);
-  render_right_panel_tab_strip(panel_x, panel_y, panel_w);
 
   // Header: current file + symbol count.
   std::string file_label = "No file";
@@ -365,9 +347,7 @@ void Editor::render_outline_panel()
                              + " symbol" + (outline_panel.symbols.size() == 1 ? "" : "s");
   view.header = ui_truncate_cells(header, content_w);
   view.header_fg = theme.fg_status_info;
-  ui->draw_text(content_x, content_y, view.header, theme.fg_status_info, theme.bg_terminal, true);
 
-  const int body_y = content_y + 1;
   const int body_h = std::max(0, content_h - 1);
 
   if (outline_panel.symbols.empty())
@@ -379,12 +359,7 @@ void Editor::render_outline_panel()
     }
     view.note = note;
     view.note_fg = theme.fg_comment;
-    if (lua_api && lua_api->has_lua_ui_handler("side_panel") && lua_api->emit_side_panel(view))
-    {
-      return;
-    }
-    ui->draw_text(
-        content_x, body_y, ui_truncate_cells(note, content_w), theme.fg_comment, theme.bg_terminal);
+    lua_api->emit_side_panel(view);
     return;
   }
 
@@ -446,23 +421,7 @@ void Editor::render_outline_panel()
     r.hovered = hovered;
     view.rows.push_back(std::move(r));
   }
-  if (lua_api && lua_api->has_lua_ui_handler("side_panel") && lua_api->emit_side_panel(view))
-  {
-    return;
-  }
-  for (size_t i = 0; i < view.rows.size(); i++)
-  {
-    const SidePanelRowView &r = view.rows[i];
-    ui->fill_rect({content_x, body_y + (int)i, content_w, 1}, " ", r.fg, r.bg);
-    const int name_w = std::max(1, content_w - 1 - (int)ui_cell_count(r.detail));
-    ui->draw_text(
-        content_x, body_y + (int)i, ui_truncate_cells(r.text, name_w), r.fg, r.bg, r.bold);
-    ui->draw_text(content_x + std::max(0, content_w - (int)ui_cell_count(r.detail)),
-                  body_y + (int)i,
-                  r.detail,
-                  r.selected ? theme.fg_selection : theme.fg_comment,
-                  r.bg);
-  }
+  lua_api->emit_side_panel(view);
 }
 
 // Mouse for the dock's outline: motion moves the hover highlight, a press on a

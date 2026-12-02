@@ -370,6 +370,91 @@ void LuaAPI::emit_tabs(const PaneTabLayout &layout, int y, int drop_x, bool drag
   { push_tab_strip(L, payload, layout, editor->theme, y, drop_x, dragging); });
 }
 
+void LuaAPI::emit_minibuffer()
+{
+  auto &ed = *editor;
+  const auto &theme = ed.theme;
+  emit_lua_ui("minibuffer", [&](lua_State *L, int)
+  {
+    lua_push_int_field(L, "y", ed.ui->get_height() - 1);
+    lua_push_int_field(L, "w", ed.ui->get_render_width());
+    lua_push_str_field(L, "label", ed.minibuffer_label);
+    lua_push_str_field(L, "input", ed.minibuffer_input);
+    lua_push_int_field(L, "fg", ed.isearch_failed ? theme.fg_status_error : theme.fg_command);
+    lua_push_int_field(L, "bg", theme.bg_command);
+    lua_push_int_field(L, "comment", theme.fg_comment);
+    lua_push_int_field(L, "matches", ed.minibuffer_kind == MINIBUFFER_FIND_FILE
+                                        ? ed.minibuffer_matches.size() : 0);
+    lua_push_bool_field(L, "search", ed.minibuffer_kind == MINIBUFFER_ISEARCH);
+    lua_push_bool_field(L, "regex", ed.isearch_regex);
+  });
+}
+
+void LuaAPI::emit_image_view(int x, int y, int w, int h)
+{
+  const auto &image = editor->image_viewer;
+  const auto &theme = editor->theme;
+  emit_lua_ui("image_view", [&](lua_State *L, int payload)
+  {
+    lua_push_int_field(L, "x", x);
+    lua_push_int_field(L, "y", y);
+    lua_push_int_field(L, "w", w);
+    lua_push_int_field(L, "h", h);
+    lua_push_int_field(L, "fg", theme.fg_default);
+    lua_push_int_field(L, "bg", theme.bg_default);
+    lua_push_int_field(L, "panel_bg", theme.bg_image_border);
+    lua_push_int_field(L, "comment", theme.fg_comment);
+    const int width = image.get_view_w();
+    const int height = image.get_view_h();
+    if (width <= 2 || height <= 2)
+      return;
+
+    lua_newtable(L);
+    const int panel = lua_gettop(L);
+    lua_push_int_field(L, "x", image.get_view_x());
+    lua_push_int_field(L, "y", image.get_view_y());
+    lua_push_int_field(L, "w", width);
+    lua_push_int_field(L, "h", height);
+    lua_push_str_field(L, "status", image.get_status_text());
+    lua_newtable(L);
+    if (!image.real_graphics_shown())
+    {
+      const auto &lines = image.get_preview_lines();
+      const auto &pixels = image.get_color_preview_bg();
+      const int end = image.get_preview_scroll() + height - 2;
+      int index = 1;
+      for (int row = image.get_preview_scroll(); row < end; ++row)
+      {
+        if (row < static_cast<int>(lines.size()))
+        {
+          const auto &line = lines[row];
+          lua_pushlstring(L, line.data(), std::min(line.size(), static_cast<size_t>(width - 2)));
+        }
+        else
+        {
+          const int pixel_row = row - static_cast<int>(lines.size()) - 1;
+          if (image.has_color_preview_data() && pixel_row >= 0 && pixel_row < static_cast<int>(pixels.size()))
+          {
+            const auto &colors = pixels[pixel_row];
+            const int count = std::min(static_cast<int>(colors.size()), width - 2);
+            lua_createtable(L, count, 0);
+            for (int col = 0; col < count; ++col)
+            {
+              lua_pushinteger(L, colors[col]);
+              lua_rawseti(L, -2, col + 1);
+            }
+          }
+          else
+            lua_pushliteral(L, "");
+        }
+        lua_rawseti(L, -2, index++);
+      }
+    }
+    lua_setfield(L, panel, "preview");
+    lua_setfield(L, payload, "view");
+  });
+}
+
 void LuaAPI::emit_viewport(const ViewportView &view)
 {
   emit_lua_ui("viewport", [&](lua_State *L, int payload)
