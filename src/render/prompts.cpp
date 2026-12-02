@@ -1,7 +1,6 @@
 // Save and quit confirmation prompts.
 #include "core/editor.h"
 #include "lua/api/api.h"
-#include "ui/components.h"
 #include "ui/text.h"
 #include <algorithm>
 #include <string>
@@ -31,52 +30,8 @@ namespace
 
 void Editor::render_save_prompt()
 {
-  int h = ui->get_height();
-  int w = ui->get_render_width();
-
-  // No instruction line: the panel title says what this is, and the field prefix
-  // below carries the only thing that is not obvious.
-  const std::string prompt = "Save As";
-  const FieldPromptBox box = field_prompt_box(w, h, prompt);
-  const int x = box.x + 2;
-  const int y = box.y + 1;
-
-  const Theme panel_theme = [&]()
-  {
-    Theme t = theme;
-    t.bg_command = theme.bg_panel_border;
-    return t;
-  }();
-
-  const UIRect rect = {box.x, box.y, box.w, box.h};
-
-  if (lua_api && lua_api->has_lua_ui_handler("save_prompt"))
-  {
-    PromptView view;
-    view.input = save_prompt_input;
-    view.x = rect.x;
-    view.y = rect.y;
-    view.w = rect.w;
-    view.h = rect.h;
-    if (lua_api->emit_prompt("save_prompt", view))
-    {
-      return;
-    }
-  }
-
-  ui_draw_panel(
-      *ui,
-      rect,
-      {theme.fg_command, panel_theme.bg_command, theme.fg_panel_border, panel_theme.bg_command});
-
-  ui->draw_text(x, y, prompt, theme.fg_command, panel_theme.bg_command);
-
-  std::string disp = "Filename: " + save_prompt_input;
-  ui->draw_text(x,
-                std::min(h - 1, y + 1),
-                ui_truncate_cells(disp, std::max(1, w - x - 1)),
-                theme.fg_command,
-                panel_theme.bg_command);
+  const auto box = field_prompt_box(ui->get_render_width(), ui->get_height(), "Save As");
+  lua_api->emit_prompt("save_prompt", {save_prompt_input, box.x, box.y, box.w, box.h});
 }
 
 void Editor::place_save_prompt_cursor()
@@ -95,41 +50,10 @@ void Editor::place_save_prompt_cursor()
 
 void Editor::render_quit_prompt()
 {
-  int h = ui->get_height();
-  int w = ui->get_render_width();
-
-  std::string prompt = "Unsaved changes! Quit anyway? (y/n)";
-  int x = w / 2 - prompt.length() / 2;
-  int y = h / 2;
-
-  const Theme panel_theme = [&]()
-  {
-    Theme t = theme;
-    t.bg_command = theme.bg_panel_border;
-    return t;
-  }();
-
-  UIRect rect = {x - 2, y - 1, (int)prompt.length() + 4, 3};
-
-  if (lua_api && lua_api->has_lua_ui_handler("quit_prompt"))
-  {
-    PromptView view;
-    view.x = rect.x;
-    view.y = rect.y;
-    view.w = rect.w;
-    view.h = rect.h;
-    if (lua_api->emit_prompt("quit_prompt", view))
-    {
-      return;
-    }
-  }
-
-  ui_draw_panel(
-      *ui,
-      rect,
-      {theme.fg_command, panel_theme.bg_command, theme.fg_panel_border, panel_theme.bg_command});
-
-  ui->draw_text(x, y, prompt, theme.fg_command, panel_theme.bg_command);
+  constexpr int width = 39;
+  lua_api->emit_prompt("quit_prompt",
+                       {{}, ui->get_render_width() / 2 - width / 2,
+                        ui->get_height() / 2 - 1, width, 3});
 }
 
 void Editor::render_prompt_modal()
@@ -166,50 +90,8 @@ void Editor::render_prompt_modal()
 
 void Editor::render_rename_prompt()
 {
-  const int h = ui->get_height();
-  const int w = ui->get_render_width();
-
-  const std::string title = "Rename Symbol";
-  const FieldPromptBox box = field_prompt_box(w, h, title);
-  const int x = box.x + 2;
-  const int y = box.y + 1;
-
-  const Theme panel_theme = [&]()
-  {
-    Theme t = theme;
-    t.bg_command = theme.bg_panel_border;
-    return t;
-  }();
-
-  const UIRect rect = {box.x, box.y, box.w, box.h};
-
-  if (lua_api && lua_api->has_lua_ui_handler("rename_prompt"))
-  {
-    PromptView view;
-    view.input = rename_prompt_input;
-    view.x = rect.x;
-    view.y = rect.y;
-    view.w = rect.w;
-    view.h = rect.h;
-    if (lua_api->emit_prompt("rename_prompt", view))
-    {
-      return;
-    }
-  }
-
-  ui_draw_panel(
-      *ui,
-      rect,
-      {theme.fg_command, panel_theme.bg_command, theme.fg_panel_border, panel_theme.bg_command});
-
-  // No instruction line: the panel title says what it is, and the field is
-  // obvious. (The save prompt keeps the same shape.)
-  const std::string disp = "New name: " + rename_prompt_input;
-  ui->draw_text(x,
-                std::min(h - 1, y + 1),
-                ui_truncate_cells(disp, std::max(1, w - x - 1)),
-                theme.fg_command,
-                panel_theme.bg_command);
+  const auto box = field_prompt_box(ui->get_render_width(), ui->get_height(), "Rename Symbol");
+  lua_api->emit_prompt("rename_prompt", {rename_prompt_input, box.x, box.y, box.w, box.h});
 }
 
 // The status-line prompt (the minibuffer). It is painted over the row the

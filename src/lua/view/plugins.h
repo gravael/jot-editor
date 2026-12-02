@@ -35,6 +35,7 @@ struct LuaFloatWindow
   // (e.g. hover popups, user floats). render_floats() uses it to keep the
   // modal surface's own float out of the modal scrim.
   std::string surface;
+  bool surface_override = false;
   int x = 0, y = 0, w = 1, h = 1;
   int row = 0, col = 0;
   // Paint order: higher wins. 50 is editor chrome (sidebar, side panel, status

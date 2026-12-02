@@ -176,9 +176,10 @@ namespace jot_lua
   // from memory (no disk writes needed). Shared by the hover / ui-kit runtimes.
   // jot_lua_resolve_path() never writes into the user config dir; embedded
   // fallback materializes only into the disposable cache dir.
-  inline bool load_bundled_lua_file(lua_State *L, const char *rel_path, const char *label)
+  inline bool load_bundled_lua_file(lua_State *L, const char *rel_path, const char *label,
+                                    bool embedded_only = false)
   {
-    const std::filesystem::path resolved = jot_lua_resolve_path(rel_path);
+    const auto resolved = embedded_only ? std::filesystem::path{} : jot_lua_resolve_path(rel_path);
     if (!resolved.empty())
     {
       const int top = lua_gettop(L);
@@ -251,10 +252,11 @@ namespace jot_lua
   // override -> dev source dir -> install data dir -> embedded memory). This
   // is how the split UI kit (features/ui/*.lua) bootstraps itself: the C++
   // side pre-loads every module, then features/ui.lua requires them.
-  inline bool load_bundled_lua_module(lua_State *L, const char *rel_path, const char *ns)
+  inline bool load_bundled_lua_module(lua_State *L, const char *rel_path, const char *ns,
+                                      bool embedded_only = false)
   {
     const int top = lua_gettop(L);
-    const std::filesystem::path resolved = jot_lua_resolve_path(rel_path);
+    const auto resolved = embedded_only ? std::filesystem::path{} : jot_lua_resolve_path(rel_path);
     int rc;
     if (!resolved.empty())
     {
@@ -342,12 +344,8 @@ namespace jot_lua
     return ok;
   }
 
-  // Loads every module of the split UI kit (features/ui/*.lua) into
-  // package.loaded["jot_ui.<name>"], helpers first so the surface modules can
-  // require() it. Returns false on any failure.
-  inline bool load_ui_kit_modules(lua_State *L)
-  {
-    static const char *kModules[] = {
+  // Modules load in dependency order, with helpers first.
+  inline constexpr const char *ui_kit_modules[] = {
         "features/ui/helpers.lua",
         "features/ui/completion_label.lua",
         "features/ui/command_palette.lua",
@@ -365,13 +363,14 @@ namespace jot_lua
         "features/ui/menu.lua",
         "features/ui/winbar.lua",
         "features/ui/toast.lua",
-    };
-    for (const char *rel : kModules)
+  };
+
+  inline bool load_ui_kit_modules(lua_State *L, bool embedded_only = false)
+  {
+    for (const char *path : ui_kit_modules)
     {
-      if (!load_bundled_lua_module(L, rel, "jot_ui"))
-      {
+      if (!load_bundled_lua_module(L, path, "jot_ui", embedded_only))
         return false;
-      }
     }
     return true;
   }

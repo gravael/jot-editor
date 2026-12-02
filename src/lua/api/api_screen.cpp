@@ -146,6 +146,14 @@ namespace
   }
 } // namespace
 
+void LuaAPI::paint_screen_cell(int x, int y, const UICell &cell)
+{
+  if (surface_paint_)
+    surface_paint_(x, y, cell);
+  else
+    editor->ui->paint_cell(x, y, cell);
+}
+
 int LuaAPI::screen_write(int x, int y, const std::string &text, const ScreenStyle &style)
 {
   if (!editor || !editor->ui || text.empty())
@@ -177,12 +185,12 @@ int LuaAPI::screen_write(int x, int y, const std::string &text, const ScreenStyl
     at = end;
     const int cells = cluster_cells(cluster);
     const UICell cell = cell_from_style(cluster, style, th);
-    ui->paint_cell(col, y, cell);
+    paint_screen_cell(col, y, cell);
     for (int fill = 1; fill < cells; fill++)
     {
       UICell continuation = cell;
       continuation.ch = "";
-      ui->paint_cell(col + fill, y, continuation);
+      paint_screen_cell(col + fill, y, continuation);
     }
     if (col >= 0)
     {
@@ -227,10 +235,10 @@ int LuaAPI::screen_fill(
   {
     for (int col = std::max(0, x); col < x1; col += cells)
     {
-      ui->paint_cell(col, row, cell);
+      paint_screen_cell(col, row, cell);
       for (int fill = 1; fill < cells; fill++)
       {
-        ui->paint_cell(col + fill, row, continuation);
+        paint_screen_cell(col + fill, row, continuation);
       }
       painted += cells;
     }

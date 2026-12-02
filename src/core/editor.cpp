@@ -590,7 +590,15 @@ void Editor::initialize_lua_runtime()
 {
   lua_api = new LuaAPI(this);
   host_api = std::make_unique<EditorHostAPI>(*this);
-  lua_api->init();
+  if (!lua_api->init())
+  {
+    delete lua_api;
+    lua_api = nullptr;
+    delete ui;
+    ui = nullptr;
+    terminal.cleanup();
+    throw std::runtime_error("could not start the embedded Lua UI");
+  }
 
   // Record the bundled tree-sitter query sources now (cheap file reads) so
   // the first paint compiles against them instead of falling back to a

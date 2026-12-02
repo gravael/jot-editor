@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -31,6 +32,7 @@ class Editor;
 class EditorHostAPI;
 class TreeSitterManager;
 struct lua_State;
+struct UICell;
 struct EditorState;
 class UI;
 
@@ -94,12 +96,18 @@ private:
   // Surface name -> registered handler (jot.ui.handler). Values are registry
   // refs; -1 entries are removed lazily on next emit.
   std::map<std::string, int> lua_ui_handlers_;
+  std::map<std::string, int> bundled_ui_handlers_;
+  std::map<std::string, int> *loading_ui_handlers_ = nullptr;
+  std::function<void(int, int, const UICell &)> surface_paint_;
+  void close_surface_floats(const std::string &name, std::optional<bool> is_override = {});
+  void paint_screen_cell(int x, int y, const UICell &cell);
   // Surface whose Lua handler is currently running (set around the handler
   // call in emit_lua_ui). Floats opened during the call are tagged with it,
   // so render_floats() can tell modal-content floats (e.g. a command palette
   // panel) from background floats (sidebar / status line) that must stay
   // under the modal scrim.
   std::string current_emit_surface_;
+  bool current_emit_is_override_ = false;
   // One-shot LSP result sinks: when non-empty (a "lsp.*" key into
   // lua_callbacks), the next matching native result is delivered to Lua and
   // skipped by the native handler instead.
@@ -296,7 +304,7 @@ public:
   // payload table; returning true suppresses the native render. The handler is
   // called with nil when the surface closes so it can tear down its floats.
   bool register_lua_ui_handler(const std::string &name, lua_State *L, int fn_index);
-  void clear_lua_ui_handler(const std::string &name);
+  void clear_lua_ui_handler(const std::string &name, bool clear_bundled = false);
   bool has_lua_ui_handler(const std::string &name) const;
   bool emit_lua_ui(const std::string &name,
                    const std::function<void(lua_State *, int)> &fill_payload);
@@ -373,7 +381,7 @@ public:
   bool theme_file_is_user_owned(const std::string &name) const;
 
   // Plugin system
-  void load_plugins();
+  bool load_plugins();
   void reload_plugins();
   // Re-runs config.lua (the Lua-first configuration file) only. Idempotent:
   // config.lua should only call jot.config.set / other pure config calls.

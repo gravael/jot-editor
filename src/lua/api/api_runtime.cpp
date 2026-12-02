@@ -119,15 +119,8 @@ void LuaAPI::cleanup()
   // goes away.
   clear_raw_hooks();
   clear_lua_policies();
-  for (auto &[name, ref] : lua_ui_handlers_)
-  {
-    (void)name;
-    if (ref >= 0)
-    {
-      luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, ref);
-    }
-  }
   lua_ui_handlers_.clear();
+  bundled_ui_handlers_.clear();
   lua_close(static_cast<lua_State *>(lua_state));
   lua_state = nullptr;
   lua_callbacks.clear();
@@ -208,15 +201,20 @@ void LuaAPI::load_config_file()
   if (fs::exists(cfg))
     load_script_path("jot_config", cfg.string());
 }
-void LuaAPI::load_plugins()
+bool LuaAPI::load_plugins()
 {
   if (!lua_initialized)
-    return;
+    return false;
+  clear_runtime_state();
+  for (const auto &handler : lua_ui_handlers_)
+    luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, handler.second);
+  lua_ui_handlers_.clear();
+  if (!load_ui_kit_runtime(static_cast<lua_State *>(lua_state)))
+    return false;
   const fs::path root = lua_config_root();
   if (root.empty())
-    return;
+    return true;
   fs::create_directories(root / "plugins");
-  clear_runtime_state();
   load_config_file();
   fs::path init = root / "init.lua";
   if (fs::exists(init))
@@ -235,6 +233,7 @@ void LuaAPI::load_plugins()
   if (editor)
     editor->apply_config_live();
   fire_autocmd("EditorEnter");
+  return true;
 }
 void LuaAPI::lua_dir_to_lua(lua_State *L)
 {
@@ -595,14 +594,68 @@ long long LuaAPI::process_memory_bytes()
 
 bool LuaAPI::load_ui_kit_runtime(lua_State *L)
 {
-  // The kit is split into per-surface modules (features/ui/*.lua): load them
-  // first into package.loaded["jot_ui.*"], then run the orchestrator file
-  // features/ui.lua which requires them and registers the handlers.
-  if (!jot_lua::load_ui_kit_modules(L))
+  const int top = lua_gettop(L);
+  lua_getfield(L, LUA_REGISTRYINDEX, "_LOADED");
+  const int loaded = lua_gettop(L);
+  std::vector<std::pair<std::string, int>> previous_modules;
+  for (const char *path : jot_lua::ui_kit_modules)
   {
-    return false;
+    auto name = "jot_ui." + fs::path(path).stem().string();
+    lua_getfield(L, loaded, name.c_str());
+    previous_modules.emplace_back(std::move(name), luaL_ref(L, LUA_REGISTRYINDEX));
   }
-  return load_bundled_lua_file(L, "features/ui.lua", "UI kit");
+  auto release = [&](auto &handlers)
+  {
+    for (const auto &handler : handlers)
+      luaL_unref(L, LUA_REGISTRYINDEX, handler.second);
+    handlers.clear();
+  };
+  std::map<std::string, int> candidate;
+  auto load = [&](bool embedded_only)
+  {
+    loading_ui_handlers_ = &candidate;
+    const bool ok = jot_lua::load_ui_kit_modules(L, embedded_only)
+                    && load_bundled_lua_file(L, "features/ui.lua", "UI kit", embedded_only);
+    loading_ui_handlers_ = nullptr;
+    if (ok && candidate.count("command_palette") && candidate.count("quick_pick")
+        && candidate.count("save_prompt") && candidate.count("rename_prompt")
+        && candidate.count("quit_prompt"))
+      return true;
+    release(candidate);
+    return false;
+  };
+  const bool loaded_kit = load(false) || (bundled_ui_handlers_.empty() && load(true));
+  if (loaded_kit)
+  {
+    release(bundled_ui_handlers_);
+    bundled_ui_handlers_.swap(candidate);
+  }
+  for (const auto &[name, ref] : previous_modules)
+  {
+    if (!loaded_kit)
+    {
+      if (ref == LUA_REFNIL)
+        lua_pushnil(L);
+      else
+        lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+      lua_setfield(L, loaded, name.c_str());
+    }
+    luaL_unref(L, LUA_REGISTRYINDEX, ref);
+  }
+  lua_settop(L, top);
+  if (!loaded_kit && !bundled_ui_handlers_.empty())
+  {
+    lua_getfield(L, LUA_REGISTRYINDEX, "_LOADED");
+    lua_getfield(L, -1, "jot_ui.toast");
+    if (lua_istable(L, -1))
+    {
+      lua_getfield(L, -1, "attach");
+      if (lua_isfunction(L, -1))
+        protected_call(L, 0, 0, "Lua UI toast setup failed");
+    }
+    lua_settop(L, top);
+  }
+  return loaded_kit || !bundled_ui_handlers_.empty();
 }
 
 bool LuaAPI::load_markdown_runtime(lua_State *L)

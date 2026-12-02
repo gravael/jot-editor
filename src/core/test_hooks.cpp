@@ -37,7 +37,7 @@ void Editor::clear_lua_ui_handler_for_test(const std::string &name)
 {
   if (lua_api)
   {
-    lua_api->clear_lua_ui_handler(name);
+    lua_api->clear_lua_ui_handler(name, true);
   }
 }
 

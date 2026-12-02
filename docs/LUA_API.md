@@ -1821,3 +1821,11 @@ keep, `jot.decoration` and `jot.status` for text and the status
 line, `jot.timer` and `jot.job` for time and processes, `jot.file` and
 `jot.workspace` for the disk, and the raw layer above when none of them fits.
 `jot.capabilities()` lists the namespaces this build answers to.
+
+### jot.ui.handler
+
+`jot.ui.handler(name, fn)` overrides a named editor surface. The callback
+receives a view table while the surface is visible and `nil` when it closes.
+Return a truthy value to render the surface. A false result or callback error
+discards screen writes and closes floats from that override before the default
+Lua renderer runs. `jot.ui.handler(name, nil)` restores that default.

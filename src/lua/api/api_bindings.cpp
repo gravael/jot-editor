@@ -918,7 +918,6 @@ bool LuaAPI::init()
   register_lua_lib_table(L);
   load_treesitter_runtime(L);
   load_hover_ui_runtime(L);
-  load_ui_kit_runtime(L);
   // LSP installer: mason-style registry + per-manager install scripts (see
   // runtime/lua/lsp/install.lua). Pure data + pure functions; loading it only
   // registers the plan/list callbacks the native host uses.
@@ -970,7 +969,11 @@ bool LuaAPI::init()
   // would be wiped before any diagnostic arrives. The handler re-checks
   // decorations_inline_diagnostics on every event, so config.lua can still
   // disable it.
-  load_plugins();
+  if (!load_plugins())
+  {
+    cleanup();
+    return false;
+  }
   jot_lua::load_bundled_lua_file(L, "features/decorations.lua", "Decorations");
   // Dims the untaken branches of C/C++ conditionals (features/cpp_inactive.lua).
   // Loaded here for the same reason as the decorations above.

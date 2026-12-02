@@ -5,7 +5,7 @@
 -- routed; this module owns everything visual. Each surface registers through
 -- jot.ui.handler(name, fn):
 --
---   fn(state)  -> truthy = consumed (native render suppressed)
+--   fn(state)  -> truthy = consumed
 --   fn(nil)    -> surface closed; tear down the float
 --
 -- state carries the native layout box (x/y/w/h), the content (query, items,

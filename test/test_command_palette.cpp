@@ -40,22 +40,13 @@ namespace
     return path;
   }
 
-  // A 140x40 editor with a file open and the palette toggled open with Ctrl+P.
-  // With `native`, the bundled UI kit's leases are dropped before the first
-  // paint (no Lua float -- the kit's status line would cover the prompt row),
-  // so the native renderers own the frame.
-  std::unique_ptr<Editor> open_palette(int width = 140, int height = 40, bool native = false)
+  std::unique_ptr<Editor> open_palette(int width = 140, int height = 40)
   {
     seed_config_home();
     auto editor = std::make_unique<Editor>();
     editor->set_home_menu_visible(false);
     editor->load_file(write_file("a.txt", "alpha\nbeta\ngamma\n"));
     editor->apply_resize_for_test(width, height);
-    if (native)
-    {
-      editor->clear_lua_ui_handler_for_test("command_palette");
-      editor->clear_lua_ui_handler_for_test("status_line");
-    }
     editor->render_for_test();
     editor->editor_input_for_test('p', true);
     REQUIRE(editor->command_palette_open_for_test());
@@ -319,31 +310,12 @@ TEST_CASE("An empty result set keeps the prompt and clears the box", "[jot][pale
   REQUIRE(empty->bg == e.theme_for_test().bg_command);
 }
 
-TEST_CASE("The Lua kit owns the palette and the native painter matches it", "[jot][palette]")
+TEST_CASE("The Lua palette draws both floats and aligns its input with the layout", "[jot][palette]")
 {
-  // The shipped path: the bundled Lua kit renders the surface as two floats,
-  // the grid and the explanation box. A module error would fall back to the
-  // native painter and say so on the status line.
-  {
-    const auto owned = open_palette();
-    Editor &e = *owned;
-    e.render_for_test();
-    REQUIRE(e.message_for_test().find("Lua UI error") == std::string::npos);
-    REQUIRE(e.lua_float_count_for_test("command_palette") == 2);
-
-    // Closing the palette tears both floats down.
-    e.editor_input_for_test(27); // Esc
-    REQUIRE_FALSE(e.command_palette_open_for_test());
-    e.render_for_test();
-    REQUIRE(e.lua_float_count_for_test("command_palette") == 0);
-  }
-
-  // The fallback: with no kit handler, render/palette.cpp paints the same
-  // geometry itself, cell for cell, because both read the same layout.
-  const auto owned = open_palette(140, 40, true);
+  const auto owned = open_palette();
   Editor &e = *owned;
   e.render_for_test();
-  REQUIRE(e.lua_float_count_for_test("command_palette") == 0);
+  REQUIRE(e.lua_float_count_for_test("command_palette") == 2);
 
   UI *ui = e.ui_for_test();
   REQUIRE(ui != nullptr);
@@ -373,10 +345,7 @@ TEST_CASE("The Lua kit owns the palette and the native painter matches it", "[jo
   REQUIRE(plain->fg == e.theme_for_test().fg_command);
   REQUIRE(plain->bg == e.theme_for_test().bg_command);
 
-  // And the surface covers the whole grid band: no cell -- a result, the
-  // padding after the last column, or the space left by a short final row --
-  // falls back to the buffer background, because the Lua kit pads its rows to
-  // the full width and the fallback has to paint the same pane.
+  // The Lua kit pads every row to the full width.
   REQUIRE(e.theme_for_test().bg_command != e.theme_for_test().bg_default);
   for (int gy = layout.grid_y; gy < layout.prompt_y; gy++)
   {
@@ -394,6 +363,9 @@ TEST_CASE("The Lua kit owns the palette and the native painter matches it", "[jo
   REQUIRE(row_text(ui, layout.help_y).rfind("\u250c", 0) == 0);
   REQUIRE(row_text(ui, layout.help_y + 1).find(layout.help_lines[0]) != std::string::npos);
 
-  // The prompt is the last row, with the ":" one cell in.
-  REQUIRE(row_text(ui, layout.prompt_y).find(':') == 1);
+  REQUIRE(row_text(ui, layout.prompt_y).find(':') == 0);
+  e.editor_input_for_test(27); // Esc
+  REQUIRE_FALSE(e.command_palette_open_for_test());
+  e.render_for_test();
+  REQUIRE(e.lua_float_count_for_test("command_palette") == 0);
 }

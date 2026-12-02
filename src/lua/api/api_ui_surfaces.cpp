@@ -6,6 +6,8 @@
 #include "lua/api/api_internal.h"
 #include "ui/components.h"
 #include "ui/text.h"
+#include <tuple>
+#include <utility>
 
 #include <algorithm>
 #include <string>
@@ -24,33 +26,44 @@ bool LuaAPI::register_lua_ui_handler(const std::string &name, lua_State *L, int 
 {
   lua_pushvalue(L, fn_index);
   const int ref = luaL_ref(L, LUA_REGISTRYINDEX);
-  auto it = lua_ui_handlers_.find(name);
-  if (it != lua_ui_handlers_.end() && it->second >= 0)
+  auto &handlers = loading_ui_handlers_ ? *loading_ui_handlers_ : lua_ui_handlers_;
+  auto it = handlers.find(name);
+  if (it != handlers.end())
   {
     luaL_unref(L, LUA_REGISTRYINDEX, it->second);
   }
-  lua_ui_handlers_[name] = ref;
+  if (!loading_ui_handlers_)
+    close_surface_floats(name);
+  handlers[name] = ref;
   return true;
 }
 
-void LuaAPI::clear_lua_ui_handler(const std::string &name)
+void LuaAPI::clear_lua_ui_handler(const std::string &name, bool clear_bundled)
 {
-  auto it = lua_ui_handlers_.find(name);
-  if (it == lua_ui_handlers_.end())
-  {
+  if (!lua_state)
     return;
-  }
-  if (it->second >= 0 && lua_state)
+  const auto erase = [&](auto &handlers)
   {
+    const auto it = handlers.find(name);
+    if (it == handlers.end())
+      return;
     luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, it->second);
+    handlers.erase(it);
+  };
+  if (loading_ui_handlers_)
+    erase(*loading_ui_handlers_);
+  else
+  {
+    erase(lua_ui_handlers_);
+    if (clear_bundled)
+      erase(bundled_ui_handlers_);
+    close_surface_floats(name, clear_bundled ? std::optional<bool>{} : true);
   }
-  lua_ui_handlers_.erase(it);
 }
 
 bool LuaAPI::has_lua_ui_handler(const std::string &name) const
 {
-  auto it = lua_ui_handlers_.find(name);
-  return it != lua_ui_handlers_.end() && it->second >= 0;
+  return lua_ui_handlers_.count(name) || bundled_ui_handlers_.count(name);
 }
 
 bool LuaAPI::emit_lua_ui(const std::string &name,
@@ -60,48 +73,72 @@ bool LuaAPI::emit_lua_ui(const std::string &name,
   {
     return false;
   }
-  auto it = lua_ui_handlers_.find(name);
-  if (it == lua_ui_handlers_.end() || it->second < 0)
+  const auto custom = lua_ui_handlers_.find(name);
+  const auto bundled = bundled_ui_handlers_.find(name);
+  if (custom == lua_ui_handlers_.end() && bundled == bundled_ui_handlers_.end())
   {
     return false;
   }
   lua_State *L = static_cast<lua_State *>(lua_state);
   const int top = lua_gettop(L);
-  lua_rawgeti(L, LUA_REGISTRYINDEX, it->second);
-  if (!lua_isfunction(L, -1))
+  const int custom_ref = custom == lua_ui_handlers_.end() ? LUA_NOREF : custom->second;
+  const int bundled_ref = bundled == bundled_ui_handlers_.end() ? LUA_NOREF : bundled->second;
+  auto invoke = [&](int ref, bool is_override)
   {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+    if (fill_payload)
+    {
+      lua_newtable(L);
+      fill_payload(L, lua_gettop(L));
+    }
+    else
+    {
+      lua_pushnil(L);
+    }
+
+    std::vector<std::tuple<int, int, UICell>> previous_cells;
+    auto previous_painter = surface_paint_;
+    if (is_override && editor->ui)
+    {
+      surface_paint_ = [&](int x, int y, const UICell &cell)
+      {
+        if (const auto *before = editor->ui->cell_at(x, y))
+        {
+          previous_cells.emplace_back(x, y, *before);
+          if (previous_painter)
+            previous_painter(x, y, cell);
+          else
+            editor->ui->paint_cell(x, y, cell);
+        }
+      };
+    }
+    const std::string previous_surface = std::exchange(current_emit_surface_, name);
+    const bool previous_override = std::exchange(current_emit_is_override_, is_override);
+    const int result = protected_call(L, 1, 1, "Lua UI handler error");
+    current_emit_surface_ = previous_surface;
+    current_emit_is_override_ = previous_override;
+    surface_paint_ = std::move(previous_painter);
+    const bool consumed = result == LUA_OK && lua_toboolean(L, -1);
+    if (!consumed)
+    {
+      for (auto it = previous_cells.rbegin(); it != previous_cells.rend(); ++it)
+      {
+        const auto &[x, y, cell] = *it;
+        editor->ui->paint_cell(x, y, cell);
+      }
+      close_surface_floats(name, is_override);
+    }
     lua_settop(L, top);
-    return false;
-  }
-  if (fill_payload)
+    return consumed;
+  };
+  const bool consumed = custom_ref != LUA_NOREF && invoke(custom_ref, true);
+  if (consumed && fill_payload)
   {
-    lua_newtable(L);
-    fill_payload(L, lua_gettop(L));
+    close_surface_floats(name, false);
+    return true;
   }
-  else
-  {
-    lua_pushnil(L); // surface closed
-  }
-  // Tag floats opened by this handler with the surface name (render_floats
-  // keeps the surface's own float out of the modal scrim).
-  const std::string prev_surface = std::move(current_emit_surface_);
-  current_emit_surface_ = name;
-  const int ok = protected_call(L, 1, 1, "Lua UI handler error");
-  current_emit_surface_ = std::move(prev_surface);
-  bool consumed = false;
-  if (ok != LUA_OK)
-  {
-    std::string msg = lua_tostring(L, -1) ? lua_tostring(L, -1) : "unknown";
-    if (msg.size() > 80)
-      msg.resize(80);
-    editor->set_message("Lua UI error (" + name + "): " + msg);
-  }
-  else
-  {
-    consumed = lua_toboolean(L, -1) != 0;
-  }
-  lua_settop(L, top);
-  return consumed;
+  const bool bundled_consumed = bundled_ref != LUA_NOREF && invoke(bundled_ref, false);
+  return consumed || bundled_consumed;
 }
 
 bool LuaAPI::emit_lua_ui_close(const std::string &name)
@@ -283,6 +320,7 @@ bool LuaAPI::emit_quick_pick(const QuickPickView &view)
                        lua_set_str_field(L, t, "title", view.title);
                        lua_set_str_field(L, t, "query", view.query);
                        lua_set_int_field(L, t, "selected", view.selected);
+                       lua_set_int_field(L, t, "scroll", view.scroll);
                        lua_set_int_field(L, t, "all_count", view.all_count);
                        lua_set_int_field(L, t, "x", view.x);
                        lua_set_int_field(L, t, "y", view.y);

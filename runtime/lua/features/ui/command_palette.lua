@@ -74,9 +74,6 @@ local function command_palette(p)
     }
   end
 
-  -- Nothing to show: the grid keeps a row of headroom and says why it is
-  -- empty, exactly like the native renderer, so the prompt never drifts off
-  -- the row the caret is placed on.
   if #rows == 0 then
     local query = p.query or ""
     local text = query == "" and "Type a command or search..."
@@ -89,8 +86,7 @@ local function command_palette(p)
   end
 
   -- The prompt row is the box's LAST row (the statusline slot), which is where
-  -- place_command_palette_cursor puts the caret. Truncation matches the native
-  -- caret math (w - 3 cells) so the caret sits exactly after the typed text.
+  -- place_command_palette_cursor puts the caret. Both use w - 3 cells.
   local query = p.query or ""
   if query == "" or query:sub(1, 1) ~= ":" then
     query = ":" .. query

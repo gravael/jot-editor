@@ -58,10 +58,6 @@ namespace lua_bind
   }
   int l_ui_handler(lua_State *L)
   {
-    // jot.ui.handler(name, fn) registers a Lua renderer for a native UI
-    // surface; handler(name, nil) unregisters it. fn(state) is called with a
-    // payload table while the surface is visible (returning true suppresses
-    // the native render) and with nil when the surface closes.
     const std::string name = luaL_checkstring(L, 1);
     if (lua_isnoneornil(L, 2))
     {

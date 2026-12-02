@@ -286,6 +286,7 @@ int LuaAPI::open_float(int buffer, bool enter, lua_State *L, int ti)
   f.buffer = buffer;
   f.enter = enter;
   f.surface = current_emit_surface_;
+  f.surface_override = current_emit_is_override_;
   // A modal surface's own float opens on the modal layer instead of the chrome
   // default (plugins.h: zindex 50), so the background floats -- repainted every
   // frame and therefore newer than it by creation order -- stay under the
@@ -326,6 +327,17 @@ bool LuaAPI::is_float_valid(int id) const
 {
   return float_windows.find(id) != float_windows.end();
 }
+
+void LuaAPI::close_surface_floats(const std::string &name, std::optional<bool> is_override)
+{
+  for (auto it = float_windows.begin(); it != float_windows.end();)
+  {
+    const auto &window = (it++)->second;
+    if (window.surface == name && (!is_override || window.surface_override == *is_override))
+      close_float(window.handle, true);
+  }
+}
+
 void LuaAPI::clear_floats()
 {
   while (!float_windows.empty())

@@ -36,13 +36,7 @@ local function quick_pick(p)
   local items = p.items or {}
   local selected = math.max(0, p.selected or 0)
   local list_h = math.max(0, p.h - 5) -- input + divider + footer
-  local start_idx = 0
-  if #items > 0 then
-    start_idx = math.max(0, selected - list_h + 1)
-    if start_idx + list_h > #items then
-      start_idx = math.max(0, #items - list_h)
-    end
-  end
+  local start_idx = p.scroll or 0
   local detail_w = p.w >= 72 and math.max(16, math.floor(p.w / 3)) or 0
   local label_w = math.max(8, inner_w - detail_w - 3)
   for row = 1, list_h do

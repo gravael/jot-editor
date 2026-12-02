@@ -8,11 +8,9 @@
 // view.
 #include "core/editor.h"
 #include "lua/api/api.h"
-#include "render/ui_internal.h"
 #include "ui/components.h"
 #include "ui/text.h"
 
-using namespace ui_internal;
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -200,153 +198,46 @@ void Editor::render_command_palette()
   }
 
   const CommandPaletteLayout layout = build_command_palette_layout();
-  const int x = layout.x;
-  const int y = layout.y;
-  const int w = layout.w;
-
-  // A registered Lua UI handler (jot.ui.handler("command_palette", fn))
-  // renders the whole surface from the state below; the native render is
-  // skipped when it returns true.
-  if (lua_api && lua_api->has_lua_ui_handler("command_palette"))
+  PaletteView view;
+  view.query = command_palette_query;
+  view.selected = command_palette_selected;
+  view.x = layout.x;
+  view.y = layout.y;
+  view.w = layout.w;
+  view.h = layout.h;
+  view.screen_w = layout.screen_w;
+  view.screen_h = layout.screen_h;
+  view.prompt_y = layout.prompt_y;
+  view.grid_x = layout.grid_x;
+  view.grid_y = layout.grid_y;
+  view.grid_cols = layout.grid_cols;
+  view.grid_col_w = layout.grid_col_w;
+  view.grid_rows = layout.grid_rows;
+  view.grid_first_row = layout.grid_first_row;
+  view.rows_per_col = layout.rows_per_col;
+  view.help_x = layout.help_x;
+  view.help_y = layout.help_y;
+  view.help_w = layout.help_w;
+  view.help_h = layout.help_h;
+  view.help_for = layout.help_for;
+  view.help_lines = layout.help_lines;
+  view.help_fg = theme.fg_command;
+  view.help_bg = theme.bg_command;
+  view.help_border_fg = theme.fg_panel_border;
+  view.results.reserve(command_palette_results.size());
+  for (const auto &r : command_palette_results)
   {
-    PaletteView view;
-    view.query = command_palette_query;
-    view.selected = command_palette_selected;
-    view.x = layout.x;
-    view.y = layout.y;
-    view.w = layout.w;
-    view.h = layout.h;
-    view.screen_w = layout.screen_w;
-    view.screen_h = layout.screen_h;
-    view.prompt_y = layout.prompt_y;
-    view.grid_x = layout.grid_x;
-    view.grid_y = layout.grid_y;
-    view.grid_cols = layout.grid_cols;
-    view.grid_col_w = layout.grid_col_w;
-    view.grid_rows = layout.grid_rows;
-    view.grid_first_row = layout.grid_first_row;
-    view.rows_per_col = layout.rows_per_col;
-    view.help_x = layout.help_x;
-    view.help_y = layout.help_y;
-    view.help_w = layout.help_w;
-    view.help_h = layout.help_h;
-    view.help_for = layout.help_for;
-    view.help_lines = layout.help_lines;
-    view.help_fg = theme.fg_command;
-    view.help_bg = theme.bg_command;
-    view.help_border_fg = theme.fg_panel_border;
-    view.results.reserve(command_palette_results.size());
-    for (const auto &r : command_palette_results)
-    {
-      PaletteItemView item;
-      item.label = r.label;
-      item.category = r.category;
-      item.detail = r.detail;
-      item.help = r.help;
-      item.aliases = r.aliases;
-      item.args = r.args;
-      item.match = r.match;
-      view.results.push_back(std::move(item));
-    }
-    if (lua_api->emit_command_palette(view))
-    {
-      return;
-    }
+    PaletteItemView item;
+    item.label = r.label;
+    item.category = r.category;
+    item.detail = r.detail;
+    item.help = r.help;
+    item.aliases = r.aliases;
+    item.args = r.args;
+    item.match = r.match;
+    view.results.push_back(std::move(item));
   }
-
-  // The explanation box: a content-sized frame over the space the grid left
-  // free, so the selected command says what it does, its aliases and its
-  // argument shape.
-  if (layout.help_for >= 0 && !layout.help_lines.empty())
-  {
-    const UIRect box = {layout.help_x, layout.help_y, layout.help_w, layout.help_h};
-    ui->fill_rect(box, " ", theme.fg_command, theme.bg_command);
-    ui->draw_border(box, theme.fg_panel_border, theme.bg_command);
-    for (int i = 0; i < (int)layout.help_lines.size(); i++)
-    {
-      ui->draw_text(layout.help_x + 2,
-                    layout.help_y + 1 + i,
-                    ui_truncate_cells(layout.help_lines[(size_t)i], std::max(0, layout.help_w - 4)),
-                    theme.fg_command,
-                    theme.bg_command);
-    }
-  }
-
-  // The prompt row IS the statusline row (the palette renders after the
-  // statusline, so it paints over it while open). Full-width, inverted,
-  // no box around it.
-  const int input_y = layout.prompt_y;
-  ui->fill_rect({x, input_y, w, 1}, " ", theme.fg_selection, theme.bg_selection);
-  std::string query = command_palette_query;
-  if (query.empty() || query[0] != ':')
-  {
-    query = ":" + query;
-  }
-  ui->draw_text(x + 1,
-                input_y,
-                ui_truncate_cells(query, w - 3),
-                theme.fg_selection,
-                theme.bg_selection,
-                true);
-
-  // The suggestion surface: the whole grid band takes the theme's command
-  // background (the Pmenu slot), not the buffer's, so the results read as their
-  // own pane instead of blending into the text behind them. The fill covers
-  // every column of every grid row -- including the padding after the last
-  // result and the empty-state row -- because the Lua kit pads its rows to the
-  // full width and the two painters have to agree cell for cell.
-  ui->fill_rect({layout.grid_x, layout.grid_y, layout.w, std::max(1, layout.grid_rows)},
-                " ",
-                theme.fg_command,
-                theme.bg_command);
-
-  if (layout.result_count == 0)
-  {
-    std::string empty = command_palette_query.empty()
-                            ? "Type a command or search..."
-                            : "No matches for \"" + command_palette_query + "\"";
-    ui->draw_text(
-        x + 2, layout.grid_y, ui_truncate_cells(empty, w - 4), theme.fg_comment, theme.bg_command);
-    return;
-  }
-
-  // The grid: one cell per result, the selected one on the selection pair.
-  // Cell labels keep their column alignment whichever row is selected.
-  const int sel = std::clamp(command_palette_selected, 0, layout.result_count - 1);
-  for (int row = 0; row < layout.grid_rows; row++)
-  {
-    const int actual_row = layout.grid_first_row + row;
-    for (int col = 0; col < layout.grid_cols; col++)
-    {
-      const int idx = col * layout.rows_per_col + actual_row;
-      if (idx < 0 || idx >= layout.result_count)
-      {
-        break;
-      }
-      const int cell_x = layout.grid_x + col * layout.grid_col_w;
-      const int cell_y = layout.grid_y + row;
-      const bool is_selected = idx == sel;
-      const int fg = is_selected ? theme.fg_selection : theme.fg_command;
-      const int bg = is_selected ? theme.bg_selection : theme.bg_command;
-      ui->fill_rect({cell_x, cell_y, layout.grid_col_w, 1}, " ", fg, bg);
-
-      const CommandPaletteSuggestion &suggestion = command_palette_results[(size_t)idx];
-      const std::string label =
-          ui_truncate_cells(suggestion.label, std::max(0, layout.grid_col_w - 2));
-      // Truncate first, then drop match offsets that fell off the tail so
-      // highlighting never points outside the drawn text.
-      std::vector<int> match;
-      for (int m : suggestion.match)
-      {
-        if (m >= 0 && m < (int)label.size())
-        {
-          match.push_back(m);
-        }
-      }
-      const int match_fg = is_selected ? theme.fg_selection : theme.fg_keyword;
-      ui_draw_marked_text(*ui, cell_x + 1, cell_y, label, match, fg, bg, match_fg);
-    }
-  }
+  lua_api->emit_command_palette(view);
 }
 
 void Editor::place_command_palette_cursor()
@@ -365,7 +256,5 @@ void Editor::place_command_palette_cursor()
     query = ":" + query;
   }
   const std::string drawn = ui_truncate_cells(query, std::max(0, layout.w - 3));
-  const bool lua_renders = lua_api && lua_api->has_lua_ui_handler("command_palette");
-  const int text_x = layout.x + (lua_renders ? 0 : 1);
-  ui->set_cursor(text_x + ui_cell_count(drawn), layout.prompt_y);
+  ui->set_cursor(layout.x + ui_cell_count(drawn), layout.prompt_y);
 }

@@ -81,6 +81,7 @@ struct QuickPickView
   std::string title;
   std::string query;
   int selected = 0;
+  int scroll = 0;
   int all_count = 0;
   std::vector<QuickPickItemView> items;
   int x = 0, y = 0, w = 0, h = 0;
