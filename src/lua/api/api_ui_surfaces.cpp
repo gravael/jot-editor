@@ -6,6 +6,7 @@
 #include "lua/api/api_internal.h"
 #include "ui/components.h"
 #include "ui/text.h"
+#include <limits>
 #include <tuple>
 #include <utility>
 
@@ -64,6 +65,146 @@ void LuaAPI::clear_lua_ui_handler(const std::string &name, bool clear_bundled)
 bool LuaAPI::has_lua_ui_handler(const std::string &name) const
 {
   return lua_ui_handlers_.count(name) || bundled_ui_handlers_.count(name);
+}
+
+template <void (Editor::*Draw)()> void LuaAPI::draw_frame_component(LuaAPI &api)
+{
+  (api.editor->*Draw)();
+}
+
+bool LuaAPI::compose_frame(bool redraw)
+{
+  static const struct
+  {
+    const char *name;
+    void (*draw)(LuaAPI &);
+  } components[] = {
+      {"home", draw_frame_component<&Editor::render_home_menu>},
+      {"menu_bar", draw_frame_component<&Editor::render_menu_bar>},
+      {"menu_dropdown", draw_frame_component<&Editor::render_menu_dropdown>},
+      {"status_line", draw_frame_component<&Editor::render_status_line>},
+      {"prompt", draw_frame_component<&Editor::render_prompt_modal>},
+      {"tabline", draw_frame_component<&Editor::render_tabline>},
+      {"layout_panes", draw_frame_component<&Editor::update_pane_layout>},
+      {"sidebar", draw_frame_component<&Editor::render_sidebar>},
+      {"panes", draw_frame_component<&Editor::render_panes>},
+      {"sidebar_handle", draw_frame_component<&Editor::render_collapsed_sidebar_handle>},
+      {"completion", draw_frame_component<&Editor::render_lsp_completion>},
+      {"signature", draw_frame_component<&Editor::render_lsp_signature>},
+      {"terminal", draw_frame_component<&Editor::render_integrated_terminal>},
+      {"debugger", draw_frame_component<&Editor::render_debugger_panel>},
+      {"git_panel", draw_frame_component<&Editor::render_git_panel>},
+      {"git_diff", draw_frame_component<&Editor::render_git_diff_panel>},
+      {"outline", draw_frame_component<&Editor::render_outline_panel>},
+      {"plugin_panel", draw_frame_component<&Editor::render_plugin_panel>},
+      {"tree_sitter_playground", draw_frame_component<&Editor::render_tree_sitter_playground_panel>},
+      {"graphics", draw_frame_component<&Editor::render_frame_graphics>},
+      {"telescope", draw_frame_component<&Editor::render_telescope>},
+      {"command_palette", draw_frame_component<&Editor::render_command_palette>},
+      {"quick_pick", draw_frame_component<&Editor::render_quick_pick>},
+      {"settings", draw_frame_component<&Editor::render_settings_menu>},
+      {"tree_sitter_status", draw_frame_component<&Editor::render_tree_sitter_status_modal>},
+      {"lsp_status", draw_frame_component<&Editor::render_lsp_status_modal>},
+      {"context_menu", draw_frame_component<&Editor::render_context_menu>},
+      {"winbar_menu", draw_frame_component<&Editor::render_winbar_menu>},
+      {"popup", draw_frame_component<&Editor::render_popup>},
+      {"floating_terminal", draw_frame_component<&Editor::render_floating_terminal>},
+      {"minibuffer", draw_frame_component<&Editor::render_minibuffer>},
+      {"buffer_cursor", draw_frame_component<&Editor::place_buffer_cursor>},
+      {"minibuffer_cursor", draw_frame_component<&Editor::place_minibuffer_cursor>},
+      {"settings_cursor", draw_frame_component<&Editor::place_settings_cursor>},
+      {"palette_cursor", draw_frame_component<&Editor::place_command_palette_cursor>},
+      {"save_cursor", draw_frame_component<&Editor::place_save_prompt_cursor>},
+      {"rename_cursor", draw_frame_component<&Editor::place_rename_prompt_cursor>},
+      {"sidebar_rename_cursor", draw_frame_component<&Editor::place_sidebar_rename_cursor>},
+      {"terminal_cursor", draw_frame_component<&Editor::place_integrated_terminal_cursor>},
+      {"floating_terminal_cursor", draw_frame_component<&Editor::place_floating_terminal_cursor>},
+      {"search_cursor", [](LuaAPI &api) { api.editor->search.place_cursor(); }},
+      {"search", [](LuaAPI &api) { api.editor->search.render_panel(); }},
+      {"easter_egg", [](LuaAPI &api)
+       {
+         api.editor->render_easter_egg();
+         --api.editor->easter_egg_timer;
+       }},
+      {"dim", [](LuaAPI &api)
+       {
+         auto *ui = api.editor->ui;
+         ui->dim_rect({0, 0, ui->get_render_width(), ui->get_height()});
+       }},
+      {"hide_cursor", [](LuaAPI &api) { api.ui_hide_cursor(); }},
+      {"floats", [](LuaAPI &api) { api.render_floats(); }},
+      {"floats_below_modal", [](LuaAPI &api)
+       {
+         api.begin_float_pass();
+         api.render_float_layer(std::numeric_limits<int>::min(), kModalFloatZindex - 1);
+       }},
+      {"floats_at_or_above_modal", [](LuaAPI &api)
+       { api.render_float_layer(kModalFloatZindex, std::numeric_limits<int>::max()); }},
+  };
+
+  lua_State *L = static_cast<lua_State *>(lua_state);
+  const int top = lua_gettop(L);
+  lua_rawgeti(L, LUA_REGISTRYINDEX, bundled_ui_handlers_.at("frame"));
+  lua_newtable(L);
+  lua_push_bool_field(L, "redraw", redraw);
+  lua_push_bool_field(L, "top_bar", Editor::kTopBarVisible);
+  lua_push_bool_field(L, "home", editor->show_home_menu);
+  lua_push_bool_field(L, "sidebar", editor->show_sidebar);
+  lua_push_bool_field(L, "terminal_zoom", editor->terminal_zoom_active);
+  lua_push_bool_field(L, "telescope", editor->telescope.is_active());
+  lua_push_bool_field(L, "telescope_query_focused", editor->telescope.focus() == TelescopeFocus::Query);
+  lua_push_bool_field(L, "easter_egg", editor->easter_egg_timer > 0);
+  lua_push_bool_field(L, "popup", editor->popup.visible);
+  lua_push_bool_field(L, "popup_modal", editor->popup.presentation == POPUP_MODAL);
+  lua_push_bool_field(L, "minibuffer", editor->show_minibuffer);
+  lua_push_bool_field(L, "settings", editor->show_settings_menu);
+  lua_push_bool_field(L, "palette", editor->show_command_palette);
+  lua_push_bool_field(L, "search", editor->search.visible());
+  lua_push_bool_field(L, "save", editor->show_save_prompt);
+  lua_push_bool_field(L, "rename", editor->show_rename_prompt);
+  lua_push_bool_field(L, "quit", editor->show_quit_prompt);
+  lua_push_bool_field(L, "floating_terminal", editor->show_floating_terminal);
+  lua_push_bool_field(L, "right_panel", editor->show_right_panel);
+  lua_push_bool_field(L, "sidebar_focused", editor->focus_state == FOCUS_SIDEBAR);
+  lua_push_bool_field(L, "sidebar_renaming", editor->sidebar_renaming);
+  lua_push_bool_field(L, "has_pane", !editor->panes.empty());
+  lua_push_bool_field(L, "menu_dropdown", editor->show_menu_bar_dropdown);
+  lua_push_bool_field(L, "context_menu", editor->show_context_menu);
+  lua_push_bool_field(L, "quick_pick", editor->show_quick_pick);
+  lua_push_bool_field(L, "tree_sitter_status", editor->show_tree_sitter_status_modal);
+  lua_push_bool_field(L, "lsp_status", editor->show_lsp_status_modal);
+  const auto *terminal = editor->get_integrated_terminal();
+  lua_push_bool_field(L, "terminal_focused", editor->show_integrated_terminal && terminal
+                                            && terminal->is_focused());
+
+  if (frame_components_ref_ == LUA_NOREF)
+  {
+    constexpr auto component_count = sizeof(components) / sizeof(components[0]);
+    lua_createtable(L, 0, component_count);
+    for (std::size_t i = 0; i < component_count; ++i)
+    {
+      lua_pushlightuserdata(L, this);
+      lua_pushinteger(L, i);
+      lua_pushcclosure(L, [](lua_State *state)
+      {
+        auto &api = *static_cast<LuaAPI *>(lua_touserdata(state, lua_upvalueindex(1)));
+        if (!api.composing_frame_)
+          return luaL_error(state, "frame drawing outside composition");
+        components[lua_tointeger(state, lua_upvalueindex(2))].draw(api);
+        return 0;
+      }, 2);
+      lua_setfield(L, -2, components[i].name);
+    }
+    frame_components_ref_ = luaL_ref(L, LUA_REGISTRYINDEX);
+  }
+  lua_rawgeti(L, LUA_REGISTRYINDEX, frame_components_ref_);
+  lua_setfield(L, -2, "draw");
+  composing_frame_ = true;
+  const int result = protected_call(L, 1, 1, "Lua frame composition failed");
+  composing_frame_ = false;
+  const bool flush_cursor = result == LUA_OK && lua_toboolean(L, -1);
+  lua_settop(L, top);
+  return flush_cursor;
 }
 
 bool LuaAPI::emit_lua_ui(const std::string &name,

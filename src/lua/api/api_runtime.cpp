@@ -121,6 +121,7 @@ void LuaAPI::cleanup()
   clear_lua_policies();
   lua_ui_handlers_.clear();
   bundled_ui_handlers_.clear();
+  frame_components_ref_ = LUA_NOREF;
   lua_close(static_cast<lua_State *>(lua_state));
   lua_state = nullptr;
   lua_callbacks.clear();
@@ -617,7 +618,7 @@ bool LuaAPI::load_ui_kit_runtime(lua_State *L)
     const bool ok = jot_lua::load_ui_kit_modules(L, embedded_only)
                     && load_bundled_lua_file(L, "features/ui.lua", "UI kit", embedded_only);
     loading_ui_handlers_ = nullptr;
-    if (ok && candidate.count("command_palette") && candidate.count("quick_pick")
+    if (ok && candidate.count("frame") && candidate.count("command_palette") && candidate.count("quick_pick")
         && candidate.count("save_prompt") && candidate.count("rename_prompt")
         && candidate.count("quit_prompt"))
       return true;

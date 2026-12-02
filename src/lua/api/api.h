@@ -108,6 +108,9 @@ private:
   // under the modal scrim.
   std::string current_emit_surface_;
   bool current_emit_is_override_ = false;
+  bool composing_frame_ = false;
+  int frame_components_ref_ = -2;
+  template <void (Editor::*Draw)()> static void draw_frame_component(LuaAPI &api);
   // One-shot LSP result sinks: when non-empty (a "lsp.*" key into
   // lua_callbacks), the next matching native result is delivered to Lua and
   // skipped by the native handler instead.
@@ -306,6 +309,7 @@ public:
   bool register_lua_ui_handler(const std::string &name, lua_State *L, int fn_index);
   void clear_lua_ui_handler(const std::string &name, bool clear_bundled = false);
   bool has_lua_ui_handler(const std::string &name) const;
+  bool compose_frame(bool redraw);
   bool emit_lua_ui(const std::string &name,
                    const std::function<void(lua_State *, int)> &fill_payload);
   bool emit_lua_ui_close(const std::string &name);

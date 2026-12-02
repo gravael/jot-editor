@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+import sys
+import tempfile
+from pathlib import Path
+
+if sys.platform == "win32":
+    print("lua frame: skip (requires a PTY)")
+    sys.exit(2)
+
+from pty_screen import run_in_pty
+
+
+def check(binary, root):
+    config = root / "config"
+    config.mkdir()
+    workspace = root / "workspace"
+    workspace.mkdir()
+    source = workspace / "frame_probe.txt"
+    source.write_text("Frame probe body\nSecond line\n")
+    env = {"JOT_SAFE_MODE": "1"}
+    (config / "init.lua").write_text("""
+        jot.screen.on_paint(function()
+            jot.screen.write(0, 0, 'Last painted row')
+        end)
+    """)
+
+    def scene(args, keys, expected, absent=(), phases=None):
+        screen = run_in_pty(str(binary), args, keys, cfg=str(config), cwd=str(workspace),
+                            cols=110, rows=32, settle=0.8, after=0.8, env=env, phases=phases)
+        output = screen.text()
+        if (not output.startswith("Last painted row")
+                or any(text not in output for text in expected)
+                or any(text in output for text in absent)):
+            raise AssertionError(f"Expected {expected!r}, missing {absent!r}\n{output}")
+        return screen
+
+    scene([], b"", ("Start", "Recent Folders"), ("Frame probe body",))
+    normal = scene([str(source)], b"", ("Frame probe body", "Second line"))
+    scene([str(source)], b"\x1bpzzxxqq", ('No matches for "zzxxqq"', ":zzxxqq"))
+    telescope = scene([str(source)], b"\x05", ("frame_probe.txt", "Frame probe body"))
+    if normal.cells == telescope.cells:
+        raise AssertionError("The file finder did not change the screen")
+    scene([str(source)], b"\x05", ("Frame probe body", "Second line"),
+          phases=[(0, b"\x1b")])
+
+
+def main():
+    binary = Path(sys.argv[1] if len(sys.argv) > 1 else "build/apps/jot/jot").resolve()
+    if not binary.is_file():
+        print("lua frame: skip (missing Jot binary)")
+        return 2
+    try:
+        with tempfile.TemporaryDirectory(prefix="jot-frame-") as path:
+            check(binary, Path(path))
+    except (AssertionError, OSError) as exc:
+        print(exc)
+        return 1
+    print("lua frame: pass")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

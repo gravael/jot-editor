@@ -10,6 +10,8 @@
 // sit in class scope exactly as if they were written in editor.h.
 private:
 void render();
+void render_frame_graphics();
+void place_buffer_cursor();
 // Whether the frame just painted has to be painted again on the next tick.
 // UI's retained baseline records cells as painted when they are queued, so a
 // frame the terminal could not take completely (see UI::render) left them

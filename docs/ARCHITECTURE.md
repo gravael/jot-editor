@@ -25,7 +25,7 @@ src/
   syntax/          language detection, highlighting, folding, the tree-sitter
                    runtime, the C++ and colour scanners, the symbol index
   ui/              the cell grid, text handling, terminal + GUI backends
-  render/          painting: frame, buffer, panels, popups, minimap
+  render/          editor view adapters and native buffer, panel, and popup painters
   input/           key/mouse routing: modes, palette, menus
   workspace/       explorer, sidebar, right dock, tasks, project search
   lsp/             the Language Server Protocol client, its wire format, the
@@ -151,6 +151,13 @@ scrim to the panel:
   `input/mouse/dispatcher.cpp` and `input/mouse/panels.cpp`.
 
 ## Lua API surface
+
+`runtime/lua/features/ui/frame.lua` chooses the draw order for the home,
+editing, and file finder frames. It also chooses which surface places the
+cursor. `LuaAPI::compose_frame` supplies current editor state and the operations
+the Lua compositor can call. C++ flushes the resulting cell grid through the
+terminal or GUI backend. The `jot.screen.on_paint` callback runs after
+composition and before the grid is flushed.
 
 `src/lua/api/api.h` keeps the `LuaAPI` class; the view structs it hands to Lua
 surface handlers are in `src/lua/view/` (surfaces, plugins, runtime

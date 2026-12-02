@@ -123,7 +123,6 @@ namespace
 
 void Editor::render()
 {
-  IntegratedTerminal *active_terminal = get_integrated_terminal();
   // Too-narrow windows lose the sidebar so the code keeps a usable width. That
   // is a reaction to the size, not a user decision: remember it and bring the
   // sidebar back once the window fits again, otherwise shrinking once would
@@ -152,468 +151,71 @@ void Editor::render()
 
   if (!needs_redraw)
   {
-    if (show_home_menu)
-    {
-      ui->hide_cursor();
+    if (lua_api->compose_frame(false))
       ui->flush_cursor();
-      return;
-    }
-
-    // The minibuffer owns the caret while it is up, and nothing else may place
-    // one: the row it lives on is the status line, not the buffer's text.
-    if (show_minibuffer)
-    {
-      place_minibuffer_cursor();
-      ui->flush_cursor();
-      return;
-    }
-
-    // Keep cursor visibility in sync even when no redraw is needed.
-    if (show_menu_bar_dropdown || show_context_menu || show_quick_pick
-        || show_tree_sitter_status_modal || show_lsp_status_modal || show_settings_menu)
-    {
-      if (show_settings_menu)
-      {
-        place_settings_cursor();
-      }
-      else
-      {
-        ui->hide_cursor();
-      }
-      ui->flush_cursor();
-      return;
-    }
-
-    // show_rename_prompt belongs in the guard as much as its two siblings:
-    // without it a focused rename prompt fell through to the editor's own caret
-    // placement below and drew a second cursor in the buffer.
-    if (show_command_palette || search.visible() || show_save_prompt || show_rename_prompt
-        || show_quit_prompt)
-    {
-      if (show_command_palette)
-      {
-        place_command_palette_cursor();
-      }
-      else if (search.visible())
-      {
-        search.place_cursor();
-      }
-      else if (show_save_prompt)
-      {
-        place_save_prompt_cursor();
-      }
-      else if (show_rename_prompt)
-      {
-        place_rename_prompt_cursor();
-      }
-      else
-      {
-        ui->hide_cursor();
-      }
-      ui->flush_cursor();
-      return;
-    }
-    if (show_floating_terminal)
-    {
-      place_floating_terminal_cursor();
-      ui->flush_cursor();
-      return;
-    }
-    if (show_integrated_terminal && active_terminal && active_terminal->is_focused())
-    {
-      place_integrated_terminal_cursor();
-      ui->flush_cursor();
-      return;
-    }
-    if (show_right_panel)
-    {
-      ui->hide_cursor();
-      ui->flush_cursor();
-      return;
-    }
-    // An inline rename puts the caret in the tree row itself, so the sidebar's
-    // own cursor-less rule gives way to the field.
-    if (show_sidebar && sidebar_renaming && focus_state == FOCUS_SIDEBAR)
-    {
-      place_sidebar_rename_cursor();
-      ui->flush_cursor();
-      return;
-    }
-    if (show_sidebar && focus_state == FOCUS_SIDEBAR)
-    {
-      ui->hide_cursor();
-      ui->flush_cursor();
-      return;
-    }
-    if (!telescope.is_active() && !panes.empty())
-    {
-      auto &pane = get_pane();
-      auto &buf = get_buffer(pane.buffer_id);
-      int display_x = 0;
-      int display_y = 0;
-      // An image tab shows a picture and no text: there is no caret to place,
-      // and the cell the text cursor would occupy is on the picture.
-      if (image_viewer.is_image_file(buf.filepath))
-      {
-        ui->hide_cursor();
-      }
-      // Otherwise the caret is only drawn where it belongs: when its line is
-      // scrolled out of view (or the pane is too narrow to hold it) it is
-      // hidden. Parking it on the last row instead made it travel to and ride
-      // the bottom edge, which read as the caret being dragged along by the
-      // scroll.
-      else if (compute_code_cursor_screen_pos(pane,
-                                         buf,
-                                         show_minimap,
-                                         minimap_width,
-                                         option_int(buf, "tab_size", tab_size),
-                                         lsp_inlay_hint_cells_before(buf.filepath,
-                                                                     buf.cursor.y,
-                                                                     buf.cursor.x,
-                                                                     buf.line(buf.cursor.y)),
-                                         display_x,
-                                         display_y))
-      {
-        ui->set_cursor(display_x,
-                       display_y,
-                       editor_cursor_shape(config.get("cursor_style", "block")));
-      }
-      else
-      {
-        ui->hide_cursor();
-      }
-      ui->flush_cursor();
-    }
     return;
   }
 
   ui->clear();
-
-  if (show_home_menu)
-  {
-    render_home_menu();
-    if (kTopBarVisible)
-    {
-      render_menu_bar();
-      render_menu_dropdown();
-    }
-    // No workspace strip here: the home screen owns the frame, and
-    // tabline_shown() answers false while it is up.
-    render_status_line();
-    // The home screen returns before the shared tail, so its prompts take the
-    // scrim here (quitting from the home menu raises the same panel).
-    render_prompt_modal();
-    if (lua_api)
-    {
-      // A registered home_screen handler paints its float on this early path.
-      lua_api->render_floats();
-    }
-    bool raw_wants_next_frame = false;
-    if (lua_api)
-    {
-      raw_wants_next_frame = lua_api->run_paint_hook();
-    }
-    ui->hide_cursor();
-    ui->render();
-    needs_redraw = frame_needs_repaint() || raw_wants_next_frame;
-    return;
-  }
-
-  if (kTopBarVisible)
-  {
-    render_menu_bar();
-  }
-  // The workspace strip owns row 0; the panes lay out below it.
-  render_tabline();
-  update_pane_layout();
-
-  if (telescope.is_active())
-  {
-    if (show_sidebar && !terminal_zoom_active)
-    {
-      render_sidebar();
-    }
-    render_panes();
-    if (!terminal_zoom_active)
-    {
-      render_collapsed_sidebar_handle();
-    }
-    render_lsp_completion();
-    render_lsp_signature();
-    render_integrated_terminal();
-    if (!terminal_zoom_active)
-    {
-      render_debugger_panel();
-      render_git_panel();
-      render_git_diff_panel();
-      render_outline_panel();
-      render_plugin_panel();
-      render_tree_sitter_playground_panel();
-    }
-    render_status_line();
-    ui->dim_rect({0, 0, ui->get_render_width(), ui->get_height()});
-    // The picker is a modal: the chrome floats (sidebar, side panel, status
-    // line) are painted first and stay under the scrim, the picker paints over
-    // them -- natively below, or through its own float when a registered Lua
-    // handler renders it -- and only the floats above the modal layer (toasts)
-    // paint after. Two layers rather than one pass because the chrome floats are
-    // recreated every frame: painted in a single pass after the picker's float
-    // they would out-rank it by creation order and repaint their rectangles over
-    // the panel (the picker's left box used to vanish behind the explorer).
-    if (lua_api)
-    {
-      lua_api->begin_float_pass();
-      lua_api->render_float_layer(std::numeric_limits<int>::min(),
-                                  LuaAPI::kModalFloatZindex - 1);
-    }
-    render_telescope();
-    // A Lua handler that consumed the native render opened the picker's float
-    // during render_telescope(); this pass paints it, above the chrome.
-    if (lua_api)
-    {
-      lua_api->render_float_layer(LuaAPI::kModalFloatZindex,
-                                  std::numeric_limits<int>::max());
-    }
-    if (telescope.focus() != TelescopeFocus::Query)
-    {
-      ui->hide_cursor();
-    }
-    // jot.screen.on_paint paints over the picker too: a raw painter is the
-    // outermost layer on purpose, so a script can annotate or replace any
-    // surface without the editor having to know about it.
-    bool raw_wants_next_frame = false;
-    if (lua_api)
-    {
-      raw_wants_next_frame = lua_api->run_paint_hook();
-    }
-    ui->render();
-    needs_redraw = frame_needs_repaint() || raw_wants_next_frame;
-    return;
-  }
-  else
-  {
-    // The chrome and the panes paint under the save / rename / quit prompt too
-    // -- those are modal *panels*, and the screen behind one stays on it, dimmed
-    // (render_prompt_modal, further down, once the status line is on the grid).
-    // This used to be one branch per prompt that painted nothing else, so the
-    // buffer the prompt was asking about vanished behind it.
-    if (show_sidebar && !terminal_zoom_active)
-    {
-      render_sidebar();
-    }
-    render_panes();
-    if (!terminal_zoom_active)
-    {
-      render_collapsed_sidebar_handle();
-    }
-    render_lsp_completion();
-    render_lsp_signature();
-    render_integrated_terminal();
-    if (!terminal_zoom_active)
-    {
-      render_debugger_panel();
-      render_git_panel();
-      render_git_diff_panel();
-      render_outline_panel();
-      render_plugin_panel();
-      render_tree_sitter_playground_panel();
-    }
-
-    // The picture is drawn inside its pane, so the viewer is only "open" while
-    // a pane actually shows it. Closing it here is what emits the delete for a
-    // terminal-side placement (kitty / sixel): without it the image stayed
-    // painted over whatever replaced it.
-    bool image_on_screen = false;
-    for (size_t i = 0; i < panes.size(); i++)
-    {
-      if (pane_zoom_active && (int)i != current_pane)
-      {
-        continue;
-      }
-      const int id = panes[i].buffer_id;
-      if (id >= 0 && id < (int)buffers.size()
-          && image_viewer.is_image_file(buffers[(size_t)id].filepath))
-      {
-        image_on_screen = true;
-        break;
-      }
-    }
-    if (!image_on_screen && image_viewer.is_active())
-    {
-      image_viewer.close();
-    }
-    // Graphics ride with the cells: taken once per frame, after the panes have
-    // set the viewer's geometry for this draw.
-    ui->set_frame_graphics(image_viewer.take_graphics_output());
-
-    render_status_line();
-    render_command_palette();
-    render_quick_pick();
-    render_settings_menu();
-    search.render_panel();
-    render_tree_sitter_status_modal();
-    render_lsp_status_modal();
-    render_context_menu();
-    // The winbar's own drop-down rides above the panes with the other menus.
-    render_winbar_menu();
-    if (kTopBarVisible)
-    {
-      render_menu_dropdown();
-    }
-
-    if (easter_egg_timer > 0)
-    {
-      render_easter_egg();
-      easter_egg_timer--;
-      needs_redraw = true;
-    }
-
-    if (popup.visible)
-    {
-      if (popup.presentation == POPUP_MODAL)
-      {
-        ui->dim_rect({0, 0, ui->get_render_width(), ui->get_height()});
-      }
-      render_popup();
-    }
-
-    // Last before the floats: the save / rename / quit panel. The scrim lands
-    // on a frame that is fully painted (status line included) and the panel's
-    // own float, painted by the pass below, is the one rect the float pass does
-    // not re-dim.
-    render_prompt_modal();
-
-    if (lua_api)
-    {
-      lua_api->render_floats();
-    }
-    // Paint the floating terminal after chrome floats. It occupies only the
-    // active pane's text rows, so pane-owned tab/window chrome cannot erase its
-    // frame or corners after it is drawn.
-    render_floating_terminal();
-
-    // The status-line prompt is painted last of all: it is the only thing on
-    // screen that has to be readable whatever else is there, the Lua kit's own
-    // status row included.
-    render_minibuffer();
-
-    // Set cursor state BEFORE ui->render() so the full-row paint emits the
-    // correct cursor at the end of the frame.
-    if (show_minibuffer)
-    {
-      place_minibuffer_cursor();
-    }
-    else if ((popup.visible && popup.presentation == POPUP_MODAL) || show_menu_bar_dropdown
-             || show_context_menu || show_quick_pick || show_tree_sitter_status_modal
-             || show_lsp_status_modal)
-    {
-      ui->hide_cursor();
-    }
-    else if (show_settings_menu)
-    {
-      place_settings_cursor();
-    }
-    else if (show_command_palette || search.visible() || show_save_prompt || show_quit_prompt)
-    {
-      if (show_command_palette)
-      {
-        place_command_palette_cursor();
-      }
-      else if (search.visible())
-      {
-        search.place_cursor();
-      }
-      else if (show_save_prompt)
-      {
-        place_save_prompt_cursor();
-      }
-      else if (show_rename_prompt)
-      {
-        place_rename_prompt_cursor();
-      }
-      else
-      {
-        ui->hide_cursor();
-      }
-    }
-    else if (show_floating_terminal)
-    {
-      place_floating_terminal_cursor();
-    }
-    else if (show_integrated_terminal && active_terminal && active_terminal->is_focused())
-    {
-      place_integrated_terminal_cursor();
-    }
-    else if (show_sidebar && sidebar_renaming && focus_state == FOCUS_SIDEBAR)
-    {
-      place_sidebar_rename_cursor();
-    }
-    else if (show_sidebar && focus_state == FOCUS_SIDEBAR)
-    {
-      ui->hide_cursor();
-    }
-    else if (!telescope.is_active())
-    {
-      if (!panes.empty())
-      {
-        auto &pane = get_pane();
-        auto &buf = get_buffer(pane.buffer_id);
-        int display_x = 0;
-        int display_y = 0;
-        // Same policy as the idle path above: an image tab has no caret to
-        // place, and a caret whose line is not on screen is hidden rather than
-        // parked on the last code row.
-        if (image_viewer.is_image_file(buf.filepath))
-        {
-          ui->hide_cursor();
-        }
-        else if (compute_code_cursor_screen_pos(pane,
-                                           buf,
-                                           show_minimap,
-                                           minimap_width,
-                                           option_int(buf, "tab_size", tab_size),
-                                           lsp_inlay_hint_cells_before(buf.filepath,
-                                                                       buf.cursor.y,
-                                                                       buf.cursor.x,
-                                                                       buf.line(buf.cursor.y)),
-                                           display_x,
-                                           display_y))
-        {
-          ui->set_cursor(display_x,
-                         display_y,
-                         editor_cursor_shape(config.get("cursor_style", "block")));
-        }
-        else
-        {
-          ui->hide_cursor();
-        }
-      }
-    }
-
-    // The panes have stamped everything they drew, so this is where a tree a
-    // file no longer on screen is holding gets released (see
-    // evict_stale_syntax_trees). Before ui->render() so the sweep is part of
-    // the same frame that fed it, never racing the next repaint.
+  lua_api->compose_frame(true);
 #ifdef JOT_TREESITTER
-    // An edit batch that announced itself before mutating (see ts_begin_edit)
-    // is finished by now, so a snapshot that still matches the buffer means the
-    // tree is in sync again; asked before the panes highlight so the per-line
-    // highlight path never sees a pending snapshot.
+  if (!show_home_menu && !telescope.is_active())
+  {
     confirm_pending_syntax_edits();
     evict_stale_syntax_trees();
-#endif
-    // Last: the jot.screen painter runs once the editor has drawn everything it
-    // knows about, and every cell it writes goes into the grid ui->render() is
-    // about to diff out. A painter that returned true asked for another frame
-    // (the animation loop); the editor idles again when it stops asking.
-    bool raw_wants_next_frame = false;
-    if (lua_api)
-    {
-      raw_wants_next_frame = lua_api->run_paint_hook();
-    }
-    ui->render();
-    needs_redraw = frame_needs_repaint() || raw_wants_next_frame;
   }
+#endif
+  const bool raw_wants_next_frame = lua_api->run_paint_hook();
+  if (show_home_menu)
+    ui->hide_cursor();
+  ui->render();
+  needs_redraw = frame_needs_repaint() || raw_wants_next_frame;
+}
+
+void Editor::render_frame_graphics()
+{
+  bool image_on_screen = false;
+  for (size_t i = 0; i < panes.size(); i++)
+  {
+    if (pane_zoom_active && (int)i != current_pane)
+    {
+      continue;
+    }
+    const int id = panes[i].buffer_id;
+    if (id >= 0 && id < (int)buffers.size()
+        && image_viewer.is_image_file(buffers[(size_t)id].filepath))
+    {
+      image_on_screen = true;
+      break;
+    }
+  }
+  if (!image_on_screen && image_viewer.is_active())
+  {
+    image_viewer.close();
+  }
+  // Graphics ride with the cells: taken once per frame, after the panes have
+  // set the viewer's geometry for this draw.
+  ui->set_frame_graphics(image_viewer.take_graphics_output());
+}
+
+void Editor::place_buffer_cursor()
+{
+  auto &pane = get_pane();
+  auto &buf = get_buffer(pane.buffer_id);
+  int x = 0;
+  int y = 0;
+  if (image_viewer.is_image_file(buf.filepath))
+  {
+    ui->hide_cursor();
+    return;
+  }
+  const int hint_cells = lsp_inlay_hint_cells_before(buf.filepath, buf.cursor.y, buf.cursor.x,
+                                                    buf.line(buf.cursor.y));
+  if (compute_code_cursor_screen_pos(pane, buf, show_minimap, minimap_width,
+                                    option_int(buf, "tab_size", tab_size), hint_cells, x, y))
+    ui->set_cursor(x, y, editor_cursor_shape(config.get("cursor_style", "block")));
+  else
+    ui->hide_cursor();
 }
 
 void Editor::render_panes()
