@@ -364,6 +364,7 @@ namespace jot_lua
         "features/ui/winbar.lua",
         "features/ui/toast.lua",
         "features/ui/frame.lua",
+        "features/ui/viewport.lua",
   };
 
   inline bool load_ui_kit_modules(lua_State *L, bool embedded_only = false)

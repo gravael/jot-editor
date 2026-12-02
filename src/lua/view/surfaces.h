@@ -26,10 +26,26 @@
 #include <unordered_map>
 #include <vector>
 
-// Views handed to Lua UI surface handlers (jot.ui.handler). Native code fills
-// these with state; api_core turns them into a payload table and calls the
-// registered handler. Returning true from the handler suppresses the native
-// render for that surface.
+// State handed to Lua UI surface handlers.
+struct ViewportRowView
+{
+  int line = -1;
+  int band_background = -1;
+  int diagnostic_foreground = -1;
+};
+
+struct ViewportView
+{
+  int x = 0, y = 0, w = 0, h = 0;
+  int content_width = 0, gutter_width = 0;
+  int cursor_line = -1;
+  bool relative_numbers = false;
+  bool highlight_cursor_line = false;
+  bool unsupported = false;
+  bool placeholder = false;
+  std::vector<ViewportRowView> rows;
+};
+
 struct PaletteItemView
 {
   std::string label;

@@ -7,7 +7,6 @@ set(JOT_RENDER_SOURCES
   render/pane_tabs.cpp
   render/easter.cpp
   render/frame.cpp
-  render/minimap.cpp
   render/completion_popup.cpp
   render/image_viewer.cpp
   render/overlay_shared.cpp

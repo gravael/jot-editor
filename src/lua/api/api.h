@@ -310,6 +310,8 @@ public:
   void clear_lua_ui_handler(const std::string &name, bool clear_bundled = false);
   bool has_lua_ui_handler(const std::string &name) const;
   bool compose_frame(bool redraw);
+  void emit_viewport(const ViewportView &view);
+  void emit_minimap(int x, int y, int w, int h, int buffer_id);
   bool emit_lua_ui(const std::string &name,
                    const std::function<void(lua_State *, int)> &fill_payload);
   bool emit_lua_ui_close(const std::string &name);

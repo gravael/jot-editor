@@ -531,7 +531,7 @@ void Editor::render_pane(const SplitPane &pane, int pane_index)
 
   if (show_minimap && pane.w > 20)
   {
-    render_minimap(pane.x + draw_w, pane.y + 1, minimap_width, pane.h - 1, pane.buffer_id);
+    lua_api->emit_minimap(pane.x + draw_w, pane.y + 1, minimap_width, pane.h - 1, pane.buffer_id);
   }
 
   UIRect rect = {pane.x, pane.y, draw_w, pane.h};

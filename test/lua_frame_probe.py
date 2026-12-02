@@ -40,6 +40,10 @@ def check(binary, root):
     scene([str(source)], b"\x1bp:settings\r", ("Settings", "Search", "Frame probe body"))
     scene([str(source)], b"\x06Second", ("Find", "Second", "1/1"))
     scene([str(source)], b"\x1b[<2;12;3M", ("Copy", "Paste"))
+    scene([str(source)], b"\x1bp:minimap\r", ("Frame probe body", "████"))
+    unsupported = workspace / "frame_probe.pdf"
+    unsupported.write_bytes(b"%PDF-1.4\n\x00\xff")
+    scene([str(unsupported)], b"", ("Unsupported Type",))
     telescope = scene([str(source)], b"\x05", ("frame_probe.txt", "Frame probe body"))
     if normal.cells == telescope.cells:
         raise AssertionError("The file finder did not change the screen")

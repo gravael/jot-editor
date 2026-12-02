@@ -5,6 +5,7 @@
 #include "column_utils.h"
 #include "core/editor.h"
 #include "folding.h"
+#include "lua/api/api.h"
 #include "render/buffer_internal.h"
 #include "render/gutter.h"
 #include "syntax/manager.h"
@@ -13,7 +14,6 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <sstream>
@@ -319,15 +319,15 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
     word_needle = word_highlight_needle(buf);
   }
 
-  UIRect pane_rect = {x, y, w, h};
-  ui->fill_rect(pane_rect, " ", theme.fg_default, theme.bg_default);
-
-  if (buf.is_unsupported_type)
+  ViewportView viewport;
+  viewport.x = x;
+  viewport.y = y;
+  viewport.w = w;
+  viewport.h = h;
+  viewport.unsupported = buf.is_unsupported_type;
+  if (viewport.unsupported)
   {
-    const std::string notice = ui_truncate_cells_ellipsis("Unsupported Type", w);
-    const int notice_x = x + std::max(0, (w - ui_cell_count(notice)) / 2);
-    const int notice_y = y + h / 2;
-    ui->draw_text(notice_x, notice_y, notice, theme.fg_comment, theme.bg_default);
+    lua_api->emit_viewport(viewport);
     return;
   }
 
@@ -345,27 +345,14 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   if (w > 3)
     w = std::max(1, w - 1);
 
-  // A workspace with no file open is still an editor: the one empty line, its
-  // line number and the caret are painted like any other buffer. The hint sits
-  // in the middle of the pane on top of that blank space, drawn before the
-  // rows so the caret and the first typed character land over it, and it goes
-  // away as soon as the buffer stops being the untouched placeholder.
-  if (buf.is_placeholder && !buf.modified && buf.filepath.empty() && buf.line_count() == 1
-      && buf.line(0).empty())
-  {
-    std::string prompt = "Open or create empty file to start editing.";
-    const int max_prompt_w = std::max(1, w - 4);
-    if ((int)prompt.size() > max_prompt_w)
-    {
-      prompt = max_prompt_w > 3 ? prompt.substr(0, max_prompt_w - 3) + "..."
-                                : prompt.substr(0, max_prompt_w);
-    }
-    const int prompt_x = x + std::max(0, (w - (int)prompt.size()) / 2);
-    const int prompt_y = y + h / 2;
-    ui->draw_text(prompt_x, prompt_y, prompt, theme.fg_comment, theme.bg_default);
-  }
-
+  viewport.placeholder = buf.is_placeholder && !buf.modified && buf.filepath.empty()
+                         && buf.line_count() == 1 && buf.line(0).empty();
   const int line_num_width = gutter::width(buf.line_count());
+  viewport.content_width = w;
+  viewport.gutter_width = line_num_width;
+  viewport.relative_numbers = relative_line_numbers;
+  viewport.highlight_cursor_line = highlight_cursor_line && pane.active;
+  viewport.cursor_line = buf.cursor.y;
   ActiveBracketGuide bracket_guide = build_active_bracket_guide(buf, tab_size);
 
   refresh_folds(buf);
@@ -563,6 +550,22 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   GuideInk plain_guide_ink;
   GuideInk active_guide_ink;
 
+  const int line_count = static_cast<int>(buf.line_count());
+  viewport.rows.resize(h);
+  for (int i = 0; i < h; ++i)
+  {
+    const int line = fold_view->buffer_line_for_visible_offset(buf.scroll_offset, i, line_count);
+    auto &row = viewport.rows[i];
+    if (line < 0 || line >= line_count || fold_view->hidden(line))
+      continue;
+    row.line = line;
+    const int severity = line_diagnostic_severity(buf, line);
+    row.band_background = severity_band_background(theme, severity);
+    if (severity > 0)
+      row.diagnostic_foreground = diagnostic_severity_color(theme, severity);
+  }
+  lua_api->emit_viewport(viewport);
+
   int prev_line_idx = buf.scroll_offset - 1;
   for (int i = 0; i < h; i++)
   {
@@ -571,8 +574,8 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
     colorizer_scope.clear();
     search_hits.clear();
     word_hits.clear();
-    int line_idx =
-        fold_view->buffer_line_for_visible_offset(buf.scroll_offset, i, (int)buf.line_count());
+    const ViewportRowView &row = viewport.rows[i];
+    const int line_idx = row.line;
     // The per-row walk normally carries depth across consecutive visible
     // lines (row N+1 = row N + 1 exactly when nothing is folded). Whenever
     // that continuity breaks -- folded/hidden lines collapse a range, or a
@@ -587,81 +590,10 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
     prev_line_idx = line_idx;
     int draw_y = y + i;
 
-    if (line_idx >= 0 && line_idx < (int)buf.line_count()
-        && !fold_view->hidden(line_idx))
+    if (line_idx >= 0)
     {
-      const bool row_is_cursor_line =
-          highlight_cursor_line && line_idx == buf.cursor.y && pane.active;
-      // A line that holds an error or a warning wears its severity as a
-      // full-width band: the gutter, the code, and the space out to the pane's
-      // right edge, so a problem is findable while scrolling instead of only
-      // where the squiggle sits. The band is a base rather than an overlay --
-      // selection, search hits and anchored decorations still paint over it --
-      // and it outranks the cursor-row tint, which has already said what it can
-      // say through the line number's colour.
-      const int line_diag_severity = line_diagnostic_severity(buf, line_idx);
-      const int severity_band_bg = severity_band_background(theme, line_diag_severity);
-      const bool row_has_band = severity_band_bg >= 0;
-      if (row_has_band)
-      {
-        for (int fill_c = x; fill_c < x + w; fill_c++)
-        {
-          ui->draw_text(fill_c, draw_y, " ", theme.fg_default, severity_band_bg);
-        }
-      }
-      // Otherwise the cursor row tints only the line-number gutter so the
-      // active row reads at a glance without washing out the code itself. The
-      // code area keeps the plain pane background -- selection, search hits,
-      // syntax colors and decorations are never fought by a row tint.
-      const int gutter_bg = row_has_band ? severity_band_bg
-                                         : (row_is_cursor_line ? theme.bg_cursor_line
-                                                               : theme.bg_default);
-      // Paint the whole gutter band (number and the spacing to its right) in
-      // one pass so the number and the severity tint beside it sit on a
-      // seamless tint.
-      if (row_is_cursor_line && !row_has_band)
-      {
-        int gutter_end = std::min(x + 1 + line_num_width, x + w); // exclusive
-        for (int fill_c = x + 1; fill_c < gutter_end; fill_c++)
-        {
-          ui->draw_text(fill_c, draw_y, " ", theme.fg_default, gutter_bg);
-        }
-      }
-      // The row's base background: what a cell that no overlay claims is
-      // painted on. The character walk, the end-of-line message, the indent
-      // guides and the ghost text all read this rather than bg_default, so
-      // none of them punches a hole in the band.
-      const int row_bg = row_has_band ? severity_band_bg : theme.bg_default;
-
-      // The number is the gutter's first cell and is not padded on its left:
-      // there is no marker column, so a file that mixes 1- and 4-digit numbers
-      // does not read as a ragged left margin before the digits. Line 5 draws
-      // at the same column line 5000 does, and the code column is fixed by
-      // line_num_width, so the gap to the code is what absorbs the difference.
-      const int ln_bg = row_has_band ? severity_band_bg
-                                     : (row_is_cursor_line ? theme.bg_cursor_line
-                                                           : theme.bg_line_num);
-      int ln_fg = theme.fg_line_num;
-      if (line_idx == buf.cursor.y)
-      {
-        ln_fg = theme.fg_cursor_line_num;
-      }
-      else if (line_diag_severity > 0)
-      {
-        // A diagnostic has no bar of its own any more: the number carries the
-        // severity in its colour.
-        ln_fg = diagnostic_severity_color(theme, line_diag_severity);
-      }
-      int display_line_number = line_idx + 1;
-      if (relative_line_numbers && line_idx != buf.cursor.y)
-      {
-        display_line_number = std::abs(line_idx - buf.cursor.y);
-      }
-      char num_buf[16];
-      snprintf(num_buf, sizeof(num_buf), "%d ", display_line_number);
-      ui->draw_text(x + 1, draw_y, num_buf, ln_fg, ln_bg);
-      // No fold marker column: the fold still shows in the "… N lines" suffix
-      // on the header row, and the column it used to take goes to the code.
+      const bool row_has_band = row.band_background >= 0;
+      const int row_bg = row_has_band ? row.band_background : theme.bg_default;
       const bool folded_header = fold_view->folded_header(line_idx);
 
       const std::string &line = buf.line(line_idx);
@@ -1809,10 +1741,6 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
           }
         }
       }
-    }
-    else
-    {
-      ui->draw_text(x + 1, draw_y, "~", theme.fg_line_num, theme.bg_default);
     }
   }
 

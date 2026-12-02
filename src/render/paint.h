@@ -129,7 +129,6 @@ bool show_buffer_in_current_pane(int buffer_id);
 bool switch_to_local_tab(int target_index);
 bool cycle_local_tab(int delta);
 void render_telescope();
-void render_minimap(int x, int y, int w, int h, int buffer_id);
 // The picture lives in the pane that holds the image tab, the way any other
 // file's contents do -- a window-wide panel read as an overlay.
 void render_image_viewer(const SplitPane &pane);

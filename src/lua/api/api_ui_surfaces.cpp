@@ -282,6 +282,115 @@ bool LuaAPI::emit_lua_ui(const std::string &name,
   return consumed || bundled_consumed;
 }
 
+void LuaAPI::emit_viewport(const ViewportView &view)
+{
+  emit_lua_ui("viewport", [&](lua_State *L, int payload)
+  {
+    lua_push_int_field(L, "x", view.x);
+    lua_push_int_field(L, "y", view.y);
+    lua_push_int_field(L, "w", view.w);
+    lua_push_int_field(L, "h", view.h);
+    lua_push_int_field(L, "content_width", view.content_width);
+    lua_push_int_field(L, "gutter_width", view.gutter_width);
+    lua_push_int_field(L, "cursor_line", view.cursor_line);
+    lua_push_bool_field(L, "relative_numbers", view.relative_numbers);
+    lua_push_bool_field(L, "highlight_cursor_line", view.highlight_cursor_line);
+    lua_push_bool_field(L, "unsupported", view.unsupported);
+    lua_push_bool_field(L, "placeholder", view.placeholder);
+    const Theme &theme = editor->theme;
+    lua_push_int_field(L, "fg", theme.fg_default);
+    lua_push_int_field(L, "bg", theme.bg_default);
+    lua_push_int_field(L, "number_fg", theme.fg_line_num);
+    lua_push_int_field(L, "number_bg", theme.bg_line_num);
+    lua_push_int_field(L, "cursor_number_fg", theme.fg_cursor_line_num);
+    lua_push_int_field(L, "cursor_line_bg", theme.bg_cursor_line);
+    lua_push_int_field(L, "comment", theme.fg_comment);
+    lua_createtable(L, view.rows.size() * 3, 0);
+    int index = 1;
+    for (const auto &row : view.rows)
+    {
+      lua_pushinteger(L, row.line);
+      lua_rawseti(L, -2, index++);
+      lua_pushinteger(L, row.band_background);
+      lua_rawseti(L, -2, index++);
+      lua_pushinteger(L, row.diagnostic_foreground);
+      lua_rawseti(L, -2, index++);
+    }
+    lua_setfield(L, payload, "rows");
+  });
+}
+
+void LuaAPI::emit_minimap(int x, int y, int w, int h, int buffer_id)
+{
+  if (buffer_id < 0 || buffer_id >= static_cast<int>(editor->buffers.size()) || w <= 0 || h <= 0)
+    return;
+
+  const auto &buf = editor->get_buffer(buffer_id);
+  emit_lua_ui("minimap", [&](lua_State *L, int payload)
+  {
+    lua_push_int_field(L, "x", x);
+    lua_push_int_field(L, "y", y);
+    lua_push_int_field(L, "w", w);
+    lua_push_int_field(L, "h", h);
+    lua_push_int_field(L, "lines", buf.line_count());
+    lua_push_int_field(L, "scroll", buf.scroll_offset);
+    lua_push_int_field(L, "viewport_height", editor->get_pane().h);
+    lua_push_int_field(L, "fg", editor->theme.fg_minimap);
+    lua_push_int_field(L, "bg", editor->theme.bg_minimap);
+    lua_push_int_field(L, "selection_bg", editor->theme.bg_selection);
+
+    lua_pushlightuserdata(L, this);
+    lua_pushinteger(L, buffer_id);
+    lua_pushinteger(L, w);
+    lua_pushinteger(L, h);
+    lua_pushcclosure(L, [](lua_State *state)
+    {
+      auto &api = *static_cast<LuaAPI *>(lua_touserdata(state, lua_upvalueindex(1)));
+      const int id = lua_tointeger(state, lua_upvalueindex(2));
+      if (!api.composing_frame_ || id < 0 || id >= static_cast<int>(api.editor->buffers.size()))
+        return luaL_error(state, "minimap sampled outside the frame");
+      const int width = lua_tointeger(state, lua_upvalueindex(3));
+      const int height = lua_tointeger(state, lua_upvalueindex(4));
+      luaL_checktype(state, 1, LUA_TTABLE);
+      auto &buffer = api.editor->get_buffer(id);
+      const int size = std::min(static_cast<int>(lua_rawlen(state, 1)), height);
+      lua_createtable(state, size, 0);
+      for (int row = 1; row <= size; ++row)
+      {
+        lua_rawgeti(state, 1, row);
+        const lua_Integer line = luaL_checkinteger(state, -1);
+        lua_pop(state, 1);
+        lua_createtable(state, 2, 0);
+        if (line < 0 || line >= static_cast<lua_Integer>(buffer.line_count()))
+        {
+          lua_pushliteral(state, "");
+          lua_rawseti(state, -2, 1);
+        }
+        else
+        {
+          const int columns = width * 4;
+          const std::string &text = buffer.line(line);
+          const int length = std::min(static_cast<int>(text.size()), columns);
+          lua_pushlstring(state, text.data(), length);
+          lua_rawseti(state, -2, 1);
+          const auto &colors = api.editor->get_line_syntax_colors(buffer, line, std::max(16, columns + 8));
+          const int color_count = std::min(length, static_cast<int>(colors.size()));
+          lua_createtable(state, color_count, 0);
+          for (int col = 0; col < color_count; ++col)
+          {
+            lua_pushinteger(state, colors[col].second);
+            lua_rawseti(state, -2, col + 1);
+          }
+          lua_rawseti(state, -2, 2);
+        }
+        lua_rawseti(state, -2, row);
+      }
+      return 1;
+    }, 4);
+    lua_setfield(L, payload, "sample");
+  });
+}
+
 bool LuaAPI::emit_lua_ui_close(const std::string &name)
 {
   return emit_lua_ui(name, nullptr);
