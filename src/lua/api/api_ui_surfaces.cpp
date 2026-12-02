@@ -390,6 +390,133 @@ void LuaAPI::emit_minibuffer()
   });
 }
 
+void LuaAPI::emit_bottom_panel(const BottomPanelViewState &view)
+{
+  const auto &theme = editor->theme;
+  emit_lua_ui("bottom_panel", [&](lua_State *L, int payload)
+  {
+    lua_push_int_field(L, "x", view.box.x);
+    lua_push_int_field(L, "y", view.box.y);
+    lua_push_int_field(L, "w", view.box.w);
+    lua_push_int_field(L, "h", view.box.h);
+    lua_push_int_field(L, "fg", view.fg);
+    lua_push_int_field(L, "bg", view.bg);
+    lua_push_int_field(L, "border", theme.fg_panel_border);
+    lua_push_int_field(L, "focused", theme.fg_terminal_tab_focused);
+    lua_push_int_field(L, "focused_bg", theme.bg_terminal_tab_focused);
+    lua_push_int_field(L, "active", theme.fg_terminal_tab_active);
+    lua_push_int_field(L, "inactive", theme.fg_terminal_tab_inactive);
+    lua_push_int_field(L, "add", theme.fg_terminal_tab_plus);
+    lua_push_int_field(L, "close", theme.fg_terminal_tab_close);
+    lua_push_int_field(L, "header_y", view.header_y);
+    lua_push_bool_field(L, "rule", view.rule);
+    lua_push_bool_field(L, "right_edge", view.right_edge);
+    lua_push_bool_field(L, "zoomed", view.zoomed);
+    lua_push_int_field(L, "session_name_x", view.session_name_x);
+    lua_push_str_field(L, "session_name", view.session_name);
+
+    lua_createtable(L, view.tabs.size(), 0);
+    int index = 1;
+    for (const auto &tab : view.tabs)
+    {
+      lua_createtable(L, 0, 4);
+      lua_push_int_field(L, "x", tab.x);
+      lua_push_str_field(L, "label", tab.label);
+      lua_push_bool_field(L, "active", tab.active);
+      lua_push_bool_field(L, "hovered", tab.hovered);
+      lua_rawseti(L, -2, index++);
+    }
+    lua_setfield(L, payload, "tabs");
+
+    lua_createtable(L, view.actions.size(), 0);
+    index = 1;
+    for (const auto &action : view.actions)
+    {
+      lua_createtable(L, 0, 3);
+      lua_push_int_field(L, "x", action.x);
+      lua_push_int_field(L, "kind", action.kind);
+      lua_push_bool_field(L, "hovered", action.hovered);
+      lua_rawseti(L, -2, index++);
+    }
+    lua_setfield(L, payload, "actions");
+  });
+}
+
+void LuaAPI::emit_floating_terminal(const TerminalBox &box, int fg, int bg)
+{
+  emit_lua_ui("floating_terminal", [&](lua_State *L, int)
+  {
+    lua_push_int_field(L, "x", box.x);
+    lua_push_int_field(L, "y", box.y);
+    lua_push_int_field(L, "w", box.w);
+    lua_push_int_field(L, "h", box.h);
+    lua_push_int_field(L, "fg", fg);
+    lua_push_int_field(L, "bg", bg);
+    lua_push_int_field(L, "border", editor->theme.fg_panel_border);
+    lua_push_int_field(L, "focused", editor->theme.fg_terminal_tab_focused);
+  });
+}
+
+void LuaAPI::emit_terminal_sessions(const TerminalSessionListView &view)
+{
+  const auto &theme = editor->theme;
+  emit_lua_ui("terminal_sessions", [&](lua_State *L, int payload)
+  {
+    lua_push_int_field(L, "x", view.box.x);
+    lua_push_int_field(L, "y", view.box.y);
+    lua_push_int_field(L, "w", view.box.w);
+    lua_push_int_field(L, "h", view.box.h);
+    lua_push_int_field(L, "bg", theme.bg_terminal);
+    lua_push_int_field(L, "separator", theme.fg_terminal_tab_separator);
+    lua_push_int_field(L, "active", theme.fg_terminal_tab_active);
+    lua_push_int_field(L, "inactive", theme.fg_terminal_tab_inactive);
+    lua_push_int_field(L, "focused", theme.fg_terminal_tab_focused);
+    lua_createtable(L, view.sessions.size(), 0);
+    int index = 1;
+    for (const auto &session : view.sessions)
+    {
+      lua_createtable(L, 0, 3);
+      lua_push_str_field(L, "label", session.label);
+      lua_push_bool_field(L, "active", session.active);
+      lua_push_bool_field(L, "focused", session.focused);
+      lua_rawseti(L, -2, index++);
+    }
+    lua_setfield(L, payload, "sessions");
+  });
+}
+
+void LuaAPI::emit_problems(const ProblemsViewState &view)
+{
+  const auto &theme = editor->theme;
+  emit_lua_ui("problems", [&](lua_State *L, int payload)
+  {
+    lua_push_int_field(L, "x", view.box.x);
+    lua_push_int_field(L, "y", view.box.y);
+    lua_push_int_field(L, "w", view.box.w);
+    lua_push_int_field(L, "bg", theme.bg_terminal);
+    lua_push_int_field(L, "fg", theme.fg_default);
+    lua_push_int_field(L, "comment", theme.fg_comment);
+    lua_push_int_field(L, "accent", theme.fg_active_border);
+    lua_push_int_field(L, "error", theme.fg_diagnostic_error);
+    lua_push_int_field(L, "warning", theme.fg_diagnostic_warning);
+    lua_push_int_field(L, "info", theme.fg_diagnostic_info);
+    lua_push_int_field(L, "hint", theme.fg_diagnostic_hint);
+    lua_push_str_field(L, "summary", view.summary);
+    lua_createtable(L, view.problems.size(), 0);
+    int index = 1;
+    for (const auto &problem : view.problems)
+    {
+      lua_createtable(L, 0, 4);
+      lua_push_str_field(L, "label", problem.label);
+      lua_push_str_field(L, "location", problem.location);
+      lua_push_int_field(L, "severity", problem.severity);
+      lua_push_bool_field(L, "selected", problem.selected);
+      lua_rawseti(L, -2, index++);
+    }
+    lua_setfield(L, payload, "problems");
+  });
+}
+
 void LuaAPI::emit_terminal_rows(const TerminalView &view, int fg, int bg,
                                 int start_row, int start_col, int end_row, int end_col)
 {
@@ -1530,6 +1657,7 @@ bool LuaAPI::emit_side_panel(const SidePanelView &view)
                        lua_set_str_field(L, t, "note", view.note);
                        lua_set_int_field(L, t, "note_fg", view.note_fg);
                        lua_set_str_field(L, t, "error", view.error);
+                       lua_set_str_field(L, t, "footer", view.footer);
                        lua_newtable(L);
                        const int panel_tabs = lua_gettop(L);
                        for (size_t i = 0; i < view.panel_tabs.size(); i++)

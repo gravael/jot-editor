@@ -207,6 +207,8 @@ local function side_panel(p)
   local is_debugger = mode == "debugger"
   local is_git = mode == "git"
   local is_git_diff = mode == "git_diff"
+  local is_treesitter = mode == "treesitter"
+  if is_treesitter then add("", fg, bg, false) end
 
   -- Header row: the debugger passes "adapter  program" (adapter accent,
   -- program dimmed); the git diff panel gets a file icon (brand color) +
@@ -430,7 +432,7 @@ local function side_panel(p)
                          border_edges = { top = false, right = false, left = false, bottom = false },
                          title = p.title or nil,
                          title_fg = accent,
-                         footer = footer,
+                         footer = p.footer ~= "" and p.footer or footer,
                          footer_fg = comment,
                        })
 end

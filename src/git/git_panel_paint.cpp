@@ -88,15 +88,6 @@ void Editor::render_git_panel()
   const int panel_x = std::max(0, ui->get_render_width() - panel_w);
   const int panel_y = side_column_top();
   const int panel_h = std::max(1, ui->get_height() - status_height - panel_y);
-  UIRect panel = {panel_x, panel_y, panel_w, panel_h};
-
-  const bool focused = focus_state == FOCUS_RIGHT_PANEL;
-  const int border_fg = focused ? theme.fg_active_border : theme.fg_panel_border;
-  ui->fill_rect(panel, " ", theme.fg_terminal, theme.bg_terminal);
-  ui->draw_border(panel, border_fg, theme.bg_terminal, pane_layout::kNoEdges);
-
-  const int content_x = panel_x + 1;
-  const int content_y = panel_y + 3;
   const int content_w = std::max(1, panel_w - 2);
   // No bottom border row to reserve: the panel's last row is content (the row
   // area the mouse handler already counts -- see pane_edges.h).
@@ -110,7 +101,6 @@ void Editor::render_git_panel()
   view.h = panel_h;
   view.title = " Git Panel ";
   build_right_panel_tab_strip_view(view);
-  render_right_panel_tab_strip(panel_x, panel_y, panel_w);
 
   using namespace jot_git_panel;
   const jot_git_panel::State &state = git_panel;
@@ -122,7 +112,6 @@ void Editor::render_git_panel()
   // background with its own foreground, the vocabulary the dock's tab strip
   // already uses.
   int tab_x = panel_x + 1;
-  const int tab_y = panel_y + 2;
   const std::vector<ViewTab> tabs = view_tabs();
   for (int i = 0; i < (int)tabs.size(); i++)
   {
@@ -133,15 +122,7 @@ void Editor::render_git_panel()
       break;
     }
     const bool active = state.view == tab.view;
-    const bool hovered = !active && i == git_panel_hover_tab;
     view.tabs.push_back({tab.label, active});
-    ui->draw_text(tab_x,
-                  tab_y,
-                  tab.label,
-                  active ? theme.fg_terminal_tab_focused : theme.fg_terminal_tab_inactive,
-                  active || hovered ? theme.bg_terminal_tab_focused
-                                    : theme.bg_terminal_tab_inactive,
-                  active);
     tab_x += tab_w;
   }
 
@@ -186,34 +167,15 @@ void Editor::render_git_panel()
   const std::string header = repo + " " + branch_part + counts;
   view.header = ui_truncate_cells(header, content_w);
   view.header_fg = theme.fg_status_info;
-  // Branch name + drift in accent, repo in the muted header color.
-  const int branch_cells =
-      std::min((int)ui_cell_count(repo + " " + branch_part), std::max(1, content_w));
-  ui->draw_text(content_x, panel_y + 3, view.header, view.header_fg, theme.bg_terminal);
-  if (focused)
-  {
-    ui->draw_text(content_x,
-                  panel_y + 3,
-                  ui_truncate_cells(repo + " " + branch_part, branch_cells),
-                  theme.fg_status_file,
-                  theme.bg_terminal,
-                  true);
-  }
-
   // Flatten the current view into renderable rows and window them by scroll.
   const std::vector<FlatRow> flat = build_flat_rows(state);
-  const int body_y = content_y + 1;
   const int body_h = std::max(0, content_h - 1);
 
   if (flat.empty())
   {
     view.note = files_view ? "No changes, clean working tree" : "Nothing here, press r to refresh";
     view.note_fg = theme.fg_comment;
-    if (lua_api && lua_api->has_lua_ui_handler("side_panel") && lua_api->emit_side_panel(view))
-    {
-      return;
-    }
-    ui->draw_text(content_x, content_y, view.note, view.note_fg, theme.bg_terminal);
+    lua_api->emit_side_panel(view);
     return;
   }
 
@@ -334,54 +296,5 @@ void Editor::render_git_panel()
     view.rows.push_back(std::move(hint));
   }
 
-  if (lua_api && lua_api->has_lua_ui_handler("side_panel") && lua_api->emit_side_panel(view))
-  {
-    return;
-  }
-
-  // Native fallback: the same rows. Selected rows carry the selection pair and
-  // the cursor bar the explorer and the palette use, so the dock's lists read
-  // alike; hovered rows get the selection tint without the selected foreground.
-  const int draw_rows = (int)view.rows.size();
-  for (int row = 0; row < draw_rows && row < body_h; row++)
-  {
-    const SidePanelRowView &r = view.rows[row];
-    const int row_fg = r.selected ? theme.fg_selection : r.fg;
-    const int row_bg = r.selected ? theme.bg_selection : (r.hovered ? theme.bg_selection : r.bg);
-    int draw_x = content_x;
-    if (r.selected)
-    {
-      ui->draw_text(draw_x, body_y + row, "\u258C", theme.fg_selection, row_bg, true);
-      draw_x += 1;
-    }
-    if (!r.icon.empty())
-    {
-      ui->draw_text(draw_x, body_y + row, r.icon, r.icon_fg >= 0 ? r.icon_fg : row_fg, row_bg);
-      draw_x += (int)ui_cell_count(r.icon) + 1;
-    }
-    std::string text = ui_truncate_cells(r.text, content_w - (draw_x - content_x));
-    int lead_fg = r.lead_fg;
-    const int lead_bytes = r.lead_len;
-    if (lead_fg >= 0 && lead_bytes > 0 && (int)text.size() > lead_bytes)
-    {
-      // Lead (commit hash / stash ref) is ASCII, so bytes == cells.
-      const std::string lead = text.substr(0, (size_t)lead_bytes);
-      ui->draw_text(draw_x, body_y + row, lead, lead_fg, row_bg, r.bold);
-      draw_x += (int)ui_cell_count(lead);
-      text = text.substr((size_t)lead_bytes);
-    }
-    if (!r.detail.empty())
-    {
-      const int detail_w = std::min((int)ui_cell_count(r.detail), std::max(1, content_w - 6));
-      const int pad = std::max(0, content_w - (int)ui_cell_count(text) - detail_w - 1);
-      text = ui_truncate_cells(text, std::max(1, content_w - detail_w - 1)) + std::string(pad, ' ')
-             + r.detail;
-    }
-    ui->draw_text(draw_x,
-                  body_y + row,
-                  ui_truncate_cells(text, std::max(1, content_w - (draw_x - content_x))),
-                  row_fg,
-                  row_bg,
-                  r.bold);
-  }
+  lua_api->emit_side_panel(view);
 }

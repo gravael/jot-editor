@@ -11,10 +11,7 @@
 // the name of the panel it is showing (`LeetCode`) and falls back to the
 // generic "Plugin" only while no panel is up.
 //
-// The strip lives on the panel's first interior row (panel_y + 1), so every
-// panel renderer draws it through render_right_panel_tab_strip() and the Lua
-// side_panel handler renders the same row from view.panel_tabs - the two
-// paths stay byte-identical.
+// Lua draws the tab strip on the panel's first interior row (panel_y + 1).
 
 #include "core/editor.h"
 #include "lua/api/api.h"
@@ -162,42 +159,6 @@ std::vector<std::string> Editor::right_panel_tab_labels_for_test() const
     labels.push_back(tab.label);
   }
   return labels;
-}
-
-// Native fallback for the tab strip row; the Lua side_panel handler renders
-// the identical row from view.panel_tabs. Clicking a tab activates it,
-// clicking the × on the active tab closes it (see handle_..._mouse).
-void Editor::render_right_panel_tab_strip(int panel_x, int panel_y, int panel_w)
-{
-  if (!ui || right_panel_tabs.empty())
-  {
-    return;
-  }
-  const int y = panel_y + 1;
-  int x = panel_x + 1;
-  for (int i = 0; i < (int)right_panel_tabs.size(); i++)
-  {
-    const RightPanelTab tab = right_panel_tabs[(size_t)i];
-    const bool active = tab == active_right_panel_tab;
-    const std::string label = tab_label(tab, active, active_plugin_panel);
-    // Cells, not bytes: the label carries a Nerd Font glyph and a two-byte
-    // ×, so a byte walk lays each tab a couple of cells wider than it paints.
-    const int w = ui_cell_count(label);
-    if (x + w >= panel_x + panel_w)
-    {
-      break;
-    }
-    // Hovered tab gets the focused background but keeps its inactive
-    // foreground (mouse motion; selection is never clobbered).
-    const bool hovered = !active && i == right_panel_hover_tab;
-    ui->draw_text(x,
-                  y,
-                  label,
-                  active ? theme.fg_terminal_tab_focused : theme.fg_terminal_tab_inactive,
-                  active || hovered ? theme.bg_terminal_tab_focused : theme.bg_terminal,
-                  active);
-    x += w;
-  }
 }
 
 bool Editor::handle_right_panel_tab_strip_mouse(int x, int y, bool is_click)

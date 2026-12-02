@@ -23,8 +23,7 @@ namespace
 {
   struct StubState
   {
-    int handler_count = 0;
-    std::string handlers[32];
+    std::vector<std::string> handlers;
     int open_count = 0;
     int close_count = 0;
     int delete_count = 0;
@@ -86,10 +85,7 @@ namespace
   int stub_handler(lua_State *L)
   {
     const char *name = luaL_checkstring(L, 1);
-    if (g.handler_count < static_cast<int>(std::size(g.handlers)))
-    {
-      g.handlers[g.handler_count++] = name;
-    }
+    g.handlers.push_back(name);
     return 0;
   }
 
@@ -379,14 +375,14 @@ TEST_CASE("Bundled Lua UI kit renders surfaces from Lua")
   REQUIRE(luaL_loadfile(L, path.c_str()) == LUA_OK);
   REQUIRE(lua_pcall(L, 0, 1, 0) == LUA_OK);
   REQUIRE(lua_istable(L, 1));
-  REQUIRE(g.handler_count == 29);
+  REQUIRE(g.handlers.size() == 33);
   bool has_palette = false, has_quick_pick = false, has_popup = false;
   bool has_save = false, has_quit = false, has_ts = false;
   bool has_lsp = false, has_lsp_status = false, has_telescope = false;
   bool has_completion = false, has_signature = false, has_context = false, has_menu = false;
   bool has_search = false, has_home = false, has_status = false, has_sidebar = false;
   bool has_side_panel = false, has_winbar = false, has_winbar_menu = false;
-  for (int i = 0; i < g.handler_count; i++)
+  for (size_t i = 0; i < g.handlers.size(); i++)
   {
     has_palette = has_palette || g.handlers[i] == "command_palette";
     has_quick_pick = has_quick_pick || g.handlers[i] == "quick_pick";
@@ -1691,7 +1687,7 @@ TEST_CASE("Embedded Lua UI kit registers every handler from the binary copy")
           == LUA_OK);
   REQUIRE(lua_pcall(L, 0, 1, 0) == LUA_OK);
   REQUIRE(lua_istable(L, 1));
-  REQUIRE(g.handler_count == 29);
+  REQUIRE(g.handlers.size() == 33);
 
   lua_close(L);
 }

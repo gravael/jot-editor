@@ -21,6 +21,26 @@ void Editor::paint_terminal_rows(const TerminalView &view, int fg, int bg,
   lua_api->emit_terminal_rows(view, fg, bg, start_row, start_col, end_row, end_col);
 }
 
+void Editor::paint_bottom_panel(const BottomPanelViewState &view)
+{
+  lua_api->emit_bottom_panel(view);
+}
+
+void Editor::paint_floating_terminal(const TerminalBox &box, int fg, int bg)
+{
+  lua_api->emit_floating_terminal(box, fg, bg);
+}
+
+void Editor::paint_terminal_sessions(const TerminalSessionListView &view)
+{
+  lua_api->emit_terminal_sessions(view);
+}
+
+void Editor::paint_problems(const ProblemsViewState &view)
+{
+  lua_api->emit_problems(view);
+}
+
 void Editor::sync_lua_ui_surfaces()
 {
   if (!lua_api)
@@ -93,7 +113,7 @@ void Editor::sync_lua_ui_surfaces()
   // panel it replaced. Closing the surface the moment the active tab is the one
   // without a Lua renderer is what lets the two be open side by side.
   const bool dock_lua_panel =
-      show_right_panel && active_right_panel_tab != RIGHT_PANEL_TREESITTER;
+      show_right_panel;
   sync(dock_lua_panel && !frame_owned, lua_ui_prev_side_panel, "side_panel");
   sync(lsp_completion_visible && !lsp_completion_items.empty() && !frame_owned,
        lua_ui_prev_lsp_completion,

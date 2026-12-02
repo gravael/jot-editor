@@ -80,6 +80,60 @@ struct TerminalBox
   int h = 0;
 };
 
+struct BottomPanelViewState
+{
+  struct Tab
+  {
+    int x;
+    std::string label;
+    bool active;
+    bool hovered;
+  };
+  struct Action
+  {
+    int x;
+    int kind;
+    bool hovered;
+  };
+  TerminalBox box;
+  int fg;
+  int bg;
+  int header_y;
+  bool rule;
+  bool right_edge;
+  bool zoomed;
+  std::vector<Tab> tabs;
+  std::vector<Action> actions;
+  std::string session_name;
+  int session_name_x = 0;
+};
+
+struct TerminalSessionListView
+{
+  struct Session
+  {
+    std::string label;
+    bool active;
+    bool focused;
+  };
+  TerminalBox box;
+  std::vector<Session> sessions;
+};
+
+struct ProblemsViewState
+{
+  struct Problem
+  {
+    std::string label;
+    std::string location;
+    int severity;
+    bool selected;
+  };
+  TerminalBox box;
+  std::string summary;
+  std::vector<Problem> problems;
+};
+
 // One place a terminal is on screen: the content rows of the bottom dock or the
 // floating terminal's box. The two share the row rendering, the scroll window
 // and the mouse selection, so those take a view rather than each hardcoding a

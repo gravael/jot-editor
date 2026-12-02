@@ -131,7 +131,6 @@ std::string git_commit_message(const std::string &message);
 void open_git_client();
 bool handle_right_panel_tab_strip_mouse(int x, int y, bool is_click);
 void build_right_panel_tab_strip_view(SidePanelView &view) const;
-void render_right_panel_tab_strip(int panel_x, int panel_y, int panel_w);
 // Git panel (right dock): lazygit-style files / branches / commits / stash
 // views driven by the jot_git_panel::State model (see git_panel_models.h).
 void toggle_git_panel();

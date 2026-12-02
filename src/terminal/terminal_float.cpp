@@ -81,13 +81,7 @@ void Editor::render_floating_terminal()
   }
 
   const TerminalBox box = floating_terminal_rect();
-  const UIRect frame = {box.x, box.y, box.w, box.h};
-  // An opaque box with no scrim over the rest: the buffer stays readable around
-  // it, and the shell's own cursor inside is the focus mark.
-  ui_draw_panel(*ui, frame, UIPanelStyle{term_fg, term_bg, theme.fg_panel_border, term_bg});
-  // The title says which shell this is, and the docked strip's focused colour
-  // carries the one fact worth colouring: this shell has the keys.
-  ui_draw_panel_title(*ui, frame, " Floating terminal ", theme.fg_terminal_tab_focused, term_bg);
+  paint_floating_terminal(box, term_fg, term_bg);
 
   const TerminalView view = floating_terminal_view();
   if (view.term)

@@ -1116,29 +1116,15 @@ void Editor::render_bottom_panel_session_list()
   const int rows = bottom_panel_content_h();
   const int count = (int)integrated_terminals.size();
   const int first = shell_list_first_row(count, rows, current_integrated_terminal);
-  for (int row = 0; row < rows; row++)
+  TerminalSessionListView view;
+  view.box = {list_x, content_y, list_w, rows};
+  for (int index = first; index < count && index - first < rows; ++index)
   {
-    const int y = content_y + row;
-    // A one-cell divider in the gutter turns the column into its own region the
-    // way a dock's border does, without spending a border row.
-    ui->draw_text(list_x - 1, y, "\u2502", theme.fg_terminal_tab_separator, theme.bg_terminal);
-    const int index = first + row;
-    if (index >= count)
-    {
-      continue;
-    }
     const bool active = index == current_integrated_terminal;
     const bool focused = active && integrated_terminals[(size_t)index]->is_focused();
-    // The focused shell gets a slim accent at the row edge. The list stays on
-    // the terminal background so it reads as part of the panel.
-    const int fg = focused
-                       ? theme.fg_terminal_tab_focused
-                       : (active ? theme.fg_terminal_tab_active : theme.fg_terminal_tab_inactive);
-    ui->fill_rect(UIRect{list_x, y, list_w, 1}, " ", fg, theme.bg_terminal);
-    const std::string label = integrated_terminal_session_label(index);
-    const std::string row_label = focused ? "\u258f" + label.substr(1) : label;
-    ui->draw_text(list_x, y, row_label, fg, theme.bg_terminal, active);
+    view.sessions.push_back({integrated_terminal_session_label(index), active, focused});
   }
+  paint_terminal_sessions(view);
 }
 
 void Editor::render_integrated_terminal()
@@ -1159,8 +1145,6 @@ void Editor::render_integrated_terminal()
   const int panel_h = integrated_terminal_panel_h();
   const int panel_y = integrated_terminal_panel_y();
   const int panel_w = integrated_terminal_panel_w();
-  UIRect panel = {0, panel_y, panel_w, panel_h};
-
   int term_fg = theme.fg_terminal;
   int term_bg = theme.bg_terminal;
   if (term_fg == term_bg)
@@ -1168,44 +1152,15 @@ void Editor::render_integrated_terminal()
     term_fg = (theme.fg_default == term_bg) ? 15 : theme.fg_default;
   }
 
-  ui->fill_rect(panel, " ", term_fg, term_bg);
-  // The rule along the panel's top is the panel's own first row -- the
-  // reservation above includes it -- and doubles as the resize handle. It used
-  // to be the pane area's last row, which spent a code row on chrome; drawing
-  // it here keeps that row code and marks the panel off from the panes by its
-  // own background. Wrapped in the reservation, so it is skipped while zoomed
-  // (where the panel starts right under the menu bar).
-  const int rule_y = panel_y - 1;
-  const bool has_rule = integrated_terminal_reserved_h() > 0 && rule_y >= topbar_height();
-  // The panel is a drawer under the pane area, so it inks only the sides that
-  // face a region: the right dock when it shares the panel's rows. Its left and
-  // the row over the status line are left unpainted: the dock beside it draws
-  // its own line, and the background change marks the row against the status
-  // line (see pane_edges.h).
-  UIBorderEdges edges = pane_layout::kNoEdges;
   const int dock_w = effective_right_panel_width();
-  if (dock_w > 0 && panel.x + panel.w <= ui->get_render_width() - dock_w)
-  {
-    // The dock spans these rows, so the shared edge is the panel's right side.
-    edges.right = true;
-  }
-  if (has_rule)
-  {
-    UIBorderEdges rule_edges = pane_layout::kNoEdges;
-    rule_edges.bottom = true;
-    ui->draw_border(
-        UIRect{0, rule_y, panel_w, 1}, theme.fg_panel_border, theme.bg_terminal, rule_edges);
-    if (edges.right)
-    {
-      // The separator against the right dock runs up through the rule row, so
-      // the two meet in a corner instead of the rule running into the dock.
-      ui->draw_text(panel_w - 1, rule_y, "┐", theme.fg_panel_border, theme.bg_terminal);
-    }
-  }
-  ui->draw_border(panel, theme.fg_panel_border, theme.bg_terminal, edges);
-
-  // The header keeps view navigation on the left and its actions on the right.
-  const int view_tab_y = bottom_panel_view_tab_y();
+  BottomPanelViewState panel_view;
+  panel_view.box = {0, panel_y, panel_w, panel_h};
+  panel_view.fg = term_fg;
+  panel_view.bg = term_bg;
+  panel_view.header_y = bottom_panel_view_tab_y();
+  panel_view.rule = integrated_terminal_reserved_h() > 0 && panel_y - 1 >= topbar_height();
+  panel_view.right_edge = dock_w > 0 && panel_w <= ui->get_render_width() - dock_w;
+  panel_view.zoomed = terminal_zoom_active;
   const int cluster_left = bottom_panel_view_tabs_width() + 1;
   const BottomPanelView view_order[2] = {BOTTOM_PANEL_PROBLEMS, BOTTOM_PANEL_TERMINAL};
   for (int i = 0; i < 2; i++)
@@ -1218,21 +1173,8 @@ void Editor::render_integrated_terminal()
       break;
     }
     const bool active = ((int)bottom_panel_view == view);
-    // Hover brightens the label without moving the active underline.
     const bool hovered = bottom_panel_view_hover == (int)view;
-    const int fg = (active || hovered) ? theme.fg_terminal_tab_active
-                                       : theme.fg_terminal_tab_inactive;
-    // The underline in the accent colour marks the showing view without
-    // spending a chip's background on it.
-    ui->draw_text(view_tab_x,
-                  view_tab_y,
-                  label,
-                  fg,
-                  term_bg,
-                  active || hovered,
-                  false,
-                  active ? 1 : 0,
-                  active ? theme.fg_terminal_tab_focused : -1);
+    panel_view.tabs.push_back({view_tab_x, label, active, hovered});
   }
 
   if (bottom_panel_view == BOTTOM_PANEL_TERMINAL && bottom_panel_shell_list_w() == 0 && term)
@@ -1244,9 +1186,9 @@ void Editor::render_integrated_terminal()
     const int name_budget = name_right - name_x;
     if (name_budget >= 4)
     {
-      const std::string name = ui_truncate_cells_ellipsis(
+      panel_view.session_name = ui_truncate_cells_ellipsis(
           integrated_terminal_display_name(current_integrated_terminal), name_budget);
-      ui->draw_text(name_x, view_tab_y, name, theme.fg_terminal_tab_focused, term_bg, true);
+      panel_view.session_name_x = name_x;
     }
   }
 
@@ -1257,19 +1199,9 @@ void Editor::render_integrated_terminal()
     {
       continue;
     }
-    const bool hovered = bottom_panel_action_hover == action;
-    const int bg = hovered ? theme.bg_terminal_tab_focused : term_bg;
-    const int fg = hovered ? theme.fg_terminal_tab_focused
-                   : action == BOTTOM_PANEL_ACTION_NEW     ? theme.fg_terminal_tab_plus
-                   : action == BOTTOM_PANEL_ACTION_CLOSE ? theme.fg_terminal_tab_close
-                                                         : theme.fg_terminal_tab_inactive;
-    const char *glyph = action == BOTTOM_PANEL_ACTION_NEW ? "+"
-                        : action == BOTTOM_PANEL_ACTION_ZOOM
-                            ? (terminal_zoom_active ? "\uF066" : "\uF065")
-                            : "\uF00D";
-    ui->fill_rect(UIRect{action_x - 1, view_tab_y, 3, 1}, " ", fg, bg);
-    ui->draw_text(action_x, view_tab_y, glyph, fg, bg, hovered);
+    panel_view.actions.push_back({action_x, action, bottom_panel_action_hover == action});
   }
+  paint_bottom_panel(panel_view);
 
   if (bottom_panel_view == BOTTOM_PANEL_PROBLEMS)
   {
@@ -1640,22 +1572,16 @@ void Editor::render_problems_view(int x, int w)
 
   const std::vector<QuickPickItem> items = workspace_diagnostic_quick_pick_items();
   const int total = (int)items.size();
+  ProblemsViewState view;
+  view.box = {content_x, content_y, content_w, content_h};
   if (total == 0)
   {
-    ui->draw_text(content_x, content_y, "No problems", theme.fg_comment, theme.bg_terminal);
+    paint_problems(view);
     return;
   }
 
-  // The header row names the tally -- totals, severities, then how many findings
-  // each file holds -- and the findings start under it, so everything below is
-  // shifted by the one row it costs.
-  const std::string header = problems_summary_header(content_w);
-  const int header_rows = header.empty() ? 0 : 1;
-  if (header_rows != 0)
-  {
-    ui->draw_text(content_x, content_y, header, theme.fg_comment, theme.bg_terminal);
-  }
-  const int list_y = content_y + header_rows;
+  view.summary = problems_summary_header(content_w);
+  const int header_rows = view.summary.empty() ? 0 : 1;
   const int list_h = std::max(0, content_h - header_rows);
 
   // Keep the cursor on a row that exists, and the list scrolled to it.
@@ -1678,69 +1604,7 @@ void Editor::render_problems_view(int x, int w)
       break;
     }
     const QuickPickItem &item = items[(size_t)index];
-    const bool selected = index == problems_selected;
-    // No selection fill. The row's text is the point of the list, and its two
-    // halves are already colored by severity and by "secondary" -- painting the
-    // theme's selection color behind both (a loud mid-tone in the default
-    // palette) is what made them hard to read. The selected row is marked the
-    // way the pane tabs mark the active one: an accent sliver in a column of its
-    // own, leaving every glyph on the panel's own background.
-    const int bg = theme.bg_terminal;
-    int fg = theme.fg_default;
-    switch (item.severity)
-    {
-    case 1:
-      fg = theme.fg_diagnostic_error;
-      break;
-    case 2:
-      fg = theme.fg_diagnostic_warning;
-      break;
-    case 3:
-      fg = theme.fg_diagnostic_info;
-      break;
-    case 4:
-      fg = theme.fg_diagnostic_hint;
-      break;
-    default:
-      break;
-    }
-
-    // The picker's label carries a written severity ("Error: ...") that the
-    // colored dot already says, so the row leads with the message.
-    std::string message = item.label;
-    const size_t sep = message.find(": ");
-    if (sep != std::string::npos)
-    {
-      message = message.substr(sep + 2);
-    }
-    std::string location = item.detail;
-    // A marker column, then the severity dot, then the message. The location
-    // only takes part of the row once a column of message is still left over.
-    const bool show_location = (int)location.size() + 6 < content_w;
-    const int text_w = std::max(0, content_w - 3 - (show_location ? (int)location.size() + 2 : 0));
-    if ((int)message.size() > text_w)
-    {
-      message = message.substr(0, (size_t)text_w);
-    }
-
-    const int row_y = list_y + row;
-    ui->draw_text(content_x,
-                  row_y,
-                  selected ? "▌" : " ",
-                  selected ? theme.fg_active_border : fg,
-                  bg,
-                  selected);
-    ui->draw_text(content_x + 1, row_y, "●", fg, bg, selected);
-    ui->draw_text(content_x + 2, row_y, " ", fg, bg, selected);
-    ui->draw_text(content_x + 3,
-                  row_y,
-                  message + std::string(std::max(0, text_w - (int)message.size()), ' '),
-                  fg,
-                  bg,
-                  selected);
-    if (show_location)
-    {
-      ui->draw_text(content_x + 3 + text_w + 2, row_y, location, theme.fg_comment, bg, selected);
-    }
+    view.problems.push_back({item.label, item.detail, item.severity, index == problems_selected});
   }
+  paint_problems(view);
 }

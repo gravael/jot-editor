@@ -85,25 +85,8 @@ void Editor::render_git_diff_panel()
   const int panel_x = std::max(0, ui->get_render_width() - panel_w);
   const int panel_y = side_column_top();
   const int panel_h = std::max(1, ui->get_height() - status_height - panel_y);
-  UIRect panel = {panel_x, panel_y, panel_w, panel_h};
-
-  const bool focused = focus_state == FOCUS_RIGHT_PANEL;
-  const int border_fg = focused ? theme.fg_active_border : theme.fg_panel_border;
-  ui->fill_rect(panel, " ", theme.fg_terminal, theme.bg_terminal);
-  ui->draw_border(panel, border_fg, theme.bg_terminal, pane_layout::kNoEdges);
-
   const std::string title =
       std::string(" \uF1C9 Git Diff: ") + (git_diff_panel.staged ? "staged" : "unstaged");
-  ui->draw_text(panel_x + 1,
-                panel_y,
-                title,
-                theme.fg_terminal_tab_focused,
-                theme.bg_terminal_tab_focused,
-                true);
-
-  const int content_x = panel_x + 1;
-  const int content_y = panel_y + 3;
-  const int content_w = std::max(1, panel_w - 2);
   // No bottom border row to reserve: the panel's last row is content, marked
   // off from the status line by its background (see pane_edges.h).
   const int content_h = std::max(1, panel_h - 3);
@@ -116,7 +99,6 @@ void Editor::render_git_diff_panel()
   view.h = panel_h;
   view.title = title;
   build_right_panel_tab_strip_view(view);
-  render_right_panel_tab_strip(panel_x, panel_y, panel_w);
 
   // Header: per-language file icon (brand color) + path (status color) and
   // right-aligned change stats (+N -M · L lines).
@@ -158,18 +140,13 @@ void Editor::render_git_diff_panel()
                        + std::to_string(git_diff_panel.lines.size()) + " lines";
   view.header_detail_fg = theme.fg_comment;
 
-  const int body_y = content_y + 1;
   const int body_h = std::max(0, content_h - 1);
 
   if (git_diff_panel.lines.empty())
   {
     view.note = "No changes in this file";
     view.note_fg = theme.fg_comment;
-    if (lua_api && lua_api->has_lua_ui_handler("side_panel") && lua_api->emit_side_panel(view))
-    {
-      return;
-    }
-    ui->draw_text(content_x, content_y, view.note, view.note_fg, theme.bg_terminal);
+    lua_api->emit_side_panel(view);
     return;
   }
 
@@ -194,41 +171,5 @@ void Editor::render_git_diff_panel()
     r.bold = style.bold;
     view.rows.push_back(std::move(r));
   }
-  if (lua_api && lua_api->has_lua_ui_handler("side_panel") && lua_api->emit_side_panel(view))
-  {
-    return;
-  }
-
-  // Native fallback: header icon + path + right-aligned stats, then rows
-  // with full-width tint backgrounds for added/deleted lines.
-  int hx = content_x;
-  ui->draw_text(hx,
-                content_y,
-                view.header_icon,
-                view.header_icon_fg >= 0 ? view.header_icon_fg : view.header_fg,
-                theme.bg_terminal);
-  hx += (int)ui_cell_count(view.header_icon) + 1;
-  const int detail_w = std::min((int)ui_cell_count(view.header_detail), std::max(1, content_w - 6));
-  const int path_w = std::max(1, content_w - (hx - content_x) - detail_w - 1);
-  ui->draw_text(hx,
-                content_y,
-                ui_truncate_cells(view.header, path_w),
-                view.header_fg,
-                theme.bg_terminal,
-                true);
-  ui->draw_text(content_x + content_w - detail_w,
-                content_y,
-                view.header_detail,
-                view.header_detail_fg,
-                theme.bg_terminal);
-
-  for (int row = 0; row < (int)view.rows.size(); row++)
-  {
-    const SidePanelRowView &r = view.rows[(size_t)row];
-    if (r.bg != theme.bg_terminal)
-    {
-      ui->fill_rect({content_x, body_y + row, content_w, 1}, " ", r.fg, r.bg);
-    }
-    ui->draw_text(content_x, body_y + row, ui_truncate_cells(r.text, content_w), r.fg, r.bg);
-  }
+  lua_api->emit_side_panel(view);
 }

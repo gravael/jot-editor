@@ -62,82 +62,38 @@ void Editor::render_tree_sitter_playground_panel()
   const int panel_x = std::max(0, ui->get_render_width() - panel_w);
   const int panel_y = side_column_top();
   const int panel_h = std::max(1, ui->get_height() - status_height - panel_y);
-  const UIRect panel = {panel_x, panel_y, panel_w, panel_h};
+  SidePanelView view;
+  view.x = panel_x;
+  view.y = panel_y;
+  view.w = panel_w;
+  view.h = panel_h;
+  view.mode = "treesitter";
+  view.title = tree_sitter_playground_subtitle.empty() ? " Tree-sitter "
+                                                     : " " + tree_sitter_playground_subtitle + " ";
+  build_right_panel_tab_strip_view(view);
 
-  ui->fill_rect(panel, " ", theme.fg_terminal, theme.bg_terminal);
-  ui->draw_border(panel, theme.fg_panel_border, theme.bg_terminal, pane_layout::kNoEdges);
-
-  // Title row, then the dock's tab strip on the row below it, like every other
-  // right panel.
-  const std::string title = tree_sitter_playground_subtitle.empty()
-                                ? " Tree-sitter "
-                                : " " + tree_sitter_playground_subtitle + " ";
-  ui->draw_text(panel_x + 1,
-                panel_y,
-                ui_truncate_cells(title, panel_w - 2),
-                theme.fg_terminal_tab_focused,
-                theme.bg_terminal_tab_focused,
-                true);
-  render_right_panel_tab_strip(panel_x, panel_y, panel_w);
-
-  const int list_y = panel_y + 3;
-  const int list_h = std::max(0, panel_h - 4);
-  const int max_scroll = std::max(0, (int)rows.size() - list_h);
+  const int visible_rows = std::max(0, panel_h - 4);
+  const int max_scroll = std::max(0, static_cast<int>(rows.size()) - visible_rows);
   tree_sitter_playground_scroll = std::clamp(tree_sitter_playground_scroll, 0, max_scroll);
-
-  // Two columns: the node or capture name, and what the query said about it
-  // (field, sample text, byte range). The label column takes the indent so a
-  // tree reads as a tree at sidebar width.
-  const int detail_x = std::max(14, std::min(26, panel_w / 2));
-  for (int i = 0; i < list_h; i++)
+  for (int i = 0; i < visible_rows && tree_sitter_playground_scroll + i < (int)rows.size(); ++i)
   {
-    const int idx = tree_sitter_playground_scroll + i;
-    if (idx < 0 || idx >= (int)rows.size())
-    {
-      break;
-    }
-    const auto &row = rows[idx];
-    const int row_y = list_y + i;
-    if (!row.section.empty())
-    {
-      const std::string header = row.section + " (" + row.detail + ")";
-      ui->draw_text(panel_x + 1,
-                    row_y,
-                    ui_truncate_cells(header, panel_w - 2),
-                    theme.fg_comment,
-                    theme.bg_terminal,
-                    true);
-      continue;
-    }
-    const int indent = std::min(row.indent, std::max(0, detail_x - 6));
-    ui->draw_text(panel_x + 1,
-                  row_y,
-                  std::string((size_t)indent, ' '),
-                  theme.fg_terminal,
-                  theme.bg_terminal);
-    ui->draw_text(panel_x + 1 + indent,
-                  row_y,
-                  ui_truncate_cells(row.label, std::max(4, detail_x - 2 - indent)),
-                  theme.fg_command,
-                  theme.bg_terminal,
-                  true);
-    ui->draw_text(panel_x + detail_x,
-                  row_y,
-                  ui_truncate_cells(row.detail, std::max(4, panel_w - detail_x - 1)),
-                  theme.fg_comment,
-                  theme.bg_terminal);
+    const auto &row = rows[tree_sitter_playground_scroll + i];
+    SidePanelRowView item;
+    item.text = row.section.empty() ? std::string(std::max(0, row.indent), ' ') + row.label
+                                    : row.section + " (" + row.detail + ")";
+    if (row.section.empty())
+      item.detail = row.detail;
+    item.fg = row.section.empty() ? theme.fg_command : theme.fg_comment;
+    item.bg = theme.bg_terminal;
+    item.bold = true;
+    view.rows.push_back(std::move(item));
   }
-
   if (max_scroll > 0)
   {
-    const std::string counter = std::to_string(tree_sitter_playground_scroll + 1) + "/"
-                                + std::to_string(max_scroll + 1);
-    ui->draw_text(panel_x + 1,
-                  panel_y + panel_h - 1,
-                  counter,
-                  theme.fg_comment,
-                  theme.bg_terminal);
+    view.footer = std::to_string(tree_sitter_playground_scroll + 1) + "/"
+                  + std::to_string(max_scroll + 1);
   }
+  lua_api->emit_side_panel(view);
 }
 
 void Editor::render_tree_sitter_status_modal()

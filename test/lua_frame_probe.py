@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -58,12 +59,21 @@ def check(binary, root):
     scene([str(image)], b"", ("frame_probe.ppm", "1x1"))
     scene([str(source)], b"\x1bp:terminalnew\r", ("terminal probe output",),
           phases=[(0, b"printf 'terminal probe %s\\n' output\r")])
+    scene([str(source)], b"\x1bp:terminalfloat\r", ("Floating terminal", "floating probe output"),
+          phases=[(0, b"printf 'floating probe %s\\n' output\r")])
+    scene([str(source)], b"\x1b[109;6u", ("Problems", "No problems"))
     scene([str(source)], b"\x1bp:debugpanel\r", ("Debug", "No debug session"))
     scene([str(workspace)], b"", ("workspace", "frame_probe.txt"))
+    scene([str(source)], b"\x1bp:tsplayground\r", ("Tree-sitter", "frame_probe.txt"))
+    subprocess.run(["git", "init", "-q", str(workspace)], check=True)
+    subprocess.run(["git", "-C", str(workspace), "add", source.name], check=True)
+    source.write_text("Frame probe body\nChanged line\n")
+    scene([str(source)], b"\x1bp:gitpanel\r", ("Git Panel", "1 staged", "frame_probe.txt"))
+    scene([str(source)], b"\x1bp:gitdiff\r", ("Git Diff", "+Changed line"))
     telescope = scene([str(source)], b"\x05", ("frame_probe.txt", "Frame probe body"))
     if normal.cells == telescope.cells:
         raise AssertionError("The file finder did not change the screen")
-    scene([str(source)], b"\x05", ("Frame probe body", "Second line"),
+    scene([str(source)], b"\x05", ("Frame probe body", "Changed line"),
           phases=[(0, b"\x1b")])
 
 
@@ -75,7 +85,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="jot-frame-") as path:
             check(binary, Path(path))
-    except (AssertionError, OSError) as exc:
+    except (AssertionError, OSError, subprocess.CalledProcessError) as exc:
         print(exc)
         return 1
     print("lua frame: pass")

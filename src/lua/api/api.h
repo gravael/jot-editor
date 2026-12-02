@@ -38,6 +38,10 @@ struct FileTabLayout;
 struct PaneTabLayout;
 struct ViewportView;
 struct TerminalView;
+struct TerminalBox;
+struct BottomPanelViewState;
+struct TerminalSessionListView;
+struct ProblemsViewState;
 class UI;
 
 #include "lua/view/runtime.h"
@@ -322,6 +326,10 @@ public:
   void emit_image_view(int x, int y, int w, int h);
   void emit_terminal_rows(const TerminalView &view, int fg, int bg,
                           int start_row, int start_col, int end_row, int end_col);
+  void emit_bottom_panel(const BottomPanelViewState &view);
+  void emit_floating_terminal(const TerminalBox &box, int fg, int bg);
+  void emit_terminal_sessions(const TerminalSessionListView &view);
+  void emit_problems(const ProblemsViewState &view);
   bool emit_lua_ui(const std::string &name,
                    const std::function<void(lua_State *, int)> &fill_payload);
   bool emit_lua_ui_close(const std::string &name);
