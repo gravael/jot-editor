@@ -21,7 +21,7 @@ local function place_cursor(p)
   return true
 end
 
-return function(p)
+local function compose(p)
   local draw = p.draw
   if not p.redraw then return place_cursor(p) end
 
@@ -93,3 +93,53 @@ return function(p)
   place_cursor(p)
   return true
 end
+
+local function split_panes(p)
+  local rectangles = {}
+  local function place(index, x, y, width, height)
+    local node = p.nodes[index]
+    if not node then return end
+    if node.pane then
+      rectangles[node.pane] = { x, y, math.max(1, width), math.max(1, height) }
+      return
+    end
+
+    if node.vertical then
+      local first = math.max(1, math.min(width - 1, p.scaled_extent(width, node.ratio)))
+      place(node.first, x, y, first, height)
+      place(node.second, x + first, y, math.max(1, width - first), height)
+    else
+      local first = math.max(1, math.min(height - 1, p.scaled_extent(height, node.ratio)))
+      place(node.first, x, y, width, first)
+      place(node.second, x, y + first, width, math.max(1, height - first))
+    end
+  end
+  for i = 1, p.count do rectangles[i] = false end
+  if p.zoomed then
+    for i = 1, p.count do
+      rectangles[i] = { p.x + p.width, p.y, 1, 1 }
+    end
+    rectangles[p.current] = { p.x, p.y, p.width, p.height }
+  else
+    place(p.root, p.x, p.y, p.width, p.height)
+  end
+  return rectangles
+end
+
+local function modal_key(p)
+  if p.popup then return p.send("popup") end
+  if p.settings then return p.send("settings") end
+  if p.home and p.send("home") then return true end
+  if p.menu then return p.send("menu") end
+  if p.context then return p.send("context") end
+  if p.winbar and p.send("winbar") then return true end
+  if p.tree_sitter and p.send("tree_sitter") then return true end
+  if p.lsp then return p.send("lsp") end
+  if p.palette then return p.send("palette") end
+  if p.search then return p.send("search") end
+  if p.telescope then return p.send("telescope") end
+  if p.picker then return p.send("picker") end
+  return false
+end
+
+return { compose = compose, split_panes = split_panes, modal_key = modal_key }

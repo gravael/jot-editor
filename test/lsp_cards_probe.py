@@ -79,7 +79,7 @@ def run(binary):
                         read_until(master, 0.1)
                     assert (root / "server-ready").exists(), "fake server did not attach"
                     read_until(master, 0.25)
-                    os.write(master, b"pro")
+                    os.write(master, b"ipro")
                     completion = read_until(master, 3)
                     text = re.sub(rb"\x1b\[[0-9;:]*m", b"", completion)
                     assert any((">" + icon + " probeCall").encode() in text
@@ -87,7 +87,7 @@ def run(binary):
                     assert b"probeOther" in text and b"Completion note" in text, "missing list or docs"
                     os.write(master, b"\x1b")
                     read_until(master, 0.25)
-                    os.write(master, b"beCall(")
+                    os.write(master, b"abeCall(")
                     signature = read_until(master, 3)
                     text = re.sub(rb"\x1b\[[0-9;:]*m", b"", signature)
                     assert "…int target".encode() in text, "active argument clipped in narrow card"

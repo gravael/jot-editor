@@ -133,6 +133,17 @@ namespace lua_bind
     api(L).set_cursor((int)luaL_checkinteger(L, 1) - 1, (int)luaL_checkinteger(L, 2) - 1);
     return 0;
   }
+  int l_mode_get(lua_State *L)
+  {
+    lua_pushstring(L, api(L).get_mode().c_str());
+    return 1;
+  }
+  int l_mode_set(lua_State *L)
+  {
+    const bool ok = api(L).set_mode(luaL_checkstring(L, 1));
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+  }
   int l_current_file(lua_State *L)
   {
     lua_pushstring(L, api(L).current_file().c_str());

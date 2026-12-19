@@ -158,6 +158,24 @@ void Editor::render_status_line()
     active_buf = &buffers[current_buffer];
   }
 
+  if (!show_home_menu)
+  {
+    int mode_fg = theme.fg_status_logo;
+    int mode_bg = theme.bg_status_logo;
+    if (mode == EditorMode::Insert)
+    {
+      mode_fg = theme.fg_status_info;
+      mode_bg = theme.bg_status_info;
+    }
+    else if (mode == EditorMode::Visual || mode == EditorMode::VisualLine)
+    {
+      mode_fg = theme.fg_status_warning;
+      mode_bg = theme.bg_status_warning;
+    }
+    left_segments.push_back(
+        {std::string(" ") + editor_mode_label(mode) + " ", mode_fg, mode_bg, true, false, 110});
+  }
+
   std::string file_label = "Home";
   std::string file_symbol = "󰋜";
   int file_symbol_fg = -1; // -1: use the segment fg (home icon stays flat)
@@ -217,6 +235,16 @@ void Editor::render_status_line()
   // the left block is then the file (and a transient message), one thing to
   // read, which is what the bar is for.
   right_segments.push_back({cursor_label, theme.fg_status, theme.bg_status, true, false, 100});
+
+  if (!show_home_menu)
+  {
+    const std::string pending = pending_keys_label();
+    if (!pending.empty())
+    {
+      right_segments.push_back(
+          {" " + pending + " ", theme.fg_status_message, theme.bg_status, true, true, 95});
+    }
+  }
 
   if (!show_home_menu && active_buf && active_buf->selection.active)
   {

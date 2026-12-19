@@ -2,6 +2,62 @@
 #define JOT_MODEL_INPUT_H
 
 #include <string>
+
+enum class EditorMode
+{
+  Normal,
+  Insert,
+  Visual,
+  VisualLine
+};
+
+inline const char *editor_mode_name(EditorMode mode)
+{
+  switch (mode)
+  {
+  case EditorMode::Insert:
+    return "insert";
+  case EditorMode::Visual:
+    return "visual";
+  case EditorMode::VisualLine:
+    return "visual_line";
+  case EditorMode::Normal:
+  default:
+    return "normal";
+  }
+}
+
+inline const char *editor_mode_short(EditorMode mode)
+{
+  switch (mode)
+  {
+  case EditorMode::Insert:
+    return "i";
+  case EditorMode::Visual:
+  case EditorMode::VisualLine:
+    return "v";
+  case EditorMode::Normal:
+  default:
+    return "n";
+  }
+}
+
+inline const char *editor_mode_label(EditorMode mode)
+{
+  switch (mode)
+  {
+  case EditorMode::Insert:
+    return "INSERT";
+  case EditorMode::Visual:
+    return "VISUAL";
+  case EditorMode::VisualLine:
+    return "V-LINE";
+  case EditorMode::Normal:
+  default:
+    return "NORMAL";
+  }
+}
+
 enum MouseSelectionMode
 {
   MOUSE_SELECT_CHAR,

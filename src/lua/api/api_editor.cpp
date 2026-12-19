@@ -77,6 +77,18 @@ void LuaAPI::clipboard_set_from_lua(lua_State *L)
   }
 }
 
+std::string LuaAPI::get_mode()
+{
+  if (!editor)
+    return "normal";
+  return editor_mode_name(editor->current_mode());
+}
+
+bool LuaAPI::set_mode(const std::string &name)
+{
+  return editor && editor->set_mode_by_name(name);
+}
+
 void LuaAPI::push_workspace_path(lua_State *L)
 {
   if (!editor || editor->root_dir.empty())

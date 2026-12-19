@@ -68,30 +68,83 @@ bool LuaAPI::restart_editor(bool force)
 {
   return editor && editor->restart_editor(force);
 }
+namespace
+{
+  std::string normalize_keymap_mode(const std::string &raw)
+  {
+    std::string m = lower(raw);
+    if (m.empty() || m == "global" || m == "all" || m == "*")
+      return "global";
+    if (m == "editor")
+      return "editor";
+    if (m == "normal")
+      return "n";
+    if (m == "insert")
+      return "i";
+    if (m == "visual" || m == "visual_line" || m == "x")
+      return "v";
+    return m;
+  }
+
+  bool keymap_mode_is_wildcard(const std::string &binding_mode)
+  {
+    return binding_mode.empty() || binding_mode == "global" || binding_mode == "editor";
+  }
+
+  bool keymap_mode_matches(const std::string &binding_mode_raw, const std::string &active_mode_raw)
+  {
+    const std::string active = normalize_keymap_mode(active_mode_raw);
+    const std::string binding = normalize_keymap_mode(binding_mode_raw);
+    if (keymap_mode_is_wildcard(binding))
+      return true;
+    if (active == "global" || active == "editor")
+      return true;
+    if (binding == active)
+      return true;
+    if (active.size() == 1 && (active[0] == 'n' || active[0] == 'i' || active[0] == 'v'))
+    {
+      return binding.find(active[0]) != std::string::npos;
+    }
+    return false;
+  }
+} // namespace
+
 bool LuaAPI::run_plugin_keymap(const std::string &k, const std::string &m)
 {
-  for (auto &x : plugin_keymaps)
+  const std::string canon = key_name(k);
+  const PluginKeymap *fallback = nullptr;
+  const PluginKeymap *exact = nullptr;
+  for (const auto &x : plugin_keymaps)
   {
-    if (x.key != key_name(k) || (x.mode != "global" && x.mode != m))
+    if (x.key != canon || !keymap_mode_matches(x.mode, m))
       continue;
-    // A keymap registered with neither a callback nor a command has no
-    // action (e.g. a which-key group header carrying only a detail/title):
-    // it must not consume the keystroke, or the group it labels would never
-    // open. Keep scanning so a real action on the same key still wins.
     if (x.callback.empty() && x.command.empty())
       continue;
-    if (!x.command.empty() && editor)
+    if (!keymap_mode_is_wildcard(normalize_keymap_mode(x.mode)))
     {
-      if (x.command[0] == ':')
-        editor->execute_ex_command(x.command);
-      else if (editor->host_api)
-        editor->host_api->io.execute_command(x.command);
+      if (!exact)
+        exact = &x;
     }
-    else
-      call_callback_string(x.callback, "");
-    return true;
+    else if (!fallback)
+    {
+      fallback = &x;
+    }
   }
-  return false;
+  const PluginKeymap *chosen = exact ? exact : fallback;
+  if (!chosen)
+    return false;
+  if (!chosen->command.empty() && editor)
+  {
+    if (chosen->command[0] == ':')
+      editor->execute_ex_command(chosen->command);
+    else if (editor->host_api)
+      editor->host_api->io.execute_command(chosen->command);
+  }
+  else
+  {
+    call_callback_string(chosen->callback, "");
+  }
+  return true;
 }
 
 namespace
@@ -150,7 +203,7 @@ bool LuaAPI::plugin_keymap_is_prefix(const std::string &chord, const std::string
   }
   for (const auto &x : plugin_keymaps)
   {
-    if (x.mode != "global" && x.mode != m)
+    if (!keymap_mode_matches(x.mode, m))
     {
       continue;
     }
@@ -186,7 +239,7 @@ std::vector<PluginKeymapChild> LuaAPI::plugin_keymap_children(const std::string 
   std::vector<PluginKeymapChild> out;
   for (const auto &x : plugin_keymaps)
   {
-    if (x.mode != "global" && x.mode != m)
+    if (!keymap_mode_matches(x.mode, m))
       continue;
     const auto steps = keymap_steps(x.key);
     if (steps.size() <= prefix.size())
@@ -234,7 +287,7 @@ std::string LuaAPI::plugin_keymap_group_title(const std::string &chord_path, con
   }
   for (const auto &x : plugin_keymaps)
   {
-    if (x.mode != "global" && x.mode != m)
+    if (!keymap_mode_matches(x.mode, m))
       continue;
     if (x.detail.empty())
       continue;
@@ -351,14 +404,33 @@ void LuaAPI::register_keymap(const std::string &k,
                              const std::string &d,
                              const std::string &m)
 {
-  plugin_keymaps.push_back({key_name(k), c, cmd, d, m});
+  const std::string canon_key = key_name(k);
+  const std::string canon_mode = normalize_keymap_mode(m);
+  for (auto &existing : plugin_keymaps)
+  {
+    if (existing.key == canon_key && normalize_keymap_mode(existing.mode) == canon_mode)
+    {
+      if (!existing.callback.empty() && existing.callback != c)
+      {
+        drop_callback(existing.callback);
+      }
+      existing.callback = c;
+      existing.command = cmd;
+      existing.detail = d;
+      existing.mode = canon_mode;
+      return;
+    }
+  }
+  plugin_keymaps.push_back({canon_key, c, cmd, d, canon_mode});
 }
 void LuaAPI::remove_keymap(const std::string &key, const std::string &mode)
 {
   const std::string k = key_name(key);
+  const std::string target_mode = mode.empty() ? std::string() : normalize_keymap_mode(mode);
   for (auto it = plugin_keymaps.begin(); it != plugin_keymaps.end();)
   {
-    if (it->key != k || (!mode.empty() && it->mode != mode))
+    if (it->key != k
+        || (!target_mode.empty() && normalize_keymap_mode(it->mode) != target_mode))
     {
       ++it;
       continue;

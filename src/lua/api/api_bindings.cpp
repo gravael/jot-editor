@@ -443,6 +443,13 @@ bool LuaAPI::init()
   field(L, "remove", l_keymap_remove);
   lua_pop(L, 2);
 
+  lua_getglobal(L, "jot");
+  lua_newtable(L);
+  field(L, "get", l_mode_get);
+  field(L, "set", l_mode_set);
+  lua_setfield(L, -2, "mode");
+  lua_pop(L, 1);
+
   // Complete stable runtime surface after compatibility aliases are installed.
   lua_getglobal(L, "jot");
   lua_pushcfunction(L, l_capabilities);

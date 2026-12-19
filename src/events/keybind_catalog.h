@@ -64,6 +64,9 @@ namespace jot
       case '\n':
         base = "Enter";
         break;
+      case ' ':
+        base = "Space";
+        break;
       case 27:
         base = "Esc";
         break;

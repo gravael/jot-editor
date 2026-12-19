@@ -34,7 +34,8 @@ void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int 
       needs_redraw = true;
       running = false;
     }
-    else if (ch == 'n' || ch == 'N' || ch == 27)
+    else if (ch == 'n' || ch == 'N' || ch == 27 || ch == 3
+             || (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')))
     {
       show_quit_prompt = false;
       needs_redraw = true;
@@ -84,53 +85,8 @@ void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int 
     return;
   }
 
-  if (show_settings_menu)
-  {
-    handle_settings_input(ch);
+  if (route_modal_key(ch, is_ctrl, is_shift, is_alt))
     return;
-  }
-
-  if (show_home_menu)
-  {
-    if (handle_home_menu_input(ch, is_ctrl, is_shift, is_alt))
-    {
-      return;
-    }
-  }
-
-  if (show_menu_bar_dropdown)
-  {
-    handle_menu_bar_input(ch);
-    return;
-  }
-
-  if (show_context_menu)
-  {
-    handle_context_menu_input(ch);
-    return;
-  }
-
-  if (handle_winbar_menu_input(ch))
-  {
-    return; // the winbar's drop-down owns the keyboard while it is up
-  }
-
-  if (show_tree_sitter_status_modal && handle_tree_sitter_status_input(ch))
-  {
-    return;
-  }
-
-  if (show_lsp_status_modal)
-  {
-    handle_lsp_status_input(ch);
-    return;
-  }
-
-  if (show_quick_pick)
-  {
-    handle_quick_pick_input(ch);
-    return;
-  }
 
   const bool ctrl_q =
       (is_ctrl && (ch == 'q' || ch == 'Q' || original_ch == 'q' || original_ch == 'Q')) || ch == 17
@@ -440,19 +396,25 @@ void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int 
   // Save prompt input should always receive keystrokes first.
   if (show_save_prompt)
   {
-    handle_save_prompt(ch);
+    const bool cancel_ctrl_c =
+        (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')) || ch == 3;
+    handle_save_prompt(cancel_ctrl_c ? 27 : ch);
     return;
   }
   // ...and so does the rename prompt, for the same reason: its text field would
   // otherwise be read as editor commands.
   if (show_rename_prompt)
   {
-    handle_rename_prompt(ch);
+    const bool cancel_ctrl_c =
+        (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')) || ch == 3;
+    handle_rename_prompt(cancel_ctrl_c ? 27 : ch);
     return;
   }
   if (show_sidebar && focus_state == FOCUS_SIDEBAR)
   {
-    if (ch == 27)
+    const bool sidebar_ctrl_c =
+        (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')) || ch == 3;
+    if (ch == 27 || (sidebar_ctrl_c && !sidebar_renaming))
     {
       // An inline rename owns Esc: it drops the field and keeps the explorer's
       // focus where the typing was. Only a plain Esc leaves the column.
@@ -462,6 +424,7 @@ void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int 
         return;
       }
       focus_state = FOCUS_EDITOR;
+      set_mode(EditorMode::Normal);
       needs_redraw = true;
       return;
     }
@@ -487,7 +450,7 @@ void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int 
     }
     if (is_ctrl || is_alt || ctrl_control_byte || ch == 23 || ch == 12)
     {
-      handle_modeless_input(ch, is_ctrl, is_shift, is_alt);
+      handle_modal_input(ch, is_ctrl, is_shift, is_alt);
       return;
     }
     handle_sidebar_input(ch);
@@ -812,6 +775,6 @@ void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int 
     }
   }
 
-  handle_modeless_input(ch, is_ctrl, is_shift, is_alt);
+  handle_modal_input(ch, is_ctrl, is_shift, is_alt);
   return;
 }

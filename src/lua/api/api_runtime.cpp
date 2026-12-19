@@ -619,7 +619,8 @@ bool LuaAPI::load_ui_kit_runtime(lua_State *L)
                     && load_bundled_lua_file(L, "features/ui.lua", "UI kit", embedded_only);
     loading_ui_handlers_ = nullptr;
     constexpr const char *required_surfaces[] = {
-        "frame", "command_palette", "quick_pick", "save_prompt", "rename_prompt", "quit_prompt",
+        "frame", "split_panes", "modal_key", "command_palette", "quick_pick", "save_prompt",
+        "rename_prompt", "quit_prompt",
         "home_screen", "context_menu", "menu_dropdown", "winbar_menu", "search_panel", "settings",
         "telescope", "tree_sitter_status", "lsp_status", "viewport", "minimap", "tabs",
         "popup", "hover_popup", "lsp_completion", "lsp_signature",

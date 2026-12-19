@@ -150,11 +150,6 @@ void Editor::update_pane_layout()
   }
 
   const PaneArea area = compute_pane_area();
-  const int total_h = area.h;
-  const int origin_x = area.x;
-  const int available_w = area.w;
-  const int origin_y = area.y;
-
   // The chrome each pane spends above its text, resolved here because this is
   // the one pass that owns every pane's geometry: the zoomed branch below sets
   // the active pane's rows and parks the others, and both get the same header.
@@ -164,81 +159,12 @@ void Editor::update_pane_layout()
   winbar_height = winbar_row_height();
   refresh_pane_headers();
 
+  layout_split_panes(area.x, area.y, area.w, area.h);
   if (pane_zoom_active && panes.size() > 1 && current_pane >= 0 && current_pane < (int)panes.size())
   {
-    // Zoomed: the active pane owns the whole pane region; every other pane
-    // is parked off-screen (w/h 1) and skipped by the renderer until the
-    // zoom is toggled off, at which point the ratios restore the layout.
-    for (size_t i = 0; i < panes.size(); i++)
-    {
-      if ((int)i == current_pane)
-      {
-        panes[i].x = origin_x;
-        panes[i].y = origin_y;
-        panes[i].w = available_w;
-        panes[i].h = total_h;
-      }
-      else
-      {
-        panes[i].x = origin_x + available_w;
-        panes[i].y = origin_y;
-        panes[i].w = 1;
-        panes[i].h = 1;
-      }
-    }
     pane_layout_mode = PANE_LAYOUT_SINGLE;
     return;
   }
-
-  std::function<void(int, int, int, int, int)> layout_node =
-      [&](int node_index, int x, int y, int w, int h)
-  {
-    if (node_index < 0 || node_index >= (int)pane_tree.size())
-    {
-      return;
-    }
-
-    PaneTreeNode &node = pane_tree[node_index];
-    if (node.leaf)
-    {
-      if (node.pane_index < 0 || node.pane_index >= (int)panes.size())
-      {
-        return;
-      }
-      panes[node.pane_index].x = x;
-      panes[node.pane_index].y = y;
-      panes[node.pane_index].w = std::max(1, w);
-      panes[node.pane_index].h = std::max(1, h);
-      return;
-    }
-
-    node.ratio = std::clamp(node.ratio, 0.1f, 0.9f);
-
-    if (node.vertical)
-    {
-      int first_w = std::max(1, (int)(w * node.ratio));
-      if (w >= 2)
-      {
-        first_w = std::min(first_w, w - 1);
-      }
-      int second_w = std::max(1, w - first_w);
-      layout_node(node.first, x, y, first_w, h);
-      layout_node(node.second, x + first_w, y, second_w, h);
-    }
-    else
-    {
-      int first_h = std::max(1, (int)(h * node.ratio));
-      if (h >= 2)
-      {
-        first_h = std::min(first_h, h - 1);
-      }
-      int second_h = std::max(1, h - first_h);
-      layout_node(node.first, x, y, w, first_h);
-      layout_node(node.second, x, y + first_h, w, second_h);
-    }
-  };
-
-  layout_node(pane_root, origin_x, origin_y, available_w, total_h);
 
   if (pane_root >= 0 && pane_root < (int)pane_tree.size() && !pane_tree[pane_root].leaf)
   {

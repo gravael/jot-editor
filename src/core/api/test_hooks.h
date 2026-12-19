@@ -207,7 +207,15 @@ bool drop_last_caret_for_test()
 // motion is bound to rather than only the motion itself.
 void modeless_input_for_test(int ch, bool ctrl = false, bool shift = false, bool alt = false)
 {
-  handle_modeless_input(ch, ctrl, shift, alt);
+  handle_insert_input(ch, ctrl, shift, alt);
+}
+EditorMode mode_for_test() const
+{
+  return mode;
+}
+void set_mode_for_test(EditorMode next)
+{
+  set_mode(next);
 }
 void render_for_test();
 // One full frame-loop step (the per-frame scheduling logic plus a render),

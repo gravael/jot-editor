@@ -5,9 +5,10 @@ pitch and install steps, see the [README](../README.md).
 
 ## What makes jot different
 
-- **Modeless by default.** No insert/normal mode juggling - just type. Mouse
-  selection, tabs, split panes, a minimap, a command palette, and a workspace
-  sidebar are all there out of the box.
+- **Modal editing by default.** Normal, Insert, Visual, and Visual-Line modes
+  with `Ctrl+C` (and `Esc`) returning to Normal mode, mode-aware Lua keymaps,
+  `Space` leader families, cursor shape feedback (block / bar / underline), and
+  a statusline mode badge.
 - **A native C++ core.** Buffers, panes, syntax highlighting, LSP, debugging,
   Git, terminal emulation, and workspace state all run in the core - no
   runtime scripting dependency drives the editor itself.
@@ -123,7 +124,8 @@ settles, so scrolling a long way does not grow the process.
 
 ### Editing
 
-- Modeless text entry - typing edits immediately.
+- Modal editing (Normal, Insert, Visual, Visual-Line) with `Ctrl+C` as the
+  default Normal mode keybind.
 - Undo/redo, copy/cut/paste, select all, mouse selection, double-click word
   selection, triple-click line selection.
 - Saves that leave the file whole: the bytes go to a temporary beside the file
@@ -1311,50 +1313,87 @@ it was entered from, and the F12 binding is rebindable via the usual
 
 ## Keybindings
 
-### Core editing
+### Modes and cursor shapes
 
 | Shortcut | Action |
 | --- | --- |
-| Typing | Insert text at the cursor |
-| `Esc` | Clear extra carets, then the selection / close the active floating surface |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / redo (`Ctrl+Shift+Z` redoes too) |
-| `Ctrl+A` | Select all |
-| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
-| `Ctrl+D` | Select next occurrence (multi-cursor) |
-| `Alt+Click` | Add a caret at the click |
-| `Alt+drag` | Box selection: one caret per row, cut at the same columns |
-| `Ctrl+Alt+Up` / `Ctrl+Alt+Down` | Add a caret on the line above / below |
-| `Ctrl+U` | Drop the caret added last |
-| `Ctrl+Shift+D` | Duplicate current line |
-| `Ctrl+K` | Delete current line |
-| `Ctrl+/` | Toggle comment (138 languages, per-extension comment markers) |
-| `Ctrl+Backspace` / `Ctrl+Delete` | Delete previous / next word (from the caret's edge) |
-| `Alt+Backspace` | Delete the whole word the caret is on |
-| `Ctrl+Enter` / `Ctrl+Shift+Enter` | Insert line below / above |
-| `Alt+Enter` / `Alt+Shift+Enter` | Terminal fallback: line below / above |
-| `Ctrl+Space` | LSP completion |
-| `Ctrl+Shift+L` | Select current line |
-| `Ctrl+Shift+U` / `Ctrl+Shift+N` | Uppercase / lowercase selection or word |
+| `Ctrl+C` (default) / `Esc` | Return to Normal mode (clears pending operator/count or selection in Normal) |
+| `i` / `I` / `a` / `A` | Enter Insert mode (at cursor, first non-blank, after cursor, end of line) |
+| `o` / `O` | Open new line below / above and enter Insert mode |
+| `v` / `V` | Enter Visual (charwise) / Visual-Line mode |
 
-### The keymap grammar (operators, selection, next/previous)
+Cursor shapes reflect the active mode in both TUI (DECSCUSR) and `--gui`: block
+in Normal mode, bar in Insert mode, and underline in Visual or operator-pending
+states.
 
-Bindings with a family shape live behind a prefix whose letter says what it is,
-and the sequence after it is typed through, with no menu prompting you (a bare
-key with no action is a group title). The object letters are the same for every operator,
-so the grammar is learnt once:
+### Normal and Visual editing
+
+| Shortcut | Action |
+| --- | --- |
+| `h`/`j`/`k`/`l` | Move cursor (prefix with counts like `5j`) |
+| `w`/`W`, `b`/`B`, `e`/`E` | Next word/WORD, previous word/WORD, word/WORD end |
+| `0` / `^` / `$` | Line start / first non-blank / line end |
+| `gg` / `G` | File start / file end (or jump to line `N` with count) |
+| `{` / `}` / `%` | Previous / next paragraph, jump to matching bracket |
+| `f`/`F`/`t`/`T` + char | Find / till character on line (`;` and `,` repeat) |
+| `Ctrl+D` / `Ctrl+U` | Half-page down / up |
+| `d` / `c` / `y` | Delete / change / yank with motion or text object (`dd`, `cc`, `yy`) |
+| `i` / `a` + object | Text objects: `w`, `W`, `"`, `'`, `` ` ``, `(`, `[`, `{`, `<`, `f` (function), `c` (class), `a` (argument), `s` (statement) |
+| `x` / `X` / `s` / `S` | Delete char / before char / substitute char / substitute line |
+| `D` / `C` / `Y` | Delete / change / yank to end of line |
+| `r<ch>` / `~` / `J` | Replace char / toggle case / join lines |
+| `p` / `P` | Put (paste) after / before cursor (linewise or charwise) |
+| `u` / `Ctrl+R` | Undo / redo |
+| `>` / `<` | Indent / outdent (`>>` and `<<` on lines) |
+| `gcc` / `gc` | Toggle comment on line / Visual selection |
+| `:` / `/` / `n` / `N` | Ex command palette / search / next / previous match |
+| `*` / `#` | Search word under cursor forward / backward |
+| `K`, `gd`, `gD`, `gr`, `gi` | Hover docs, definition, declaration, references, implementation |
+| `gt` / `gT` | Next / previous tab |
+| `za` / `zc` / `zo` / `zm` / `zr` | Fold toggle / close / open / fold all / unfold all |
+| `zz` / `zt` / `zb` | Scroll cursor line to center / top / bottom |
+| `]` / `[` + `d`/`f`/`c`/`b`/`e`/`t` | Next / previous diagnostic, function, class, bookmark, compile error, TODO |
+| `q<a-z>` / `@<a-z>` / `@@` | Record / replay macro (`q` stops active recording) |
+| `m<a-z>` / `'<a-z>` / `` `<a-z> `` | Set / jump to buffer-local mark |
+| `Ctrl+A` / `Ctrl+X` | Increment / decrement number under cursor |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | System clipboard copy / paste in any mode |
+
+### Leader (`Space`) keymap families
+
+Registered in Normal (and Visual where applicable) via mode-aware
+`jot.keymap.set(mode, key, action, desc)`:
 
 | Sequence | Action |
 | --- | --- |
-| `Alt+D` / `Alt+Y` | Delete / yank, then `I`/`A` (inside / around), then the object |
-| `Alt+D W` / `Alt+D L` | Delete the word / the line (objects that need no inside/around) |
-| `Alt+D A F`, `Alt+D I A` | Delete around a function, inside an argument |
-| `Alt+Y A C`, `Alt+Y W` | Yank around a class, yank the word |
-| `Alt+V` | Selection: `E` expand, `C` shrink, `K` keep primary, `R` rotate, `A`/`B` cursor above/below, `L` split lines, `M` match all occurrences, `W` the word, `Shift+L` the line, `S` the object menu, `Shift+S` the current statement |
-| `Alt+]` / `Alt+[` | Next / previous: `F` function, `C` class, `D` diagnostic (`Alt+E` remains an alias), `B` bookmark, `T` TODO comment |
-| `Alt+C` | Code: `D` definition, `C` declaration, `T` type definition, `I` implementation, `H` switch header/source, `R` references, `N` rename, `A` code actions, `S` symbols, `W` workspace symbols, `K` documentation, `F` format the document, `O` outline panel, `P` matching bracket, `B` bookmark the line |
-| `Alt+C Z` | Fold, Vim's `z`: then `A` toggle, `C` fold, `O` unfold, `M` fold every block, `R` unfold every block (the toggle also answers on `Alt+C Shift+Z`) |
-| `Alt+X` | Clear inside: `S` the string, `B` the brackets (then type the replacement); `J` join with the next line, `U` remove the pair around, `W` wrap in a pair (`(`, `[`, `{`, `"`, `'`) |
-| a count, then the chord | The number typed after the prefix applies to the chord that ends the sequence -- `Alt+D 3 L` deletes three lines, `Alt+V 3 Shift+L` selects three, `Alt+X 3 J` joins three, `Alt+] 3 F` walks three functions (Vim's `3dd`, `3yy`) |
+| `Space f` | Find: `f` files, `g` grep, `r` recent, `p` find file path, `i` isearch, `s` symbols, `w` workspace symbols, `t` TODOs |
+| `Space c` | Code: `d` def, `c` decl, `t` typedef, `i` impl, `h` switch header, `r` refs, `n` rename, `a` actions, `k` hover, `f` format, `o` outline, `p` matching bracket |
+| `Space b` | Buffer: `d` close, `n` new, `r` reopen, `m` bookmark, `l` next, `h` previous |
+| `Space w` | Window / Pane: `s`/`v` split down/right, `Shift+S`/`Shift+V` up/left, `h`/`j`/`k`/`l` focus, `c` close, `o` zoom, `e` equalize, `r` rotate, `x` swap |
+| `Space g` | Git: `g` panel, `d` diff, `s` status, `l` log, `b` blame |
+| `Space x` | Diagnostics and build: `x` file diagnostics, `w` workspace diagnostics, `c` compile, `k` kill build, `n`/`p` compile errors, `t` TODOs |
+| `Space u` | UI: `e` explorer, `t` theme, `m` minimap, `z` zen mode, `u` undotree, `s` settings |
+| `Space t` | Terminal: `t` toggle panel, `f` floating terminal, `n` new terminal |
+| `Space s` | Selection and surround: `e` expand, `c` shrink, `k` keep primary, `r` rotate, `a`/`b` add caret, `l` split lines, `m` all occurrences, `d` drop caret, `u` unsurround, `w` wrap pair |
+| `Space h` | Harpoon: `a` mark, `m` menu, `d` remove, `c` clear, `n`/`p` next/prev, `1..9` jump |
+| `Space a` | AI: `c` chat, `n` new chat, `s` send, `x` stop, `i` inline rewrite, `a`/`p` actions, `h` status |
+
+### Global chords
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save file / save all modified files |
+| `Ctrl+Q` | Close floating UI / right panel / pane, or quit |
+| `Ctrl+P` / `Ctrl+E` / `Ctrl+F` | Command palette / file finder / search panel |
+| `Ctrl+B` / `Ctrl+Alt+B` / `Ctrl+J` | Toggle sidebar / right panel / bottom panel |
+| `` Ctrl+` `` / `Alt+Shift+T` | Toggle docked terminal / floating terminal |
+| `Ctrl+W` | Pane command prefix (mirrors `Space w`) |
+| `Ctrl+O` / `Ctrl+I` | Jumplist back / forward |
+| `Ctrl+/` | Toggle comment |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab in current pane |
+| `Alt+1..9` / `Alt+0` / `Alt+,` / `Alt+.` | Workspace tab strip navigation |
+| `Ctrl+Enter` / `Ctrl+Shift+Enter` | Insert line below / above (Insert mode) |
+| `Ctrl+Space` | LSP completion (Insert mode) |
+| `F5`..`F11` | Debugger controls |
 
 A count is Vim's, spelled the same way: type the digits after the prefix and
 before the chord that acts. It is read by the line operations (`Alt+D`/`Alt+Y`

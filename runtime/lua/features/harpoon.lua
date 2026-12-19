@@ -620,15 +620,15 @@ jot.command("HarpoonJump", function(arg)
   jump_slot(index)
 end, "Jump to harpoon slot <n>")
 
-jot.keymap.set(CHORD, "", "Harpoon")
-jot.keymap.set(CHORD .. " a", add_current, "Harpoon: mark this file")
-jot.keymap.set(CHORD .. " m", toggle_menu, "Harpoon: list")
-jot.keymap.set(CHORD .. " d", remove_current, "Harpoon: drop this file")
-jot.keymap.set(CHORD .. " c", clear_list, "Harpoon: clear the list")
-jot.keymap.set(CHORD .. " n", function() step(1) end, "Harpoon: next mark")
-jot.keymap.set(CHORD .. " p", function() step(-1) end, "Harpoon: previous mark")
+jot.keymap.set("n", "Space h", "", "Harpoon")
+jot.keymap.set("n", "Space h a", add_current, "Harpoon: mark this file")
+jot.keymap.set("n", "Space h m", toggle_menu, "Harpoon: list")
+jot.keymap.set("n", "Space h d", remove_current, "Harpoon: drop this file")
+jot.keymap.set("n", "Space h c", clear_list, "Harpoon: clear the list")
+jot.keymap.set("n", "Space h n", function() step(1) end, "Harpoon: next mark")
+jot.keymap.set("n", "Space h p", function() step(-1) end, "Harpoon: previous mark")
 for slot = 1, 9 do
-  jot.keymap.set(CHORD .. " " .. tostring(slot), function() jump_slot(slot) end,
+  jot.keymap.set("n", "Space h " .. tostring(slot), function() jump_slot(slot) end,
                  "Harpoon: jump to slot " .. slot)
 end
 

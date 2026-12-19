@@ -10,6 +10,17 @@ void Editor::paint_viewport(const ViewportView &view)
   lua_api->emit_viewport(view);
 }
 
+void Editor::layout_split_panes(int x, int y, int width, int height)
+{
+  if (lua_api)
+    lua_api->layout_split_panes(x, y, width, height);
+}
+
+bool Editor::route_modal_key(int key, bool ctrl, bool shift, bool alt)
+{
+  return lua_api && lua_api->route_modal_key(key, ctrl, shift, alt);
+}
+
 void Editor::paint_viewport_selection(const ViewportSelectionView &view)
 {
   lua_api->emit_viewport_selection(view);

@@ -409,14 +409,13 @@ end
 jot.ui.register_panel(PANEL, panel_callback, PANEL)
 jot.command("Undotree", toggle, "Show the undo tree for this buffer in the right dock")
 jot.command("UndotreeClear", clear_history, "Drop this buffer's undo history")
-jot.keymap.set("Alt+Shift+U", "", "Undo tree")
-jot.keymap.set("Alt+Shift+U T", toggle, "Undo tree: toggle the panel")
-jot.keymap.set("Alt+Shift+U S", function()
+jot.keymap.set("n", "Space u u", toggle, "Undo tree: toggle panel")
+jot.keymap.set("n", "Space u Shift+U", function()
   selected = current_seq()
   cached_key = nil
   jot.ui.panel(PANEL, true)
   jot.editor.request_redraw()
-end, "Undo tree: jump to the state in front")
+end, "Undo tree: jump to current state")
 
 return {
   toggle = toggle,

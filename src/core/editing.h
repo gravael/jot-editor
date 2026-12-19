@@ -144,6 +144,19 @@ private:
                           bool is_scroll_right = false);
 
   void handle_modeless_input(int ch, bool is_ctrl, bool is_shift, bool is_alt);
+  void handle_modal_input(int ch, bool is_ctrl, bool is_shift, bool is_alt);
+  void handle_normal_input(int ch, bool is_ctrl, bool is_shift, bool is_alt);
+  void handle_insert_input(int ch, bool is_ctrl, bool is_shift, bool is_alt);
+  void handle_visual_input(int ch, bool is_ctrl, bool is_shift, bool is_alt);
+  void set_mode(EditorMode next);
+  EditorMode current_mode() const
+  {
+    return mode;
+  }
+  void reset_modal_pending();
+  void sync_visual_selection();
+  std::string pending_keys_label() const;
+  bool set_mode_by_name(const std::string &name);
 
   void handle_command_palette(int ch, bool is_ctrl, bool is_shift, bool is_alt);
   // Moves the palette's selection by grid steps: +1 row is the next item down

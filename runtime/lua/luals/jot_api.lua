@@ -45,6 +45,7 @@
 ---@field lua jot.api.lua
 ---@field marks jot.api.marks
 ---@field md jot.api.md
+---@field mode jot.api.mode
 ---@field motion jot.api.motion
 ---@field pane jot.api.pane
 ---@field picker jot.api.picker
@@ -309,9 +310,13 @@
 ---@field run fun(command: string, cwd?: string): table
 
 ---@class jot.api.keymap
----@field register fun(chords: string, fn: fun()|string, detail?: string)
----@field remove fun(chords: string)
----@field set fun(chords: string, fn: fun()|string, detail?: string)
+---@field register fun(mode_or_chords: string|string[], chords_or_fn: string|fun(), fn_or_detail?: fun()|string, detail?: string)
+---@field remove fun(chords: string, mode?: string)
+---@field set fun(mode_or_chords: string|string[], chords_or_fn: string|fun(), fn_or_detail?: fun()|string, detail?: string)
+
+---@class jot.api.mode
+---@field get fun(): string
+---@field set fun(mode: string): boolean
 
 ---@class jot.api.leetcode
 ---@field credential_delete fun()

@@ -4,6 +4,8 @@
 #include "core/editor.h"
 #include "lua/api/api.h"
 #include "lua/bindings/bindings_internal.h"
+#include <algorithm>
+#include <cctype>
 
 namespace lua_bind
 {
@@ -32,22 +34,84 @@ namespace lua_bind
     a.set_update_handler_ref(ref);
     return 0;
   }
+  namespace
+  {
+    bool is_mode_spec_token(const std::string &raw)
+    {
+      std::string s = raw;
+      std::transform(s.begin(), s.end(), s.begin(),
+                     [](unsigned char c) { return (char)std::tolower(c); });
+      if (s == "n" || s == "i" || s == "v" || s == "x" || s == "normal" || s == "insert"
+          || s == "visual" || s == "visual_line" || s == "global" || s == "editor")
+      {
+        return true;
+      }
+      if (s.size() >= 2 && s.size() <= 3)
+      {
+        for (char c : s)
+        {
+          if (c != 'n' && c != 'i' && c != 'v' && c != 'x')
+            return false;
+        }
+        return true;
+      }
+      return false;
+    }
+  } // namespace
+
   int l_register_keymap(lua_State *L)
   {
     auto &a = api(L);
-    const char *key = luaL_optstring(L, 1, "");
-    std::string cb;
-    std::string cmd;
-    if (lua_isfunction(L, 2))
+    const int nargs = lua_gettop(L);
+
+    auto register_one = [&](const std::string &mode, const char *key, int action_idx, int desc_idx)
     {
-      lua_pushvalue(L, 2);
-      int ref = luaL_ref(L, LUA_REGISTRYINDEX);
-      cb = "lua." + std::to_string(ref);
-      a.lua_callbacks[cb] = ref;
+      std::string cb;
+      std::string cmd;
+      if (lua_isfunction(L, action_idx))
+      {
+        lua_pushvalue(L, action_idx);
+        int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        cb = "lua." + std::to_string(ref);
+        a.lua_callbacks[cb] = ref;
+      }
+      else
+      {
+        cmd = luaL_optstring(L, action_idx, "");
+      }
+      a.register_keymap(key, cb, cmd, luaL_optstring(L, desc_idx, ""), mode);
+    };
+
+    // Mode-aware table form: jot.keymap.set({"n", "v"}, key, action [, desc])
+    if (lua_istable(L, 1))
+    {
+      const char *key = luaL_optstring(L, 2, "");
+      const size_t n = lua_rawlen(L, 1);
+      for (size_t i = 1; i <= n; i++)
+      {
+        lua_rawgeti(L, 1, (int)i);
+        const char *m = lua_tostring(L, -1);
+        if (m && *m)
+          register_one(m, key, 3, 4);
+        lua_pop(L, 1);
+      }
+      return 0;
     }
-    else
-      cmd = luaL_optstring(L, 2, "");
-    a.register_keymap(key, cb, cmd, luaL_optstring(L, 3, ""), luaL_optstring(L, 4, "global"));
+
+    // Mode-aware string form: jot.keymap.set("n", key, action [, desc])
+    if (nargs >= 3 && lua_isstring(L, 1) && lua_isstring(L, 2)
+        && (lua_isfunction(L, 3) || lua_isstring(L, 3)))
+    {
+      const std::string first = lua_tostring(L, 1);
+      if (is_mode_spec_token(first))
+      {
+        register_one(first, lua_tostring(L, 2), 3, 4);
+        return 0;
+      }
+    }
+
+    // Legacy form: jot.keymap.set(key, action [, desc [, mode]])
+    register_one(luaL_optstring(L, 4, "global"), luaL_optstring(L, 1, ""), 2, 3);
     return 0;
   }
   int l_register_autocmd(lua_State *L)

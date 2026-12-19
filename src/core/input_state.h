@@ -50,6 +50,17 @@ struct InputState
 
   std::vector<int> recent_keys;
   long long keyboard_press_count;
+
+  EditorMode mode = EditorMode::Normal;
+  int modal_count = 0;
+  char modal_operator = 0;
+  char modal_textobj_mod = 0;
+  char modal_find_char = 0;
+  bool modal_find_forward = true;
+  bool modal_find_till = false;
+  bool clipboard_linewise = false;
+  Cursor visual_anchor{0, 0};
+  std::string which_key_mode = "n";
 };
 
 #endif

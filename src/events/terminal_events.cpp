@@ -365,77 +365,50 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
     return;
   }
 
-  if (popup.visible && popup.presentation == POPUP_MODAL)
-  {
-    handle_popup_input(ch);
+  if (lua_api && lua_api->route_modal_key(ch, is_ctrl, is_shift, is_alt, true))
     return;
-  }
 
-  if (show_menu_bar_dropdown)
+  const bool text_overlay_open = show_quick_pick || show_command_palette || search.visible()
+                                 || show_minibuffer || show_save_prompt || show_rename_prompt;
+  if (text_overlay_open)
   {
-    handle_menu_bar_input(ch);
-  }
-  else if (show_context_menu)
-  {
-    handle_context_menu_input(ch);
-  }
-  else if (handle_winbar_menu_input(ch))
-  {
-    // consumed by the winbar's drop-down (false when none is open)
-  }
-  else if (show_tree_sitter_status_modal && handle_tree_sitter_status_input(ch))
-  {
-    // consumed by the tree-sitter status panel
-  }
-  else if (show_lsp_status_modal)
-  {
-    handle_lsp_status_input(ch);
-  }
-  else if (show_command_palette)
-  {
-    handle_command_palette(ch, is_ctrl, is_shift, is_alt);
-  }
-  else if (search.visible())
-  {
-    search.handle_panel_input(ch, is_ctrl, is_shift);
-  }
-  else if (telescope.is_active())
-  {
-    handle_telescope(ch);
-  }
-  else if (show_quick_pick)
-  {
+    if (show_which_key)
+    {
+      close_which_key();
+    }
     handle_input(ch, is_ctrl, is_shift, is_alt, original_ch);
   }
   else
   {
+    const bool plain_ctrl_c =
+        (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')) || ch == 3;
+    const bool panel_owns_plain_keys =
+        focus_state != FOCUS_EDITOR && !is_ctrl && !is_alt
+        && ((ch & KeyCode::FunctionMarker) == 0);
     if (lua_api && show_which_key)
     {
-      // A multi-chord keymap group is active: the pressed key picks the next
-      // chord. handle_which_key_input returns false (after closing the
-      // helper) when the key is not a valid next step, so it falls through
-      // to normal plugin/built-in handling below (e.g. types text).
       if (handle_which_key_input(ch, is_ctrl, is_shift, is_alt, original_ch))
       {
         needs_redraw = true;
         return;
       }
     }
-    if (lua_api)
+    const bool modal_pending =
+        mode != EditorMode::Insert && (modal_operator != 0 || modal_textobj_mod != 0 || modal_count > 0);
+    if (lua_api && !plain_ctrl_c && !modal_pending && !panel_owns_plain_keys)
     {
+      const std::string mode_tag = editor_mode_short(mode);
       auto candidates =
           event_internal::plugin_key_candidates(ch, is_ctrl, is_shift, is_alt, original_ch);
       event_internal::log_keymap_debug(ch, is_ctrl, is_shift, is_alt, original_ch, candidates);
       for (const auto &candidate : candidates)
       {
-        if (lua_api->run_plugin_keymap(candidate, "editor"))
+        if (lua_api->run_plugin_keymap(candidate, mode_tag))
         {
           needs_redraw = true;
           return;
         }
-        // A chord that prefixes longer keymap sequences (e.g. "Ctrl+T" for
-        // "Ctrl+T N") starts the sequence; the next chord completes it.
-        if (lua_api->plugin_keymap_is_prefix(candidate, "editor"))
+        if (lua_api->plugin_keymap_is_prefix(candidate, mode_tag))
         {
           open_which_key(candidate);
           needs_redraw = true;

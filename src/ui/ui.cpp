@@ -1176,12 +1176,15 @@ void UI::cursor_park_cell(int &x, int &y) const
 
 std::string UI::cursor_shape_sequence(UICursorShape shape) const
 {
-  // Steady DECSCUSR shapes: bar -> steady bar (6), block -> steady block (2).
-  // The caret does not blink; a blinking shape here would hand it back to the
-  // emulator's clock.
+  // Steady DECSCUSR shapes: bar -> steady bar (6), underline -> steady underline (4),
+  // block -> steady block (2).
   if (shape == UICursorShape::Bar)
   {
     return "\033[?25h\033[6 q";
+  }
+  if (shape == UICursorShape::Underline)
+  {
+    return "\033[?25h\033[4 q";
   }
   return "\033[?25h\033[2 q";
 }

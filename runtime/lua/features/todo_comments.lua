@@ -786,8 +786,7 @@ local function open_picked(value)
   land_pending_jump()
 end
 
-jot.keymap.set("Alt+] t", ":TodoNext", "Next TODO comment")
-jot.keymap.set("Alt+[ t", ":TodoPrev", "Previous TODO comment")
+jot.keymap.set("n", "Space x t", ":Todo", "List TODO comments")
 
 jot.command("Todo", function(arg)
   local items = workspace_items(keyword_filter(arg))

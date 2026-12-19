@@ -130,24 +130,22 @@ function M.actions()
   end)
 end
 
-local function key(chord, fn, detail)
+local function key(modes, chord, fn, detail)
   if jot.keymap and jot.keymap.remove then
-    -- A reload re-runs this file; without this the same chord would be
-    -- registered twice and the first (stale) callback would keep winning.
     jot.keymap.remove(chord)
   end
-  jot.keymap.set(chord, fn, detail)
+  jot.keymap.set(modes, chord, fn, detail)
 end
 
-key("Alt+Shift+A", "", "AI")
-key("Alt+Shift+A C", function() chat.toggle() end, "AI: chat")
-key("Alt+Shift+A N", function() chat.reset() end, "AI: new chat")
-key("Alt+Shift+A S", function() chat.send() end, "AI: send the prompt")
-key("Alt+Shift+A X", function() chat.stop() end, "AI: stop answering")
-key("Alt+Shift+A A", function() M.actions() end, "AI: actions")
-key("Alt+Shift+A P", function() M.actions() end, "AI: prompts")
-key("Alt+Shift+A I", function() inline.run("Improve this code.") end, "AI: rewrite the selection")
-key("Alt+Shift+A H", function() M.status() end, "AI: status")
+key({ "n", "v" }, "Space a", "", "AI")
+key({ "n", "v" }, "Space a c", function() chat.toggle() end, "AI: chat")
+key("n", "Space a n", function() chat.reset() end, "AI: new chat")
+key("n", "Space a s", function() chat.send() end, "AI: send the prompt")
+key("n", "Space a x", function() chat.stop() end, "AI: stop answering")
+key({ "n", "v" }, "Space a a", function() M.actions() end, "AI: actions")
+key({ "n", "v" }, "Space a p", function() M.actions() end, "AI: prompts")
+key({ "n", "v" }, "Space a i", function() inline.run("Improve this code.") end, "AI: rewrite the selection")
+key("n", "Space a h", function() M.status() end, "AI: status")
 
 jot.command("CodeCompanionChat", function() chat.toggle() end, "AI: open or close the chat")
 jot.command("Cc", function() chat.toggle() end, "AI: open or close the chat")

@@ -48,6 +48,10 @@ def check(binary, root):
     split = scene([str(source)], b"\x1bp:splitv\r", ("Frame probe body", "Second line"))
     if split.text().count("Frame probe body") != 2:
         raise AssertionError("The split did not draw both buffers")
+    zoom = scene([str(source)], b"\x1bp:splitv\r", ("Frame probe body",),
+                 phases=[(0, b"\x1bp:panezoom\r")])
+    if zoom.text().count("Frame probe body") != 1:
+        raise AssertionError("Pane zoom left the other pane visible")
     scene([str(source)], b"\x1bpzzxxqq", ('No matches for "zzxxqq"', ":zzxxqq"))
     scene([str(source)], b"\x1bp:settings\r", ("Settings", "Search", "Frame probe body"))
     scene([str(source)], b"\x1bpProbePopup\r", ("Probe popup", "int pinned = 3;"))

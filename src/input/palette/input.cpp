@@ -115,7 +115,7 @@ void Editor::handle_command_palette(int ch, bool is_ctrl, bool is_shift, bool is
     refresh_command_palette();
   };
 
-  if (ch == 27)
+  if (ch == 27 || ch == 3 || (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')))
   {
     close_palette();
   }

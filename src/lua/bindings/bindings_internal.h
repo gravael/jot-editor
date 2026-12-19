@@ -33,6 +33,8 @@ namespace lua_bind
   int l_insert(lua_State *L);
   int l_cursor(lua_State *L);
   int l_set_cursor(lua_State *L);
+  int l_mode_get(lua_State *L);
+  int l_mode_set(lua_State *L);
   int l_current_file(lua_State *L);
   int l_open(lua_State *L);
   int l_save(lua_State *L);

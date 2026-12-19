@@ -13,6 +13,8 @@ void render();
 void render_frame_graphics();
 void place_buffer_cursor();
 void paint_viewport(const ViewportView &view);
+void layout_split_panes(int x, int y, int width, int height);
+bool route_modal_key(int key, bool ctrl, bool shift, bool alt);
 void paint_viewport_selection(const ViewportSelectionView &view);
 void paint_viewport_text(const std::vector<ViewportTextRun> &runs);
 void paint_fold_suffix(int x, int y, int available, int count, int bg);

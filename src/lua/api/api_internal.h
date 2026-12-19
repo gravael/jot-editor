@@ -113,22 +113,39 @@ namespace jot_lua
 
   inline std::string key_name(const std::string &s)
   {
-    // Canonical chord form: "Ctrl+T", "Alt+Shift+P", ... Multi-key sequences
-    // are written as space-separated chords ("Ctrl+T N") and keep a single
-    // space between steps; stray padding is trimmed/collapsed.
-    std::string out;
-    bool last_was_space = true;
-    for (char c : s)
+    // Canonical chord form: "Ctrl+T", "Alt+Shift+P", "Space f f", ...
+    // Multi-key sequences are space-separated steps; angle-bracket aliases
+    // like <leader>, <space>, <cr>, <esc> normalize to canonical step names.
+    auto normalize_step = [](const std::string &step) -> std::string
     {
-      if (std::isspace((unsigned char)c))
-      {
-        last_was_space = true;
-        continue;
-      }
-      if (last_was_space && !out.empty())
+      const std::string low = lower(step);
+      if (low == "<leader>" || low == "<space>" || low == "space")
+        return "Space";
+      if (low == "<cr>" || low == "<enter>" || low == "enter")
+        return "Enter";
+      if (low == "<esc>" || low == "esc")
+        return "Esc";
+      if (low == "<tab>" || low == "tab")
+        return "Tab";
+      if (low == "<bs>" || low == "<backspace>" || low == "backspace")
+        return "Backspace";
+      return step;
+    };
+    std::string out;
+    size_t i = 0;
+    while (i < s.size())
+    {
+      while (i < s.size() && std::isspace((unsigned char)s[i]))
+        i++;
+      if (i >= s.size())
+        break;
+      size_t j = i;
+      while (j < s.size() && !std::isspace((unsigned char)s[j]))
+        j++;
+      if (!out.empty())
         out += ' ';
-      out += c;
-      last_was_space = false;
+      out += normalize_step(s.substr(i, j - i));
+      i = j;
     }
     return out;
   }

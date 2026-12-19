@@ -48,6 +48,7 @@ void Editor::open_which_key(const std::string &chord)
   which_key_path = {chord};
   which_key_selected = 0;
   which_key_count = 0;
+  which_key_mode = editor_mode_short(mode);
   show_which_key = true;
 }
 
@@ -68,11 +69,12 @@ void Editor::close_which_key()
 void Editor::run_which_key_leaf(const std::string &path)
 {
   const int count = which_key_count;
+  const std::string mode_tag = which_key_mode.empty() ? std::string("editor") : which_key_mode;
   close_which_key();
   which_key_count = count;
   if (lua_api)
   {
-    lua_api->run_plugin_keymap(path, "editor");
+    lua_api->run_plugin_keymap(path, mode_tag);
   }
   which_key_count = 0;
 }
@@ -101,7 +103,7 @@ bool Editor::handle_which_key_input(
     return true;
   }
 
-  if (ch == 27)
+  if (ch == 27 || ch == 3 || (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')))
   {
     close_which_key();
     return true;
@@ -159,7 +161,8 @@ bool Editor::handle_which_key_input(
     }
     path += which_key_path[i];
   }
-  auto children = lua_api->plugin_keymap_children(path, "editor");
+  const std::string mode_tag = which_key_mode.empty() ? std::string("editor") : which_key_mode;
+  auto children = lua_api->plugin_keymap_children(path, mode_tag);
   if (children.empty())
   {
     close_which_key();
@@ -180,7 +183,7 @@ bool Editor::handle_which_key_input(
   auto pick = [&](const PluginKeymapChild &child) -> bool
   {
     const std::string next_path = path + " " + child.key;
-    const bool deeper = !lua_api->plugin_keymap_children(next_path, "editor").empty();
+    const bool deeper = !lua_api->plugin_keymap_children(next_path, mode_tag).empty();
     if (deeper)
     {
       // The count survives the walk into a submenu (Alt+X 3 w " is the count,

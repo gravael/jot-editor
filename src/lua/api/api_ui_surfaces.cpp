@@ -203,6 +203,165 @@ bool LuaAPI::compose_frame(bool redraw)
   return flush_cursor;
 }
 
+bool LuaAPI::route_modal_key(int key, bool ctrl, bool shift, bool alt, bool frontend)
+{
+  auto &ed = *editor;
+  const bool winbar = ed.winbar_menu_open();
+  const bool popup = frontend && ed.popup.visible && ed.popup.presentation == POPUP_MODAL;
+  const bool palette = frontend && ed.show_command_palette;
+  const bool search = frontend && ed.search.visible();
+  const bool telescope = frontend && ed.telescope.is_active();
+  if (!popup && !palette && !search && !telescope
+      && (frontend || (!ed.show_settings_menu && !ed.show_home_menu)) && !ed.show_menu_bar_dropdown
+      && !ed.show_context_menu && !winbar && !ed.show_tree_sitter_status_modal
+      && !ed.show_lsp_status_modal && (frontend || !ed.show_quick_pick))
+    return false;
+
+  const auto handler = bundled_ui_handlers_.find("modal_key");
+  if (handler == bundled_ui_handlers_.end())
+    return false;
+  lua_State *L = static_cast<lua_State *>(lua_state);
+  const int top = lua_gettop(L);
+  lua_rawgeti(L, LUA_REGISTRYINDEX, handler->second);
+  lua_createtable(L, 0, 13);
+  lua_push_bool_field(L, "popup", popup);
+  lua_push_bool_field(L, "settings", !frontend && ed.show_settings_menu);
+  lua_push_bool_field(L, "home", !frontend && ed.show_home_menu);
+  lua_push_bool_field(L, "menu", ed.show_menu_bar_dropdown);
+  lua_push_bool_field(L, "context", ed.show_context_menu);
+  lua_push_bool_field(L, "winbar", winbar);
+  lua_push_bool_field(L, "tree_sitter", ed.show_tree_sitter_status_modal);
+  lua_push_bool_field(L, "lsp", ed.show_lsp_status_modal);
+  lua_push_bool_field(L, "palette", palette);
+  lua_push_bool_field(L, "search", search);
+  lua_push_bool_field(L, "telescope", telescope);
+  lua_push_bool_field(L, "picker", !frontend && ed.show_quick_pick);
+  struct KeyDispatch
+  {
+    Editor &editor;
+    int key;
+    bool ctrl;
+    bool shift;
+    bool alt;
+  } event{ed, key, ctrl, shift, alt};
+  // Lua can retain closures, so the event is borrowed only until pcall returns.
+  auto **slot = static_cast<KeyDispatch **>(lua_newuserdata(L, sizeof(KeyDispatch *)));
+  *slot = &event;
+  const int slot_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  lua_rawgeti(L, LUA_REGISTRYINDEX, slot_ref);
+  lua_pushcclosure(L, [](lua_State *state)
+  {
+    auto *input = *static_cast<KeyDispatch **>(lua_touserdata(state, lua_upvalueindex(1)));
+    if (!input)
+      return luaL_error(state, "key dispatch is outside the event");
+    auto &editor = input->editor;
+    const std::string_view name(luaL_checkstring(state, 1));
+    const int ch = input->key;
+    bool consumed = true;
+    if (name == "popup") editor.handle_popup_input(ch);
+    else if (name == "settings") editor.handle_settings_input(ch);
+    else if (name == "home")
+      consumed = editor.handle_home_menu_input(ch, input->ctrl, input->shift, input->alt);
+    else if (name == "menu") editor.handle_menu_bar_input(ch);
+    else if (name == "context") editor.handle_context_menu_input(ch);
+    else if (name == "winbar") consumed = editor.handle_winbar_menu_input(ch);
+    else if (name == "tree_sitter") consumed = editor.handle_tree_sitter_status_input(ch);
+    else if (name == "lsp") editor.handle_lsp_status_input(ch);
+    else if (name == "palette") editor.handle_command_palette(ch, input->ctrl, input->shift, input->alt);
+    else if (name == "search") editor.search.handle_panel_input(ch, input->ctrl, input->shift);
+    else if (name == "telescope") editor.handle_telescope(ch);
+    else if (name == "picker") editor.handle_quick_pick_input(ch);
+    else consumed = false;
+    lua_pushboolean(state, consumed);
+    return 1;
+  }, 1);
+  lua_setfield(L, -2, "send");
+  const int result = protected_call(L, 1, 1, "Lua modal key routing failed");
+  const bool consumed = result == LUA_OK && lua_toboolean(L, -1);
+  *slot = nullptr;
+  luaL_unref(L, LUA_REGISTRYINDEX, slot_ref);
+  lua_settop(L, top);
+  return consumed;
+}
+
+void LuaAPI::layout_split_panes(int x, int y, int width, int height)
+{
+  const auto handler = bundled_ui_handlers_.find("split_panes");
+  if (handler == bundled_ui_handlers_.end())
+    return;
+  auto &ed = *editor;
+  lua_State *L = static_cast<lua_State *>(lua_state);
+  const int top = lua_gettop(L);
+  lua_rawgeti(L, LUA_REGISTRYINDEX, handler->second);
+  lua_createtable(L, 0, 9);
+  lua_push_int_field(L, "x", x);
+  lua_push_int_field(L, "y", y);
+  lua_push_int_field(L, "width", width);
+  lua_push_int_field(L, "height", height);
+  lua_push_int_field(L, "root", ed.pane_root + 1);
+  const int count = static_cast<int>(ed.panes.size());
+  const bool zoomed = ed.pane_zoom_active && count > 1 && ed.current_pane >= 0
+                      && ed.current_pane < count;
+  lua_push_bool_field(L, "zoomed", zoomed);
+  lua_push_int_field(L, "current", ed.current_pane + 1);
+  lua_push_int_field(L, "count", count);
+  lua_pushcfunction(L, [](lua_State *state) -> int
+  {
+    const auto extent = static_cast<float>(luaL_checkinteger(state, 1));
+    const auto ratio = static_cast<float>(luaL_checknumber(state, 2));
+    lua_pushinteger(state, static_cast<int>(extent * ratio));
+    return 1;
+  });
+  lua_setfield(L, -2, "scaled_extent");
+
+  lua_createtable(L, ed.pane_tree.size(), 0);
+  int index = 1;
+  for (auto &node : ed.pane_tree)
+  {
+    lua_createtable(L, 0, 5);
+    if (node.leaf)
+    {
+      lua_push_int_field(L, "pane", node.pane_index + 1);
+    }
+    else
+    {
+      lua_push_bool_field(L, "vertical", node.vertical);
+      lua_push_int_field(L, "first", node.first + 1);
+      lua_push_int_field(L, "second", node.second + 1);
+      node.ratio = std::clamp(node.ratio, 0.1f, 0.9f);
+      lua_pushnumber(L, node.ratio);
+      lua_setfield(L, -2, "ratio");
+    }
+    lua_rawseti(L, -2, index++);
+  }
+  lua_setfield(L, -2, "nodes");
+
+  if (protected_call(L, 1, 1, "Lua pane layout failed") == LUA_OK && lua_istable(L, -1))
+  {
+    for (int i = 0; i < count; ++i)
+    {
+      lua_rawgeti(L, -1, i + 1);
+      if (lua_istable(L, -1))
+      {
+        auto &pane = ed.panes[i];
+        const auto integer_at = [&](int position, int fallback)
+        {
+          lua_rawgeti(L, -1, position);
+          const int value = lua_isnumber(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : fallback;
+          lua_pop(L, 1);
+          return value;
+        };
+        pane.x = std::clamp(integer_at(1, pane.x), x, x + width);
+        pane.y = std::clamp(integer_at(2, pane.y), y, y + height);
+        pane.w = std::clamp(integer_at(3, pane.w), 1, width);
+        pane.h = std::clamp(integer_at(4, pane.h), 1, height);
+      }
+      lua_pop(L, 1);
+    }
+  }
+  lua_settop(L, top);
+}
+
 bool LuaAPI::emit_lua_ui(const std::string &name,
                          const std::function<void(lua_State *, int)> &fill_payload)
 {

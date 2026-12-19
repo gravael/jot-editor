@@ -322,6 +322,8 @@ public:
   void clear_lua_ui_handler(const std::string &name, bool clear_bundled = false);
   bool has_lua_ui_handler(const std::string &name) const;
   bool compose_frame(bool redraw);
+  void layout_split_panes(int x, int y, int width, int height);
+  bool route_modal_key(int key, bool ctrl, bool shift, bool alt, bool frontend = false);
   void emit_viewport(const ViewportView &view);
   void emit_viewport_selection(const ViewportSelectionView &view);
   void emit_viewport_text(const std::vector<ViewportTextRun> &runs);
@@ -816,6 +818,8 @@ public:
   void insert_text(const std::string &text);
   std::pair<int, int> get_cursor();
   void set_cursor(int line, int col);
+  std::string get_mode();
+  bool set_mode(const std::string &name);
   std::string current_file();
   void open_file(const std::string &path);
   void save_current_file();

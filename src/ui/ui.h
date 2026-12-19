@@ -113,6 +113,7 @@ enum class UICursorShape
 {
   Block,
   Bar,
+  Underline,
 };
 
 class UI

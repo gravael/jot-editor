@@ -111,13 +111,27 @@ namespace
     return found_row;
   }
 
-  UICursorShape editor_cursor_shape(const std::string &style_raw)
+  UICursorShape editor_cursor_shape(EditorMode mode, char pending_op, const std::string &style_raw)
   {
+    if (mode == EditorMode::Insert)
+    {
+      return UICursorShape::Bar;
+    }
+    if (mode == EditorMode::Visual || mode == EditorMode::VisualLine || pending_op != 0)
+    {
+      return UICursorShape::Underline;
+    }
     std::string style = style_raw;
     std::transform(style.begin(), style.end(), style.begin(), ::tolower);
-    if (style == "block" || style == "steady_block" || style == "steadyblock")
-      return UICursorShape::Block;
-    return UICursorShape::Bar;
+    if (style == "bar" || style == "beam" || style == "steady_bar")
+    {
+      return UICursorShape::Bar;
+    }
+    if (style == "underline" || style == "steady_underline")
+    {
+      return UICursorShape::Underline;
+    }
+    return UICursorShape::Block;
   }
 } // namespace
 
@@ -213,7 +227,7 @@ void Editor::place_buffer_cursor()
                                                     buf.line(buf.cursor.y));
   if (compute_code_cursor_screen_pos(pane, buf, show_minimap, minimap_width,
                                     option_int(buf, "tab_size", tab_size), hint_cells, x, y))
-    ui->set_cursor(x, y, editor_cursor_shape(config.get("cursor_style", "block")));
+    ui->set_cursor(x, y, editor_cursor_shape(mode, modal_operator, config.get("cursor_style", "block")));
   else
     ui->hide_cursor();
 }

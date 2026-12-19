@@ -45,6 +45,7 @@ add_executable(jot_tests
   test_jumplist.cpp
   test_textobjects.cpp
   test_keymap_grammar.cpp
+  test_modal.cpp
   test_macros.cpp
   test_debugger.cpp
   test_imageviewer.cpp

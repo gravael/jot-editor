@@ -50,6 +50,11 @@ void UIGui::paint_cursor()
   {
     push_quad(x0, y0, x0 + cell_w_, y0 + cell_h_, 0, 0, 1, 1, fr, fg_, fb, 1.0f);
   }
+  else if (cursor_shape == UICursorShape::Underline)
+  {
+    const float line_h = std::max(2.0f, std::round(cell_h_ / 8.0f));
+    push_quad(x0, y0 + cell_h_ - line_h, x0 + cell_w_, y0 + cell_h_, 0, 0, 1, 1, fr, fg_, fb, 1.0f);
+  }
   else
   {
     // Proportional bar, never a hairline: 2 device px was invisible at the

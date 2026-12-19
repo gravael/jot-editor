@@ -93,11 +93,11 @@ local function install_session_keys()
   local prev_key = config.get("choice_prev_key")
   session_keys = {}
   if next_key and next_key ~= "" then
-    jot.keymap.set(next_key, choice_next, "Snippet: next choice", "editor")
+    jot.keymap.set("i", next_key, choice_next, "Snippet: next choice")
     session_keys[#session_keys + 1] = next_key
   end
   if prev_key and prev_key ~= "" then
-    jot.keymap.set(prev_key, choice_prev, "Snippet: previous choice", "editor")
+    jot.keymap.set("i", prev_key, choice_prev, "Snippet: previous choice")
     session_keys[#session_keys + 1] = prev_key
   end
 end
@@ -107,7 +107,7 @@ local function remove_session_keys()
     return
   end
   for _, key in ipairs(session_keys) do
-    pcall(jot.keymap.remove, key, "editor")
+    pcall(jot.keymap.remove, key, "i")
   end
   session_keys = nil
 end
@@ -123,10 +123,10 @@ function M.install()
   local tab_key = keymaps.tab or config.get("tab_key")
   local backtab_key = keymaps.backtab or config.get("backtab_key")
   if tab_key and tab_key ~= "" then
-    jot.keymap.set(tab_key, keymaps.tab_fn or tab, "Snippet: expand or jump", "editor")
+    jot.keymap.set("i", tab_key, keymaps.tab_fn or tab, "Snippet: expand or jump")
   end
   if backtab_key and backtab_key ~= "" then
-    jot.keymap.set(backtab_key, keymaps.backtab_fn or backtab, "Snippet: jump back", "editor")
+    jot.keymap.set("i", backtab_key, keymaps.backtab_fn or backtab, "Snippet: jump back")
   end
   session.on_start(install_session_keys)
   session.on_exit(remove_session_keys)
@@ -141,10 +141,10 @@ function M.uninstall()
   local tab_key = keymaps.tab or config.get("tab_key")
   local backtab_key = keymaps.backtab or config.get("backtab_key")
   if tab_key and tab_key ~= "" then
-    pcall(jot.keymap.remove, tab_key, "editor")
+    pcall(jot.keymap.remove, tab_key, "i")
   end
   if backtab_key and backtab_key ~= "" then
-    pcall(jot.keymap.remove, backtab_key, "editor")
+    pcall(jot.keymap.remove, backtab_key, "i")
   end
   remove_session_keys()
   installed = false

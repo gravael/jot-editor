@@ -48,6 +48,7 @@ namespace
     e.load_file(path);
     e.apply_resize_for_test(110, 30);
     e.set_home_menu_visible(false);
+    e.set_mode_for_test(EditorMode::Insert);
     return path;
   }
 

@@ -3,6 +3,7 @@
 #include "core/host_api.h"
 #include "lua/api/api.h"
 #include "gui/gui.h"
+#include "ui/text.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -312,6 +313,16 @@ void Editor::initialize_state_defaults()
 {
   running = true;
   keyboard_press_count = 0;
+  mode = EditorMode::Normal;
+  modal_count = 0;
+  modal_operator = 0;
+  modal_textobj_mod = 0;
+  modal_find_char = 0;
+  modal_find_forward = true;
+  modal_find_till = false;
+  clipboard_linewise = false;
+  visual_anchor = {0, 0};
+  which_key_mode = "n";
   pane_root = -1;
   current_pane = 0;
   pane_layout_mode = PANE_LAYOUT_SINGLE;
@@ -573,8 +584,6 @@ void Editor::initialize_state_defaults()
   jump_index = -1;
   jump_pending = false;
   jump_pending_location = {};
-
-  // Easter egg
 
   // Default embedded-runtime theme name (jot's own scheme).
   current_theme_name = "jot";
@@ -1172,4 +1181,168 @@ std::string Editor::bible_reference_label(const Bible::Reference &reference)
     }
   }
   return Bible::reference_label(reference);
+}
+
+void Editor::reset_modal_pending()
+{
+  modal_count = 0;
+  modal_operator = 0;
+  modal_textobj_mod = 0;
+}
+
+std::string Editor::pending_keys_label() const
+{
+  std::string out;
+  if (modal_count > 0)
+  {
+    out += std::to_string(modal_count);
+  }
+  if (modal_operator != 0)
+  {
+    out.push_back(modal_operator);
+  }
+  if (modal_textobj_mod != 0)
+  {
+    out.push_back(modal_textobj_mod);
+  }
+  return out;
+}
+
+void Editor::sync_visual_selection()
+{
+  if (buffers.empty())
+  {
+    return;
+  }
+  auto &buf = get_buffer();
+  const int max_y = std::max(0, (int)buf.line_count() - 1);
+  visual_anchor.y = std::clamp(visual_anchor.y, 0, max_y);
+  buf.cursor.y = std::clamp(buf.cursor.y, 0, max_y);
+
+  if (mode == EditorMode::VisualLine)
+  {
+    const int lo_y = std::min(visual_anchor.y, buf.cursor.y);
+    const int hi_y = std::max(visual_anchor.y, buf.cursor.y);
+    buf.selection.start = {0, lo_y};
+    buf.selection.end = {(int)buf.line(hi_y).size(), hi_y};
+    buf.selection.active = true;
+    return;
+  }
+
+  auto clamp_char_col = [&](const Cursor &p) -> Cursor
+  {
+    const std::string &line = buf.line(p.y);
+    int x = ui_clamp_to_utf8_boundary(line, p.x);
+    if (!line.empty() && x >= (int)line.size())
+    {
+      x = ui_prev_grapheme_boundary(line, (int)line.size());
+    }
+    return {x, p.y};
+  };
+
+  Cursor a = clamp_char_col(visual_anchor);
+  Cursor b = clamp_char_col(buf.cursor);
+  const bool a_before_b = (a.y < b.y) || (a.y == b.y && a.x <= b.x);
+  Cursor lo = a_before_b ? a : b;
+  Cursor hi = a_before_b ? b : a;
+  const std::string &hi_line = buf.line(hi.y);
+  int hi_end = hi.x;
+  if (!hi_line.empty() && hi.x < (int)hi_line.size())
+  {
+    hi_end = ui_next_grapheme_boundary(hi_line, hi.x);
+  }
+  buf.selection.start = lo;
+  buf.selection.end = {hi_end, hi.y};
+  buf.selection.active = true;
+}
+
+void Editor::set_mode(EditorMode next)
+{
+  const EditorMode prev = mode;
+  reset_modal_pending();
+
+  if (next == EditorMode::Normal)
+  {
+    hide_lsp_completion();
+    hide_lsp_signature();
+    if (!buffers.empty())
+    {
+      auto &buf = get_buffer();
+      if (prev == EditorMode::Insert && buf.cursor.x > 0)
+      {
+        const std::string &line = buf.line(buf.cursor.y);
+        buf.cursor.x = ui_prev_grapheme_boundary(line, std::min(buf.cursor.x, (int)line.size()));
+      }
+      if (prev == EditorMode::Visual || prev == EditorMode::VisualLine)
+      {
+        clear_selection();
+      }
+      const std::string &line = buf.line(buf.cursor.y);
+      if (!line.empty() && buf.cursor.x >= (int)line.size())
+      {
+        buf.cursor.x = ui_prev_grapheme_boundary(line, (int)line.size());
+      }
+      buf.preferred_x = buf.cursor.x;
+    }
+  }
+  else if (next == EditorMode::Insert)
+  {
+    if (prev == EditorMode::Visual || prev == EditorMode::VisualLine)
+    {
+      clear_selection();
+    }
+  }
+  else if (next == EditorMode::Visual || next == EditorMode::VisualLine)
+  {
+    hide_lsp_completion();
+    hide_lsp_signature();
+    if (!buffers.empty() && prev != EditorMode::Visual && prev != EditorMode::VisualLine)
+    {
+      visual_anchor = get_buffer().cursor;
+    }
+  }
+
+  mode = next;
+  if (mode == EditorMode::Visual || mode == EditorMode::VisualLine)
+  {
+    sync_visual_selection();
+  }
+  needs_redraw = true;
+  if (prev != next && lua_api)
+  {
+    lua_api->fire_autocmd("ModeChanged", buffers.empty() ? "" : get_buffer().filepath, current_buffer);
+  }
+}
+
+bool Editor::set_mode_by_name(const std::string &name)
+{
+  if (name == "V")
+  {
+    set_mode(EditorMode::VisualLine);
+    return true;
+  }
+  std::string low = name;
+  std::transform(low.begin(), low.end(), low.begin(),
+                 [](unsigned char c) { return (char)std::tolower(c); });
+  if (low == "n" || low == "normal")
+  {
+    set_mode(EditorMode::Normal);
+    return true;
+  }
+  if (low == "i" || low == "insert")
+  {
+    set_mode(EditorMode::Insert);
+    return true;
+  }
+  if (low == "v" || low == "visual")
+  {
+    set_mode(EditorMode::Visual);
+    return true;
+  }
+  if (low == "visual_line" || low == "vline" || low == "v-line")
+  {
+    set_mode(EditorMode::VisualLine);
+    return true;
+  }
+  return false;
 }

@@ -560,7 +560,7 @@ bool SearchController::replace_all()
 
 void SearchController::handle_panel_input(int ch, bool is_ctrl, bool is_shift)
 {
-  if (ch == 27)
+  if (ch == 27 || ch == 3 || (is_ctrl && !is_shift && (ch == 'c' || ch == 'C')))
   {
     visible_ = false;
     clear_scope();

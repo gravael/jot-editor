@@ -303,8 +303,10 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   std::string cursor_style_raw = config.get("cursor_style", "block");
   std::transform(
     cursor_style_raw.begin(), cursor_style_raw.end(), cursor_style_raw.begin(), ::tolower);
-  const bool block_cursor = cursor_style_raw == "block" || cursor_style_raw == "steady_block"
-                            || cursor_style_raw == "steadyblock";
+  const bool block_cursor =
+      mode == EditorMode::Normal && modal_operator == 0
+      && (cursor_style_raw == "block" || cursor_style_raw == "steady_block"
+          || cursor_style_raw == "steadyblock");
   const bool inlay_hints_enabled = config.get_bool("lsp_inlay_hints", true);
   const bool inlay_type_hints_enabled = config.get_bool("lsp_inlay_type_hints", true);
   // The occurrence highlight, resolved once for the frame. The row walk below
