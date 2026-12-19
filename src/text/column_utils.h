@@ -115,4 +115,25 @@ inline int visual_to_logical_column(const std::string &line, int visual_col, int
   return (int)line.size();
 }
 
+inline int visual_to_logical_column_floor(const std::string &line, int visual_col, int tab_size)
+{
+  const int target = std::max(0, visual_col);
+  int visual = 0;
+  for (int i = 0; i < (int)line.size();)
+  {
+    int next = ui_next_grapheme_boundary(line, i);
+    if (next <= i)
+      next = i + 1;
+    const int width = line[i] == '\t' ? tab_advance(visual, tab_size)
+                                      : std::max(1, ui_range_cell_count(line, i, next));
+    if (visual + width > target)
+    {
+      return i;
+    }
+    visual += width;
+    i = next;
+  }
+  return (int)line.size();
+}
+
 #endif

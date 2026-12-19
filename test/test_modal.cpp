@@ -135,3 +135,44 @@ TEST_CASE("Visual and Visual-Line modes select, act, and exit on Ctrl+C", "[jot]
   REQUIRE(e.buffer_for_test().line(0) == "def");
   REQUIRE(e.buffer_for_test().line(1) == "def");
 }
+
+TEST_CASE("Vertical cursor motion preserves goal column across short, empty, and tabbed lines",
+          "[jot][modal]")
+{
+  seed_config_home();
+  Editor e;
+  open_text(e, "0123456789\n\nab\nabcdefghij\n\tfoo\n    bar\n");
+
+  for (int i = 0; i < 8; i++)
+    e.terminal_key_for_test('l');
+  REQUIRE(e.buffer_for_test().cursor.x == 8);
+
+  e.terminal_key_for_test('j');
+  REQUIRE(e.buffer_for_test().cursor == Cursor{0, 1});
+  e.terminal_key_for_test('j');
+  REQUIRE(e.buffer_for_test().cursor == Cursor{1, 2});
+  e.terminal_key_for_test('j');
+  REQUIRE(e.buffer_for_test().cursor == Cursor{8, 3});
+
+  e.terminal_key_for_test('k');
+  e.terminal_key_for_test('k');
+  e.terminal_key_for_test('k');
+  REQUIRE(e.buffer_for_test().cursor == Cursor{8, 0});
+
+  // '$' sticks to end of each line on vertical motion until horizontal motion resets it.
+  e.terminal_key_for_test('2');
+  e.terminal_key_for_test('j');
+  e.terminal_key_for_test('$');
+  REQUIRE(e.buffer_for_test().cursor == Cursor{1, 2});
+  e.terminal_key_for_test('j');
+  REQUIRE(e.buffer_for_test().cursor == Cursor{9, 3});
+
+  // Tabs to spaces preserve visual column (default tab_size = 2).
+  open_text(e, "\tfoo\n  bar\n");
+  e.terminal_key_for_test('l'); // on 'f' (byte 1, visual col 2)
+  REQUIRE(e.buffer_for_test().cursor == Cursor{1, 0});
+  e.terminal_key_for_test('j');
+  REQUIRE(e.buffer_for_test().cursor == Cursor{2, 1});
+  e.terminal_key_for_test('k');
+  REQUIRE(e.buffer_for_test().cursor == Cursor{1, 0});
+}

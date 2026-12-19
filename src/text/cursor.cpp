@@ -119,8 +119,37 @@ void Editor::move_all_carets(
 void Editor::move_cursor(int dx, int dy, bool extend_selection)
 {
   auto &buf = get_buffer();
+  const int buf_id = get_pane().buffer_id;
   const int max_y = buf.line_count() > 0 ? (int)buf.line_count() - 1 : 0;
   const bool vertical = dy != 0 && dx == 0;
+  const int ts = option_int(buf, "tab_size", tab_size);
+
+  int visual_goal = -1;
+  if (vertical)
+  {
+    const bool continuing = vertical_goal_visual >= 0 && vertical_goal_buf == buf_id
+                            && vertical_goal_line == buf.cursor.y
+                            && vertical_goal_col == buf.cursor.x;
+    if (continuing)
+    {
+      visual_goal = vertical_goal_visual;
+    }
+    else if (buf.preferred_x >= 1000000)
+    {
+      visual_goal = 1000000;
+    }
+    else
+    {
+      const int seed_col = std::max(buf.cursor.x, std::max(0, buf.preferred_x));
+      visual_goal = compute_visual_column(buf.line(buf.cursor.y), seed_col, ts);
+    }
+  }
+  else
+  {
+    vertical_goal_visual = -1;
+  }
+
+  const Cursor primary_before = buf.cursor;
   move_all_carets(
       [&](const FileBuffer &b, const Cursor &p, int goal)
       {
@@ -128,8 +157,18 @@ void Editor::move_cursor(int dx, int dy, bool extend_selection)
         if (vertical)
         {
           out.y = Folding::advance_visible_lines(b.fold_ranges, p.y, dy, (int)b.line_count());
-          const int line_len = (int)b.line(out.y).length();
-          out.x = ui_clamp_to_utf8_boundary(b.line(out.y), std::min(goal, line_len));
+          const std::string &target_line = b.line(out.y);
+          const bool is_primary = (&b == &buf && p == primary_before);
+          const int vgoal =
+              is_primary ? visual_goal : compute_visual_column(b.line(p.y), goal, ts);
+          if (vgoal >= 1000000)
+          {
+            out.x = (int)target_line.size();
+          }
+          else
+          {
+            out.x = visual_to_logical_column_floor(target_line, vgoal, ts);
+          }
           return out;
         }
         out.y = std::max(0, std::min(max_y, p.y + dy));
@@ -152,6 +191,14 @@ void Editor::move_cursor(int dx, int dy, bool extend_selection)
       },
       extend_selection,
       vertical);
+
+  if (vertical)
+  {
+    vertical_goal_buf = buf_id;
+    vertical_goal_line = buf.cursor.y;
+    vertical_goal_col = buf.cursor.x;
+    vertical_goal_visual = visual_goal;
+  }
 }
 
 void Editor::clamp_cursor(int buffer_id)

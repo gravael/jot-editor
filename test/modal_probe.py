@@ -179,6 +179,33 @@ def check(binary, root):
     s = run_scene(binary, config, workspace, [str(source)], b"/second")
     assert_contains(s, "Find", "second", "1/1")
 
+    # 10. Vertical cursor column consistency across empty/short lines, tabs, and '$'.
+    vert = workspace / "vertical_probe.txt"
+    vert.write_text("0123456789\n\nab\nabcdefghij\n\tfoo\n  bar\n")
+
+    # Start at col 8 (0-based, statusline 1:9), j across empty + short line -> lands at 4:9.
+    s = run_scene(binary, config, workspace, [str(vert)], b"8ljjj")
+    assert_contains(s, "NORMAL", "4:9")
+
+    # Moving back up 3 lines returns to 1:9 (exact same column).
+    s = run_scene(binary, config, workspace, [str(vert)], b"8ljjjkkk")
+    assert_contains(s, "NORMAL", "1:9")
+
+    # '$' sticks to end of every line when stepping down across shorter and longer lines.
+    s = run_scene(binary, config, workspace, [str(vert)], b"2j$j")
+    assert_contains(s, "NORMAL", "4:10")
+
+    # Tabs to spaces (default tab_size=2): line 5 "\tfoo" at 'f' (visual col 2, byte 1) -> j to line 6 "  bar" lands on 'b' (col 3).
+    s = run_scene(binary, config, workspace, [str(vert)], b"4jlj")
+    assert_contains(s, "NORMAL", "6:3")
+    # And k back up lands on 'f' (line 5 col 2).
+    s = run_scene(binary, config, workspace, [str(vert)], b"4jljk")
+    assert_contains(s, "NORMAL", "5:2")
+
+    # Visual mode j across empty + short line restores column too.
+    s = run_scene(binary, config, workspace, [str(vert)], b"8lvjjj")
+    assert_contains(s, "VISUAL", "4:9")
+
 
 def main():
     binary = Path(sys.argv[1] if len(sys.argv) > 1 else "build/apps/jot/jot").resolve()

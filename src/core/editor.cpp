@@ -323,6 +323,10 @@ void Editor::initialize_state_defaults()
   clipboard_linewise = false;
   visual_anchor = {0, 0};
   which_key_mode = "n";
+  vertical_goal_buf = -1;
+  vertical_goal_line = -1;
+  vertical_goal_col = -1;
+  vertical_goal_visual = -1;
   pane_root = -1;
   current_pane = 0;
   pane_layout_mode = PANE_LAYOUT_SINGLE;
@@ -1303,6 +1307,7 @@ void Editor::set_mode(EditorMode next)
   }
 
   mode = next;
+  vertical_goal_visual = -1;
   if (mode == EditorMode::Visual || mode == EditorMode::VisualLine)
   {
     sync_visual_selection();

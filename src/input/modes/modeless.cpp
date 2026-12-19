@@ -742,13 +742,23 @@ void Editor::handle_normal_input(int ch, bool is_ctrl, bool is_shift, bool is_al
 {
   auto &buf = get_buffer();
 
-  auto clamp_cursor_normal = [&]()
+  auto clamp_cursor_normal = [&](bool keep_goal = false)
   {
     if (buf.line_count() == 0)
       return;
     buf.cursor.y = std::clamp(buf.cursor.y, 0, (int)buf.line_count() - 1);
     buf.cursor.x = clamp_normal_col(buf.line(buf.cursor.y), buf.cursor.x);
-    buf.preferred_x = buf.cursor.x;
+    if (keep_goal)
+    {
+      vertical_goal_buf = get_pane().buffer_id;
+      vertical_goal_line = buf.cursor.y;
+      vertical_goal_col = buf.cursor.x;
+    }
+    else
+    {
+      buf.preferred_x = buf.cursor.x;
+      vertical_goal_visual = -1;
+    }
     ensure_cursor_visible();
     needs_redraw = true;
   };
@@ -1032,7 +1042,7 @@ void Editor::handle_normal_input(int ch, bool is_ctrl, bool is_shift, bool is_al
       reset_modal_pending();
       const int half = std::max(1, pane_viewport_h(get_pane()) / 2);
       move_cursor(0, half * count, false);
-      clamp_cursor_normal();
+      clamp_cursor_normal(true);
       return;
     }
     if (ch == 'u' || ch == 'U')
@@ -1040,7 +1050,7 @@ void Editor::handle_normal_input(int ch, bool is_ctrl, bool is_shift, bool is_al
       reset_modal_pending();
       const int half = std::max(1, pane_viewport_h(get_pane()) / 2);
       move_cursor(0, -half * count, false);
-      clamp_cursor_normal();
+      clamp_cursor_normal(true);
       return;
     }
     if (ch == 'a' || ch == 'A')
@@ -1792,13 +1802,13 @@ void Editor::handle_normal_input(int ch, bool is_ctrl, bool is_shift, bool is_al
   if (ch == 'j' || ch == 1009)
   {
     move_cursor(0, count, false);
-    clamp_cursor_normal();
+    clamp_cursor_normal(true);
     return;
   }
   if (ch == 'k' || ch == 1008)
   {
     move_cursor(0, -count, false);
-    clamp_cursor_normal();
+    clamp_cursor_normal(true);
     return;
   }
   if (ch == 'w' || ch == 'W')
@@ -1837,7 +1847,9 @@ void Editor::handle_normal_input(int ch, bool is_ctrl, bool is_shift, bool is_al
   if (ch == '$' || ch == 1013)
   {
     move_to_line_end(false);
-    clamp_cursor_normal();
+    buf.preferred_x = 1000000;
+    vertical_goal_visual = 1000000;
+    clamp_cursor_normal(true);
     return;
   }
   if (ch == 'G')
@@ -1884,13 +1896,13 @@ void Editor::handle_normal_input(int ch, bool is_ctrl, bool is_shift, bool is_al
   if (ch == 1015)
   {
     move_cursor(0, -10 * count, false);
-    clamp_cursor_normal();
+    clamp_cursor_normal(true);
     return;
   }
   if (ch == 1016)
   {
     move_cursor(0, 10 * count, false);
-    clamp_cursor_normal();
+    clamp_cursor_normal(true);
     return;
   }
   if ((ch == '\n' || ch == 13) && compile_buffer_focused())
@@ -1912,16 +1924,32 @@ void Editor::handle_visual_input(int ch, bool is_ctrl, bool is_shift, bool is_al
 {
   auto &buf = get_buffer();
 
-  auto finish_motion = [&]()
+  auto finish_motion = [&](bool keep_goal = false)
   {
     if (buf.line_count() == 0)
       return;
     buf.cursor.y = std::clamp(buf.cursor.y, 0, (int)buf.line_count() - 1);
     buf.cursor.x = clamp_normal_col(buf.line(buf.cursor.y), buf.cursor.x);
-    buf.preferred_x = buf.cursor.x;
+    if (keep_goal)
+    {
+      vertical_goal_buf = get_pane().buffer_id;
+      vertical_goal_line = buf.cursor.y;
+      vertical_goal_col = buf.cursor.x;
+    }
+    else
+    {
+      buf.preferred_x = buf.cursor.x;
+      vertical_goal_visual = -1;
+    }
     sync_visual_selection();
     ensure_cursor_visible();
     needs_redraw = true;
+  };
+
+  auto move_visual_vertical = [&](int dy)
+  {
+    move_cursor(0, dy, false);
+    finish_motion(true);
   };
 
   if (ch == 27)
@@ -1937,16 +1965,14 @@ void Editor::handle_visual_input(int ch, bool is_ctrl, bool is_shift, bool is_al
     {
       reset_modal_pending();
       const int half = std::max(1, pane_viewport_h(get_pane()) / 2);
-      buf.cursor.y = std::min((int)buf.line_count() - 1, buf.cursor.y + half * count);
-      finish_motion();
+      move_visual_vertical(half * count);
       return;
     }
     if (ch == 'u' || ch == 'U')
     {
       reset_modal_pending();
       const int half = std::max(1, pane_viewport_h(get_pane()) / 2);
-      buf.cursor.y = std::max(0, buf.cursor.y - half * count);
-      finish_motion();
+      move_visual_vertical(-half * count);
       return;
     }
     return;
@@ -2292,22 +2318,12 @@ void Editor::handle_visual_input(int ch, bool is_ctrl, bool is_shift, bool is_al
   }
   if (ch == 'j' || ch == 1009)
   {
-    buf.cursor.y = std::min((int)buf.line_count() - 1, buf.cursor.y + count);
-    buf.cursor.x = std::min(buf.preferred_x, (int)buf.line(buf.cursor.y).size());
-    buf.cursor.x = clamp_normal_col(buf.line(buf.cursor.y), buf.cursor.x);
-    sync_visual_selection();
-    ensure_cursor_visible();
-    needs_redraw = true;
+    move_visual_vertical(count);
     return;
   }
   if (ch == 'k' || ch == 1008)
   {
-    buf.cursor.y = std::max(0, buf.cursor.y - count);
-    buf.cursor.x = std::min(buf.preferred_x, (int)buf.line(buf.cursor.y).size());
-    buf.cursor.x = clamp_normal_col(buf.line(buf.cursor.y), buf.cursor.x);
-    sync_visual_selection();
-    ensure_cursor_visible();
-    needs_redraw = true;
+    move_visual_vertical(-count);
     return;
   }
   if (ch == 'w' || ch == 'W')
@@ -2346,7 +2362,9 @@ void Editor::handle_visual_input(int ch, bool is_ctrl, bool is_shift, bool is_al
   if (ch == '$' || ch == 1013)
   {
     buf.cursor.x = normal_last_col(buf.line(buf.cursor.y));
-    finish_motion();
+    buf.preferred_x = 1000000;
+    vertical_goal_visual = 1000000;
+    finish_motion(true);
     return;
   }
   if (ch == 'G')
@@ -2384,14 +2402,12 @@ void Editor::handle_visual_input(int ch, bool is_ctrl, bool is_shift, bool is_al
   }
   if (ch == 1015)
   {
-    buf.cursor.y = std::max(0, buf.cursor.y - 10 * count);
-    finish_motion();
+    move_visual_vertical(-10 * count);
     return;
   }
   if (ch == 1016)
   {
-    buf.cursor.y = std::min((int)buf.line_count() - 1, buf.cursor.y + 10 * count);
-    finish_motion();
+    move_visual_vertical(10 * count);
     return;
   }
   (void)is_shift;

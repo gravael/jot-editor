@@ -61,6 +61,11 @@ struct InputState
   bool clipboard_linewise = false;
   Cursor visual_anchor{0, 0};
   std::string which_key_mode = "n";
+  // Visual goal column preserved across consecutive vertical motions (j/k, arrows, page moves).
+  int vertical_goal_buf = -1;
+  int vertical_goal_line = -1;
+  int vertical_goal_col = -1;
+  int vertical_goal_visual = -1;
 };
 
 #endif
