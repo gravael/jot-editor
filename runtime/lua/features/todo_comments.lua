@@ -807,8 +807,6 @@ local function open_picked(value)
   land_pending_jump()
 end
 
-jot.keymap.set("n", "Space x t", ":Todo", "List TODO comments")
-
 jot.command("Todo", function(arg)
   local items = workspace_items(keyword_filter(arg))
   if #items == 0 then
