@@ -4,6 +4,8 @@
 #include "render/pane_edges.h"
 #include "ui/text.h"
 #include <algorithm>
+#include <cctype>
+#include <filesystem>
 
 namespace
 {
@@ -12,13 +14,13 @@ namespace
   // repeating the view label on the bar above it.
   constexpr const char *kShellSessionIcon = "\uE795";
 
-  // Cells a session row spends around the name itself: the leading pad, the
-  // glyph, the space after it and the trailing pad.
-  constexpr int kShellSessionFrameCells = 4;
+  // Cells a session row spends around the name itself: leading pad, glyph,
+  // space, trailing space + close icon.
+  constexpr int kShellSessionFrameCells = 6;
 
   // The session list only earns a column when there is a choice of shells. It is
   // capped so the terminal output retains most of the panel width.
-  constexpr int kShellListMinCells = 12;
+  constexpr int kShellListMinCells = 14;
   constexpr int kShellListMinShellCells = 24;
 
   // The gap between the two view labels, and between the action cluster and the
@@ -30,10 +32,94 @@ namespace
   enum BottomPanelAction
   {
     BOTTOM_PANEL_ACTION_NEW = 0,
+    BOTTOM_PANEL_ACTION_CLEAR,
+    BOTTOM_PANEL_ACTION_KILL,
     BOTTOM_PANEL_ACTION_ZOOM,
     BOTTOM_PANEL_ACTION_CLOSE,
     BOTTOM_PANEL_ACTION_COUNT,
   };
+
+  std::string sanitize_terminal_detail(const std::string &raw)
+  {
+    std::string out;
+    out.reserve(raw.size());
+    for (unsigned char c : raw)
+    {
+      if (c >= 32 && c != 127)
+      {
+        out.push_back((char)c);
+      }
+      else if (c == '\t')
+      {
+        out.push_back(' ');
+      }
+    }
+    while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+  }
+
+  bool find_file_location_at(const std::string &line, int byte_col, const std::string &base_dir,
+                             std::string &out_path, int &out_line, int &out_col)
+  {
+    if (byte_col < 0 || byte_col >= (int)line.size())
+      return false;
+    auto is_tok = [](unsigned char c)
+    {
+      return c > 32 && c != '"' && c != '\'' && c != '(' && c != ')' && c != '[' && c != ']'
+             && c != '<' && c != '>' && c != ',' && c != ';';
+    };
+    int s = byte_col;
+    while (s > 0 && is_tok((unsigned char)line[(size_t)(s - 1)])) s--;
+    int e = byte_col;
+    while (e < (int)line.size() && is_tok((unsigned char)line[(size_t)e])) e++;
+    if (e <= s) return false;
+
+    std::string tok = line.substr((size_t)s, (size_t)(e - s));
+    while (!tok.empty() && (tok.back() == ':' || tok.back() == '.')) tok.pop_back();
+    size_t c1 = tok.find(':');
+    if (c1 == std::string::npos || c1 == 0) return false;
+
+    std::string file_part = tok.substr(0, c1);
+    std::string rest = tok.substr(c1 + 1);
+    int parsed_line = 0;
+    int parsed_col = 1;
+    size_t c2 = rest.find(':');
+    std::string line_s = c2 == std::string::npos ? rest : rest.substr(0, c2);
+    if (line_s.empty() || !std::all_of(line_s.begin(), line_s.end(), ::isdigit))
+      return false;
+    parsed_line = std::atoi(line_s.c_str());
+    if (parsed_line <= 0) return false;
+    if (c2 != std::string::npos)
+    {
+      std::string col_s = rest.substr(c2 + 1);
+      if (!col_s.empty() && std::all_of(col_s.begin(), col_s.end(), ::isdigit))
+        parsed_col = std::max(1, std::atoi(col_s.c_str()));
+    }
+
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path p(file_part);
+    if (!p.is_absolute() && !base_dir.empty())
+    {
+      fs::path cand = fs::path(base_dir) / p;
+      if (fs::is_regular_file(cand, ec))
+      {
+        out_path = cand.lexically_normal().string();
+        out_line = parsed_line;
+        out_col = parsed_col;
+        return true;
+      }
+    }
+    if (fs::is_regular_file(p, ec))
+    {
+      out_path = fs::absolute(p, ec).lexically_normal().string();
+      out_line = parsed_line;
+      out_col = parsed_col;
+      return true;
+    }
+    return false;
+  }
 
   // The cell an action's glyph sits on, or -1 when its hit target would run into
   // the view labels. The cluster sheds actions from the inside out as it narrows.
@@ -272,6 +358,79 @@ void Editor::close_integrated_terminal(int index)
   needs_redraw = true;
 }
 
+void Editor::cycle_integrated_terminal(int delta)
+{
+  if (integrated_terminals.size() < 2)
+  {
+    set_message("Only one terminal session open", false);
+    return;
+  }
+  const int n = (int)integrated_terminals.size();
+  int next = (current_integrated_terminal + delta) % n;
+  if (next < 0)
+  {
+    next += n;
+  }
+  show_integrated_terminal = true;
+  bottom_panel_view = BOTTOM_PANEL_TERMINAL;
+  activate_integrated_terminal(next, true);
+  if (auto *active = get_integrated_terminal(next))
+  {
+    active->poll_output();
+  }
+  clear_terminal_selection();
+  set_message("Terminal: " + integrated_terminal_display_name(next), false);
+  needs_redraw = true;
+}
+
+void Editor::clear_integrated_terminal()
+{
+  IntegratedTerminal *term = get_integrated_terminal();
+  if (!term)
+  {
+    return;
+  }
+  term->clear_history();
+  clear_terminal_selection();
+  set_message("Cleared terminal", false);
+  needs_redraw = true;
+}
+
+void Editor::rename_integrated_terminal(const std::string &name)
+{
+  IntegratedTerminal *term = get_integrated_terminal();
+  if (!term)
+  {
+    set_message("No active terminal");
+    return;
+  }
+  const std::string clean = sanitize_terminal_detail(name);
+  if (clean.empty())
+  {
+    set_message("Usage: :termrename <name>");
+    return;
+  }
+  term->set_label(clean);
+  set_message("Renamed terminal to " + clean, false);
+  needs_redraw = true;
+}
+
+void Editor::adjust_integrated_terminal_height(int delta)
+{
+  if (!show_integrated_terminal || terminal_zoom_active || !ui)
+  {
+    return;
+  }
+  const int max_h = std::max(5, ui->get_height() - status_height - pane_area_top() - 5);
+  const int next = std::clamp(integrated_terminal_height + delta, 5, max_h);
+  if (next != integrated_terminal_height)
+  {
+    integrated_terminal_height = next;
+    update_pane_layout();
+    needs_redraw = true;
+  }
+}
+
 int Editor::integrated_terminal_reserved_h() const
 {
   if (!show_integrated_terminal || terminal_zoom_active)
@@ -480,6 +639,77 @@ void Editor::handle_integrated_terminal_input(int ch, bool is_ctrl, bool is_shif
     return;
   }
 
+  if (is_ctrl && is_shift && (ch == 'w' || ch == 'W'))
+  {
+    close_integrated_terminal(current_integrated_terminal);
+    return;
+  }
+
+  if (is_ctrl && is_shift && (ch == 'k' || ch == 'K'))
+  {
+    clear_integrated_terminal();
+    return;
+  }
+
+  if (is_ctrl && is_shift && (ch == 'c' || ch == 'C'))
+  {
+    if (terminal_sel_active && !terminal_sel_in_float)
+    {
+      const std::string text = terminal_selection_text();
+      if (!text.empty())
+      {
+        set_clipboard_text(text);
+        set_message("Copied " + std::to_string(text.size()) + " chars from terminal");
+        needs_redraw = true;
+      }
+    }
+    return;
+  }
+
+  if (is_ctrl && is_shift && (ch == 'v' || ch == 'V'))
+  {
+    const std::string clip = clipboard_for_paste();
+    if (!clip.empty() && term->send_text(clip))
+    {
+      needs_redraw = true;
+    }
+    return;
+  }
+
+  // Keyboard scrollback: Shift+PageUp / Shift+PageDown page through history.
+  if (is_shift && (ch == 1015 || ch == 1016) && !term->is_altscreen())
+  {
+    const int content_h = std::max(1, bottom_panel_content_h());
+    const int step = std::max(1, content_h / 2);
+    if (term->scroll_lines(ch == 1015 ? step : -step, content_h))
+    {
+      needs_redraw = true;
+    }
+    return;
+  }
+
+  // Alt+] / Alt+[ cycle terminal sessions; Alt+Up / Alt+Down resize panel.
+  if (is_alt && !is_ctrl && ch == ']')
+  {
+    cycle_integrated_terminal(1);
+    return;
+  }
+  if (is_alt && !is_ctrl && ch == '[')
+  {
+    cycle_integrated_terminal(-1);
+    return;
+  }
+  if (is_alt && !is_ctrl && ch == 1008)
+  {
+    adjust_integrated_terminal_height(2);
+    return;
+  }
+  if (is_alt && !is_ctrl && ch == 1009)
+  {
+    adjust_integrated_terminal_height(-2);
+    return;
+  }
+
   // Terminal zoom uses the same modifier family as pane zoom (Alt+Shift+Z);
   // when the terminal is focused the key reaches the shell otherwise, so it
   // is intercepted here.
@@ -489,7 +719,10 @@ void Editor::handle_integrated_terminal_input(int ch, bool is_ctrl, bool is_shif
     return;
   }
 
-  if (ch == 27)
+  // Ctrl+\ always returns focus to the editor (even inside altscreen TUIs).
+  // Plain Esc unfocuses at a shell prompt, and forwards to altscreen TUI apps.
+  const bool ctrl_backslash = ch == 28 || (is_ctrl && ch == '\\');
+  if (ctrl_backslash || (ch == 27 && !term->is_altscreen()))
   {
     activate_integrated_terminal(current_integrated_terminal, false);
     if (terminal_zoom_active)
@@ -583,20 +816,52 @@ bool Editor::open_terminal_link_at(const TerminalView &view, int x, int y)
   int start_col = 0;
   int end_col = 0;
   const std::string url = terminal_link_at(view, x, y, start_col, end_col);
-  if (url.empty())
+  if (!url.empty())
+  {
+    if (external_open::open_url(url))
+    {
+      set_message("Opening " + url);
+    }
+    else
+    {
+      set_message("No browser opener found for " + url);
+    }
+    needs_redraw = true;
+    return true;
+  }
+
+  if (!view.term || x < view.x || y < view.y || y >= view.y + view.h)
   {
     return false;
   }
-  if (external_open::open_url(url))
+  const int full_row = view.term->get_top_visible_row(view.h) + (y - view.y);
+  const std::string row_text = view.term->get_row_text_at(full_row);
+  std::string file_path;
+  int line = 1;
+  int col = 1;
+  const std::string base = !view.term->get_working_dir().empty() ? view.term->get_working_dir()
+                                                                 : root_dir;
+  if (find_file_location_at(row_text, x - view.x, base, file_path, line, col))
   {
-    set_message("Opening " + url);
+    open_file(file_path);
+    auto &buf = get_buffer();
+    const int target_y = std::clamp(line - 1, 0, std::max(0, (int)buf.line_count() - 1));
+    const int target_x = std::clamp(col - 1, 0, (int)buf.line(target_y).size());
+    buf.cursor.y = target_y;
+    buf.cursor.x = target_x;
+    activate_integrated_terminal(current_integrated_terminal, false);
+    if (show_floating_terminal)
+    {
+      hide_floating_terminal("");
+    }
+    focus_state = FOCUS_EDITOR;
+    set_message("Opened " + std::filesystem::path(file_path).filename().string() + ":"
+                    + std::to_string(line),
+                false);
+    needs_redraw = true;
+    return true;
   }
-  else
-  {
-    set_message("No browser opener found for " + url);
-  }
-  needs_redraw = true;
-  return true;
+  return false;
 }
 
 void Editor::update_terminal_link_hover(int x, int y)
@@ -800,6 +1065,13 @@ bool Editor::handle_integrated_terminal_mouse(
       return true;
     }
     const int index = bottom_panel_shell_list_at(x, y);
+    const int list_x = bottom_panel_shell_list_x();
+    const int list_w = bottom_panel_shell_list_w();
+    if (x == list_x + list_w - 1)
+    {
+      close_integrated_terminal(index);
+      return true;
+    }
     show_integrated_terminal = true;
     // A live shell is polled so its latest output is on screen the moment it
     // is selected; a session the poll finds exited closes here, and its exit
@@ -1122,7 +1394,8 @@ void Editor::render_bottom_panel_session_list()
   {
     const bool active = index == current_integrated_terminal;
     const bool focused = active && integrated_terminals[(size_t)index]->is_focused();
-    view.sessions.push_back({integrated_terminal_session_label(index), active, focused});
+    const bool alive = integrated_terminals[(size_t)index]->is_active();
+    view.sessions.push_back({integrated_terminal_session_label(index), active, focused, alive});
   }
   paint_terminal_sessions(view);
 }
@@ -1161,6 +1434,11 @@ void Editor::render_integrated_terminal()
   panel_view.rule = integrated_terminal_reserved_h() > 0 && panel_y - 1 >= topbar_height();
   panel_view.right_edge = dock_w > 0 && panel_w <= ui->get_render_width() - dock_w;
   panel_view.zoomed = terminal_zoom_active;
+  panel_view.terminal_focused =
+      bottom_panel_view == BOTTOM_PANEL_TERMINAL && term && term->is_focused();
+  panel_view.terminal_active = !term || term->is_active();
+  panel_view.scroll_offset = term ? term->get_scroll_offset() : 0;
+  panel_view.session_count = (int)integrated_terminals.size();
   const int cluster_left = bottom_panel_view_tabs_width() + 1;
   const BottomPanelView view_order[2] = {BOTTOM_PANEL_PROBLEMS, BOTTOM_PANEL_TERMINAL};
   for (int i = 0; i < 2; i++)
@@ -1177,7 +1455,7 @@ void Editor::render_integrated_terminal()
     panel_view.tabs.push_back({view_tab_x, label, active, hovered});
   }
 
-  if (bottom_panel_view == BOTTOM_PANEL_TERMINAL && bottom_panel_shell_list_w() == 0 && term)
+  if (bottom_panel_view == BOTTOM_PANEL_TERMINAL && term)
   {
     const int name_x = bottom_panel_view_tab_x(BOTTOM_PANEL_TERMINAL)
                        + ui_cell_count(bottom_panel_view_label(BOTTOM_PANEL_TERMINAL))
@@ -1187,8 +1465,31 @@ void Editor::render_integrated_terminal()
     if (name_budget >= 4)
     {
       panel_view.session_name = ui_truncate_cells_ellipsis(
-          integrated_terminal_display_name(current_integrated_terminal), name_budget);
+          integrated_terminal_display_name(current_integrated_terminal),
+          std::min(name_budget, 24));
       panel_view.session_name_x = name_x;
+      std::string detail = sanitize_terminal_detail(term->get_title());
+      if (detail.empty())
+      {
+        std::error_code ec;
+        std::filesystem::path dir = term->get_working_dir().empty()
+                                        ? std::filesystem::current_path(ec)
+                                        : std::filesystem::path(term->get_working_dir());
+        if (dir == "." || !dir.is_absolute())
+        {
+          dir = std::filesystem::absolute(dir, ec).lexically_normal();
+        }
+        std::string leaf = dir.filename().string();
+        if (leaf.empty() || leaf == "." || leaf == "..")
+        {
+          leaf = dir.parent_path().filename().string();
+        }
+        if (leaf != "." && leaf != "..")
+        {
+          detail = leaf;
+        }
+      }
+      panel_view.session_detail = detail;
     }
   }
 
@@ -1455,6 +1756,19 @@ bool Editor::handle_bottom_panel_mouse(int x, int y, bool is_click)
       {
         bottom_panel_view = BOTTOM_PANEL_TERMINAL;
         focus_state = FOCUS_EDITOR;
+      }
+      return true;
+    }
+    if (action == BOTTOM_PANEL_ACTION_CLEAR)
+    {
+      clear_integrated_terminal();
+      return true;
+    }
+    if (action == BOTTOM_PANEL_ACTION_KILL)
+    {
+      if (!integrated_terminals.empty())
+      {
+        close_integrated_terminal(current_integrated_terminal);
       }
       return true;
     }

@@ -641,6 +641,10 @@ void LuaAPI::emit_bottom_panel(const BottomPanelViewState &view)
     lua_push_int_field(L, "h", view.box.h);
     lua_push_int_field(L, "fg", view.fg);
     lua_push_int_field(L, "bg", view.bg);
+    lua_push_int_field(L, "header_bg", theme.bg_terminal_tab_inactive);
+    lua_push_int_field(L, "active_bg", theme.bg_terminal_tab_active);
+    lua_push_int_field(L, "accent", theme.fg_active_border);
+    lua_push_int_field(L, "separator", theme.fg_terminal_tab_separator);
     lua_push_int_field(L, "border", theme.fg_panel_border);
     lua_push_int_field(L, "focused", theme.fg_terminal_tab_focused);
     lua_push_int_field(L, "focused_bg", theme.bg_terminal_tab_focused);
@@ -652,8 +656,13 @@ void LuaAPI::emit_bottom_panel(const BottomPanelViewState &view)
     lua_push_bool_field(L, "rule", view.rule);
     lua_push_bool_field(L, "right_edge", view.right_edge);
     lua_push_bool_field(L, "zoomed", view.zoomed);
+    lua_push_bool_field(L, "terminal_focused", view.terminal_focused);
+    lua_push_bool_field(L, "terminal_active", view.terminal_active);
+    lua_push_int_field(L, "scroll_offset", view.scroll_offset);
+    lua_push_int_field(L, "session_count", view.session_count);
     lua_push_int_field(L, "session_name_x", view.session_name_x);
     lua_push_str_field(L, "session_name", view.session_name);
+    lua_push_str_field(L, "session_detail", view.session_detail);
 
     lua_createtable(L, view.tabs.size(), 0);
     int index = 1;
@@ -684,6 +693,8 @@ void LuaAPI::emit_bottom_panel(const BottomPanelViewState &view)
 
 void LuaAPI::emit_floating_terminal(const TerminalBox &box, int fg, int bg)
 {
+  const auto &theme = editor->theme;
+  const IntegratedTerminal *ft = editor->floating_terminal.get();
   emit_lua_ui("floating_terminal", [&](lua_State *L, int)
   {
     lua_push_int_field(L, "x", box.x);
@@ -692,8 +703,15 @@ void LuaAPI::emit_floating_terminal(const TerminalBox &box, int fg, int bg)
     lua_push_int_field(L, "h", box.h);
     lua_push_int_field(L, "fg", fg);
     lua_push_int_field(L, "bg", bg);
-    lua_push_int_field(L, "border", editor->theme.fg_panel_border);
-    lua_push_int_field(L, "focused", editor->theme.fg_terminal_tab_focused);
+    lua_push_int_field(L, "border", theme.fg_panel_border);
+    lua_push_int_field(L, "accent", theme.fg_active_border);
+    lua_push_int_field(L, "focused", theme.fg_terminal_tab_focused);
+    lua_push_int_field(L, "focused_bg", theme.bg_terminal_tab_focused);
+    lua_push_int_field(L, "inactive", theme.fg_terminal_tab_inactive);
+    lua_push_str_field(L, "title", ft ? ft->get_title() : "");
+    lua_push_int_field(L, "scroll_offset", ft ? ft->get_scroll_offset() : 0);
+    lua_push_bool_field(L, "altscreen", ft ? ft->is_altscreen() : false);
+    lua_push_bool_field(L, "is_focused", ft ? ft->is_focused() : false);
   });
 }
 
@@ -707,6 +725,9 @@ void LuaAPI::emit_terminal_sessions(const TerminalSessionListView &view)
     lua_push_int_field(L, "w", view.box.w);
     lua_push_int_field(L, "h", view.box.h);
     lua_push_int_field(L, "bg", theme.bg_terminal);
+    lua_push_int_field(L, "active_bg", theme.bg_terminal_tab_active);
+    lua_push_int_field(L, "accent", theme.fg_active_border);
+    lua_push_int_field(L, "close", theme.fg_terminal_tab_close);
     lua_push_int_field(L, "separator", theme.fg_terminal_tab_separator);
     lua_push_int_field(L, "active", theme.fg_terminal_tab_active);
     lua_push_int_field(L, "inactive", theme.fg_terminal_tab_inactive);
@@ -715,10 +736,11 @@ void LuaAPI::emit_terminal_sessions(const TerminalSessionListView &view)
     int index = 1;
     for (const auto &session : view.sessions)
     {
-      lua_createtable(L, 0, 3);
+      lua_createtable(L, 0, 4);
       lua_push_str_field(L, "label", session.label);
       lua_push_bool_field(L, "active", session.active);
       lua_push_bool_field(L, "focused", session.focused);
+      lua_push_bool_field(L, "alive", session.alive);
       lua_rawseti(L, -2, index++);
     }
     lua_setfield(L, payload, "sessions");
@@ -807,16 +829,20 @@ void LuaAPI::emit_terminal_rows(const TerminalView &view, int fg, int bg,
       lua_rawseti(L, -2, 1);
       if (!row.cells.empty())
       {
-        lua_createtable(L, row.cells.size() * 3, 0);
+        lua_createtable(L, row.cells.size() * 4, 0);
         int index = 1;
         for (const auto &cell : row.cells)
         {
           const auto colors = IntegratedTerminal::resolve_cell_colors(cell, fg, bg);
+          const int attrs = (cell.bold ? 1 : 0) | (cell.italic ? 2 : 0)
+                            | (cell.underline == 1 ? 4 : (cell.underline == 2 ? 8 : 0));
           lua_pushlstring(L, cell.ch.data(), cell.ch.size());
           lua_rawseti(L, -2, index++);
           lua_pushinteger(L, colors.fg);
           lua_rawseti(L, -2, index++);
           lua_pushinteger(L, colors.bg);
+          lua_rawseti(L, -2, index++);
+          lua_pushinteger(L, attrs);
           lua_rawseti(L, -2, index++);
         }
         lua_rawseti(L, -2, 2);

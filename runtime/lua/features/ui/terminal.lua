@@ -1,3 +1,25 @@
+local function utf8_cells(s)
+  local n = 0
+  for _ in (s or ""):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+    n = n + 1
+  end
+  return n
+end
+
+local function utf8_trunc(s, max_cells)
+  if max_cells <= 0 then return "" end
+  if utf8_cells(s) <= max_cells then return s end
+  local out = {}
+  local count = 0
+  for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+    if count >= max_cells - 1 then break end
+    out[#out + 1] = ch
+    count = count + 1
+  end
+  out[#out + 1] = "…"
+  return table.concat(out)
+end
+
 local function rows(p)
   local write = jot.screen.write
   local base = #p.rows >= p.h and p.top_row or 0
@@ -5,10 +27,7 @@ local function rows(p)
   local link = p.link
   local style = { fg = p.fg, bg = p.bg }
   if p.inactive then
-    write(p.x, p.y, ("[terminal inactive: shell failed or exited]"):sub(-p.w), style)
-    if p.h > 1 then
-      write(p.x, p.y + 1, ("[try :terminalnew or check $SHELL]"):sub(-p.w), style)
-    end
+    write(p.x, p.y, ("Terminal exited. Press any key to restart or Space t n for a new shell."):sub(1, p.w), style)
     return true
   end
 
@@ -22,20 +41,26 @@ local function rows(p)
     end
     local text, cells = row[1], row[2]
     if cells then
-      local start = math.max(0, #cells / 3 - p.w)
+      local stride = 4
+      local start = math.max(0, #cells / stride - p.w)
       local hovered = link and full_row == link.row
-      for index = start * 3 + 1, #cells, 3 do
-        local col = (index - 1) / 3
+      for index = start * stride + 1, #cells, stride do
+        local col = (index - 1) / stride
+        local attrs = cells[index + 3] or 0
         local underlined = hovered and col >= link.left and col < link.right
+        local cell_ul = (attrs % 16 >= 8) and 2 or ((attrs % 8 >= 4) and 1 or 0)
         style.fg = cells[index + 1]
         style.bg = col >= left and col < right and p.selection_bg or cells[index + 2]
-        style.underline = underlined and 1 or 0
+        style.bold = (attrs % 2) == 1
+        style.italic = (attrs % 4) >= 2
+        style.underline = underlined and 1 or cell_ul
         style.underline_fg = underlined and p.link_fg or -1
         write(p.x + col - start, y, cells[index], style)
       end
     else
       local start = math.max(0, #text - p.w)
-      style.fg, style.bg, style.underline, style.underline_fg = p.fg, p.bg, 0, -1
+      style.fg, style.bg, style.bold, style.italic, style.underline, style.underline_fg =
+        p.fg, p.bg, false, false, 0, -1
       if left < right then
         for col = start, #text - 1 do
           style.bg = col >= left and col < right and p.selection_bg or p.bg
@@ -51,30 +76,83 @@ end
 
 local function bottom_panel(p)
   local screen = jot.screen
-  local border = { fg = p.border, bg = p.bg }
+  local hbg = p.header_bg or p.bg
+  local accent = p.accent or p.focused_bg or p.active
+  local rule_fg = p.terminal_focused and accent or p.border
+  local rule_style = { fg = rule_fg, bg = p.bg }
+  local edge_style = { fg = p.border, bg = p.bg }
   local right = p.x + p.w - 1
+
   screen.fill(p.x, p.y, p.w, p.h, { fg = p.fg, bg = p.bg })
+  screen.fill(p.x, p.header_y, p.w, 1, { fg = p.fg, bg = hbg })
   if p.rule then
-    screen.fill(p.x, p.y - 1, p.w, 1, "─", border)
-    if p.right_edge then screen.write(right, p.y - 1, "┐", border) end
+    screen.fill(p.x, p.y - 1, p.w, 1, "─", rule_style)
+    if p.right_edge then screen.write(right, p.y - 1, "┐", edge_style) end
   end
-  if p.right_edge then screen.fill(right, p.y, 1, p.h, "│", border) end
+  if p.right_edge then screen.fill(right, p.y, 1, p.h, "│", edge_style) end
 
   for _, tab in ipairs(p.tabs) do
     local bright = tab.active or tab.hovered
-    screen.write(tab.x, p.header_y, tab.label, { fg = bright and p.active or p.inactive,
-      bg = p.bg, bold = bright, underline = tab.active and 1 or 0,
-      underline_fg = tab.active and p.focused or -1 })
+    screen.write(tab.x, p.header_y, tab.label, {
+      fg = bright and p.active or p.inactive,
+      bg = hbg,
+      bold = bright,
+      underline = tab.active and 1 or 0,
+      underline_fg = tab.active and accent or -1,
+    })
   end
-  screen.write(p.session_name_x, p.header_y, p.session_name,
-    { fg = p.focused, bg = p.bg, bold = true })
 
-  local glyphs = { "+", p.zoomed and "" or "", "" }
-  local colors = { p.add, p.inactive, p.close }
+  local action_left = p.x + p.w - 1
+  for _, action in ipairs(p.actions) do
+    if action.x - 1 < action_left then action_left = action.x - 1 end
+  end
+
+  if p.session_name and p.session_name ~= "" then
+    local sx = p.session_name_x
+    if sx - 2 > 0 and sx - 2 < action_left then
+      screen.write(sx - 2, p.header_y, "│", { fg = p.separator or p.border, bg = hbg })
+    end
+    local badge = "  " .. p.session_name .. " "
+    local badge_w = utf8_cells(badge)
+    if sx + badge_w <= action_left then
+      local badge_style = p.terminal_focused
+        and { fg = p.focused, bg = p.focused_bg, bold = true }
+        or { fg = p.active, bg = p.active_bg or hbg, bold = false }
+      screen.write(sx, p.header_y, badge, badge_style)
+      local cx = sx + badge_w + 1
+
+      if not p.terminal_active then
+        local tag = "exited"
+        if cx + #tag + 3 <= action_left then
+          screen.write(cx, p.header_y, "● ", { fg = p.close, bg = hbg, bold = true })
+          screen.write(cx + 2, p.header_y, tag, { fg = p.active, bg = hbg, bold = true })
+          cx = cx + #tag + 3
+        end
+      elseif (p.scroll_offset or 0) > 0 then
+        local tag = " ↑" .. tostring(p.scroll_offset) .. " "
+        local tag_w = utf8_cells(tag)
+        if cx + tag_w <= action_left then
+          screen.write(cx, p.header_y, tag, { fg = p.focused, bg = p.focused_bg, bold = true })
+          cx = cx + tag_w + 1
+        end
+      elseif p.session_detail and p.session_detail ~= "" and p.session_detail ~= p.session_name then
+        local avail = action_left - cx - 1
+        if avail >= 6 then
+          screen.write(cx, p.header_y, utf8_trunc(p.session_detail, avail), { fg = p.inactive, bg = hbg })
+        end
+      end
+    end
+  end
+
+  local glyphs = { "+", "", "", p.zoomed and "" or "", "" }
+  local colors = { p.add, p.inactive, p.inactive, p.inactive, p.close }
   for _, action in ipairs(p.actions) do
     local index = action.kind + 1
-    local style = { fg = action.hovered and p.focused or colors[index],
-      bg = action.hovered and p.focused_bg or p.bg, bold = action.hovered }
+    local style = {
+      fg = action.hovered and p.focused or colors[index],
+      bg = action.hovered and p.focused_bg or hbg,
+      bold = action.hovered,
+    }
     screen.fill(action.x - 1, p.header_y, 3, 1, style)
     screen.write(action.x, p.header_y, glyphs[index], style)
   end
@@ -83,35 +161,56 @@ end
 
 local function floating_terminal(p)
   local screen = jot.screen
-  local border = { fg = p.border, bg = p.bg }
+  local accent = p.accent or p.focused_bg or p.fg
+  local border_fg = p.is_focused and accent or p.border
+  local border = { fg = border_fg, bg = p.bg }
   local right, bottom = p.x + p.w - 1, p.y + p.h - 1
   screen.fill(p.x, p.y, p.w, p.h, { fg = p.fg, bg = p.bg })
   screen.fill(p.x, p.y, p.w, 1, "─", border)
   screen.fill(p.x, bottom, p.w, 1, "─", border)
   screen.fill(p.x, p.y + 1, 1, p.h - 2, "│", border)
   screen.fill(right, p.y + 1, 1, p.h - 2, "│", border)
-  screen.write(p.x, p.y, "┌", border)
-  screen.write(p.x, bottom, "└", border)
+  screen.write(p.x, p.y, "╭", border)
+  screen.write(p.x, bottom, "╰", border)
   if p.w > 1 then
-    screen.write(right, p.y, "┐", border)
-    screen.write(right, bottom, "┘", border)
+    screen.write(right, p.y, "╮", border)
+    screen.write(right, bottom, "╯", border)
   end
-  if p.w > 4 then
-    screen.write(p.x + 2, p.y, (" Floating terminal "):sub(1, p.w - 4),
-      { fg = p.focused, bg = p.bg, bold = true })
+  if p.w > 8 then
+    local raw_title = (p.title and p.title ~= "") and p.title or "Floating terminal"
+    local pill = "  " .. utf8_trunc(raw_title, math.max(1, p.w - 10)) .. " "
+    screen.write(p.x + 2, p.y, pill, { fg = p.focused, bg = p.focused_bg, bold = true })
+  end
+  if (p.scroll_offset or 0) > 0 and p.w > 24 then
+    local tag = " ↑" .. tostring(p.scroll_offset) .. " "
+    local tag_w = utf8_cells(tag)
+    screen.write(right - tag_w - 1, p.y, tag, { fg = p.focused, bg = p.focused_bg, bold = true })
+  end
+  if p.w >= 26 then
+    local hint = p.altscreen and " Ctrl+\\ hide " or " Esc hide "
+    screen.write(right - #hint - 1, bottom, hint, { fg = p.inactive or p.border, bg = p.bg })
   end
   return true
 end
 
 local function sessions(p)
   local screen = jot.screen
+  local accent = p.accent or p.active
+  local active_bg = p.active_bg or p.bg
   screen.fill(p.x - 1, p.y, 1, p.h, "│", { fg = p.separator, bg = p.bg })
   for i, session in ipairs(p.sessions) do
-    local fg = session.focused and p.focused or (session.active and p.active or p.inactive)
-    local label = session.focused and ("▏" .. session.label:sub(2)) or session.label
     local y = p.y + i - 1
-    screen.fill(p.x, y, p.w, 1, { fg = fg, bg = p.bg })
-    screen.write(p.x, y, label, { fg = fg, bg = p.bg, bold = session.active })
+    local row_bg = session.focused and active_bg or p.bg
+    local fg = session.active and p.active or p.inactive
+    screen.fill(p.x, y, p.w, 1, { fg = fg, bg = row_bg })
+    if session.focused then
+      screen.write(p.x, y, "▏", { fg = accent, bg = row_bg, bold = true })
+      screen.write(p.x + 1, y, session.label:sub(2), { fg = fg, bg = row_bg, bold = true })
+    else
+      screen.write(p.x, y, session.label, { fg = fg, bg = row_bg, bold = session.active })
+    end
+    local close_fg = (not session.alive or session.active) and p.close or p.inactive
+    screen.write(p.x + p.w - 1, y, "×", { fg = close_fg, bg = row_bg })
   end
   return true
 end

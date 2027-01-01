@@ -102,9 +102,14 @@ struct BottomPanelViewState
   bool rule;
   bool right_edge;
   bool zoomed;
+  bool terminal_focused = false;
+  bool terminal_active = true;
+  int scroll_offset = 0;
+  int session_count = 0;
   std::vector<Tab> tabs;
   std::vector<Action> actions;
   std::string session_name;
+  std::string session_detail;
   int session_name_x = 0;
 };
 
@@ -115,6 +120,7 @@ struct TerminalSessionListView
     std::string label;
     bool active;
     bool focused;
+    bool alive = true;
   };
   TerminalBox box;
   std::vector<Session> sessions;
