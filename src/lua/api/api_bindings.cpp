@@ -1118,6 +1118,16 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/stats.lua", "Stats");
   // Markdown table formatter and URL opener (features/markdown_tools.lua).
   jot_lua::load_bundled_lua_file(L, "features/markdown_tools.lua", "MarkdownTools");
+  // Language-aware debug print inserter and cleaner (features/debug_print.lua).
+  jot_lua::load_bundled_lua_file(L, "features/debug_print.lua", "DebugPrint");
+  // Unimpaired-style bracket motions (features/unimpaired.lua).
+  jot_lua::load_bundled_lua_file(L, "features/unimpaired.lua", "Unimpaired");
+  // Fast buffer flip, save-all, and close-others (features/quick_buf.lua).
+  jot_lua::load_bundled_lua_file(L, "features/quick_buf.lua", "QuickBuf");
+  // Docstring and comment stub generator (features/docgen.lua).
+  jot_lua::load_bundled_lua_file(L, "features/docgen.lua", "DocGen");
+  // Quick test runner float (features/quick_test.lua).
+  jot_lua::load_bundled_lua_file(L, "features/quick_test.lua", "QuickTest");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
