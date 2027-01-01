@@ -69,6 +69,14 @@ void Editor::macro_note_key(int ch, bool is_ctrl, bool is_shift, bool is_alt, in
     macro_skip_next_key = true;
     return;
   }
+  // Normal-mode 'q' stops Lua modal macro recording (features/macro.lua); do
+  // not append the stop keystroke into the register.
+  if (mode == EditorMode::Normal && focus_state == FOCUS_EDITOR && !show_command_palette
+      && !search.visible() && !show_minibuffer && !show_quick_pick && !is_ctrl && !is_alt
+      && !is_shift && (ch == 'q' || original_ch == 'q'))
+  {
+    return;
+  }
   macro_registers[macro_register].push_back(MacroKey{ch, is_ctrl, is_shift, is_alt});
 }
 
