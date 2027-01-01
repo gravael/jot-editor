@@ -642,7 +642,7 @@ bool LuaAPI::load_ui_kit_runtime(lua_State *L)
         "sidebar", "winbar",
         "bottom_panel", "floating_terminal", "terminal_sessions", "problems",
         "pane_border", "resize_guide", "menu_bar",
-        "viewport_text", "viewport_selection", "fold_suffix",
+        "viewport_text", "viewport_selection", "fold_suffix", "which_key",
     };
     if (ok && std::all_of(std::begin(required_surfaces), std::end(required_surfaces),
                          [&](const char *name) { return candidate.count(name); }))

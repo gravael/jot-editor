@@ -110,6 +110,7 @@ bool LuaAPI::compose_frame(bool redraw)
       {"context_menu", draw_frame_component<&Editor::render_context_menu>},
       {"winbar_menu", draw_frame_component<&Editor::render_winbar_menu>},
       {"popup", draw_frame_component<&Editor::render_popup>},
+      {"which_key", draw_frame_component<&Editor::render_which_key>},
       {"floating_terminal", draw_frame_component<&Editor::render_floating_terminal>},
       {"minibuffer", draw_frame_component<&Editor::render_minibuffer>},
       {"buffer_cursor", draw_frame_component<&Editor::place_buffer_cursor>},
@@ -152,6 +153,7 @@ bool LuaAPI::compose_frame(bool redraw)
   lua_push_bool_field(L, "telescope_query_focused", editor->telescope.focus() == TelescopeFocus::Query);
   lua_push_bool_field(L, "popup", editor->popup.visible);
   lua_push_bool_field(L, "popup_modal", editor->popup.presentation == POPUP_MODAL);
+  lua_push_bool_field(L, "which_key", editor->show_which_key);
   lua_push_bool_field(L, "minibuffer", editor->show_minibuffer);
   lua_push_bool_field(L, "settings", editor->show_settings_menu);
   lua_push_bool_field(L, "palette", editor->show_command_palette);
@@ -1380,6 +1382,49 @@ bool LuaAPI::emit_popup(const PopupView &view)
                          lua_rawseti(L, arr, (lua_Integer)i + 1);
                        }
                        lua_setfield(L, t, "lines");
+                       push_ui_colors(L, t);
+                     });
+}
+
+bool LuaAPI::emit_which_key(const std::vector<std::string> &path,
+                            const std::string &title,
+                            const std::vector<PluginKeymapChild> &children,
+                            int selected,
+                            int count)
+{
+  return emit_lua_ui("which_key",
+                     [&](lua_State *L, int t)
+                     {
+                       const int sw = (editor && editor->ui) ? editor->ui->get_render_width() : 80;
+                       const int sh = (editor && editor->ui) ? editor->ui->get_height() : 24;
+                       const int sth = editor ? editor->status_height : 1;
+                       lua_set_str_field(L, t, "title", title);
+                       lua_set_int_field(L, t, "selected", selected);
+                       lua_set_int_field(L, t, "count", count);
+                       lua_set_int_field(L, t, "screen_w", sw);
+                       lua_set_int_field(L, t, "screen_h", sh);
+                       lua_set_int_field(L, t, "status_h", sth);
+                       lua_newtable(L);
+                       const int parr = lua_gettop(L);
+                       for (size_t i = 0; i < path.size(); i++)
+                       {
+                         lua_pushlstring(L, path[i].data(), path[i].size());
+                         lua_rawseti(L, parr, (lua_Integer)i + 1);
+                       }
+                       lua_setfield(L, t, "path");
+                       lua_newtable(L);
+                       const int arr = lua_gettop(L);
+                       for (size_t i = 0; i < children.size(); i++)
+                       {
+                         lua_newtable(L);
+                         const int item = lua_gettop(L);
+                         lua_set_str_field(L, item, "key", children[i].key);
+                         lua_set_str_field(L, item, "detail", children[i].detail);
+                         lua_pushboolean(L, children[i].group ? 1 : 0);
+                         lua_setfield(L, item, "group");
+                         lua_rawseti(L, arr, (lua_Integer)i + 1);
+                       }
+                       lua_setfield(L, t, "items");
                        push_ui_colors(L, t);
                      });
 }

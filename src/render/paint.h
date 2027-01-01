@@ -242,6 +242,7 @@ void render_quick_pick();
 // panel above the status line, which was more distraction than help.
 void open_which_key(const std::string &chord);
 void close_which_key();
+void render_which_key();
 // Runs the command a finished sequence resolved to, with the count (if any) the
 // walk collected left where the command reads it.
 void run_which_key_leaf(const std::string &path);

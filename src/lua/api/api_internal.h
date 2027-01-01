@@ -385,6 +385,7 @@ namespace jot_lua
         "features/ui/tabs.lua",
         "features/ui/auxiliary.lua",
         "features/ui/terminal.lua",
+        "features/ui/which_key.lua",
   };
 
   inline bool load_ui_kit_modules(lua_State *L, bool embedded_only = false)

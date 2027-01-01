@@ -63,6 +63,38 @@ void Editor::close_which_key()
   which_key_count = 0;
 }
 
+void Editor::render_which_key()
+{
+  if (!show_which_key || !lua_api || !ui || which_key_path.empty())
+  {
+    return;
+  }
+  std::string path;
+  for (size_t i = 0; i < which_key_path.size(); i++)
+  {
+    if (i > 0)
+      path += ' ';
+    path += which_key_path[i];
+  }
+  const std::string mode_tag = which_key_mode.empty() ? std::string("n") : which_key_mode;
+  auto children = lua_api->plugin_keymap_children(path, mode_tag);
+  if (children.empty())
+  {
+    return;
+  }
+  for (auto &child : children)
+  {
+    if (child.group)
+    {
+      const std::string gt = lua_api->plugin_keymap_group_title(path + " " + child.key, mode_tag);
+      if (!gt.empty())
+        child.detail = gt;
+    }
+  }
+  const std::string title = lua_api->plugin_keymap_group_title(path, mode_tag);
+  lua_api->emit_which_key(which_key_path, title, children, which_key_selected, which_key_count);
+}
+
 // Ends the sequence and runs the chord it resolved to. The count outlives
 // close_which_key -- it is the argument the command reads (action_count) -- and
 // is cleared once the command has run, so the next one starts from nothing.

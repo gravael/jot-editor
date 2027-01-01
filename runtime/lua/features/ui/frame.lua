@@ -4,7 +4,7 @@ local function place_cursor(p)
   elseif p.minibuffer then draw.minibuffer_cursor()
   elseif p.settings and not p.redraw then draw.settings_cursor()
   elseif (p.redraw and p.popup and p.popup_modal) or p.menu_dropdown or p.context_menu
-      or p.quick_pick or p.tree_sitter_status or p.lsp_status then draw.hide_cursor()
+      or p.quick_pick or p.tree_sitter_status or p.lsp_status or p.which_key then draw.hide_cursor()
   elseif p.settings then draw.settings_cursor()
   elseif p.palette then draw.palette_cursor()
   elseif p.search then draw.search_cursor()
@@ -90,6 +90,7 @@ local function compose(p)
   draw.floats()
   draw.floating_terminal()
   draw.minibuffer()
+  if p.which_key then draw.which_key() end
   place_cursor(p)
   return true
 end

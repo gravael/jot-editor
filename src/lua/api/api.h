@@ -355,6 +355,11 @@ public:
   bool emit_quick_pick(const QuickPickView &view);
   bool emit_settings(const SettingsView &view);
   bool emit_popup(const PopupView &view);
+  bool emit_which_key(const std::vector<std::string> &path,
+                      const std::string &title,
+                      const std::vector<PluginKeymapChild> &children,
+                      int selected,
+                      int count);
   bool emit_prompt(const std::string &name, const PromptView &view);
   bool emit_tree_sitter_status(const TsStatusView &view);
   bool emit_lsp_status(const TsStatusView &view);

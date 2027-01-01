@@ -41,6 +41,7 @@ local viewport = require("jot_ui.viewport")
 local tabs = require("jot_ui.tabs")
 local auxiliary = require("jot_ui.auxiliary")
 local terminal = require("jot_ui.terminal")
+local which_key = require("jot_ui.which_key")
 
 jot.ui.handler("frame", frame.compose)
 jot.ui.handler("split_panes", frame.split_panes)
@@ -65,6 +66,7 @@ jot.ui.handler("command_palette", command_palette.command_palette)
 jot.ui.handler("quick_pick", quick_pick.quick_pick)
 jot.ui.handler("settings", settings.settings)
 jot.ui.handler("popup", popup.popup)
+jot.ui.handler("which_key", which_key.which_key)
 jot.ui.handler("hover_popup", popup.hover_popup)
 jot.ui.handler("save_prompt", popup.save_prompt)
 jot.ui.handler("quit_prompt", popup.quit_prompt)
@@ -104,6 +106,7 @@ return {
   quick_pick = quick_pick.quick_pick,
   settings = settings.settings,
   popup = popup.popup,
+  which_key = which_key.which_key,
   save_prompt = popup.save_prompt,
   quit_prompt = popup.quit_prompt,
   rename_prompt = popup.rename_prompt,
