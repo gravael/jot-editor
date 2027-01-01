@@ -1037,6 +1037,8 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/harpoon.lua", "Harpoon");
   // Flash jump (features/flash.lua): 1-key visible match jump in Normal/Visual.
   jot_lua::load_bundled_lua_file(L, "features/flash.lua", "Flash");
+  // Surround (features/surround.lua): add/delete/change pairs and tags.
+  jot_lua::load_bundled_lua_file(L, "features/surround.lua", "Surround");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
