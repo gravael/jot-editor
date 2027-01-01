@@ -325,46 +325,54 @@ void LuaAPI::screen_redraw()
 
 void LuaAPI::set_paint_hook(lua_State *L, int fn_index)
 {
-  if (paint_hook_ref_ >= 0)
-  {
-    luaL_unref(L, LUA_REGISTRYINDEX, paint_hook_ref_);
-    paint_hook_ref_ = LUA_NOREF;
-  }
   if (lua_isnoneornil(L, fn_index))
   {
+    for (int ref : paint_hook_refs_)
+    {
+      if (ref >= 0)
+      {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+      }
+    }
+    paint_hook_refs_.clear();
     screen_redraw(); // the cells it painted go away with the next frame
     return;
   }
   luaL_checktype(L, fn_index, LUA_TFUNCTION);
   lua_pushvalue(L, fn_index);
-  paint_hook_ref_ = luaL_ref(L, LUA_REGISTRYINDEX);
+  paint_hook_refs_.push_back(luaL_ref(L, LUA_REGISTRYINDEX));
 }
 
 bool LuaAPI::run_paint_hook()
 {
-  if (paint_hook_ref_ < 0 || !lua_state || !editor)
+  if (paint_hook_refs_.empty() || !lua_state || !editor)
     return false;
   lua_State *L = static_cast<lua_State *>(lua_state);
   const int top = lua_gettop(L);
-  lua_rawgeti(L, LUA_REGISTRYINDEX, paint_hook_ref_);
-  lua_pushinteger(L, editor->ui && editor->ui->has_grid() ? editor->ui->get_width() : 0);
-  lua_pushinteger(L, editor->ui && editor->ui->has_grid() ? editor->ui->get_height() : 0);
-  const int want_next_frame = lua_pcall(L, 2, 1, 0);
+  const int w = editor->ui && editor->ui->has_grid() ? editor->ui->get_width() : 0;
+  const int h = editor->ui && editor->ui->has_grid() ? editor->ui->get_height() : 0;
   bool again = false;
-  if (want_next_frame != LUA_OK)
+  for (size_t i = 0; i < paint_hook_refs_.size();)
   {
-    std::cerr << "Lua paint hook error: " << lua_tostring(L, -1) << "\n";
-    // A painter that throws on every frame would flood the log and paint
-    // nothing: drop it, the way a broken autocmd is reported once. The script
-    // re-registers it if it wants another try.
-    luaL_unref(L, LUA_REGISTRYINDEX, paint_hook_ref_);
-    paint_hook_ref_ = LUA_NOREF;
+    const int ref = paint_hook_refs_[i];
+    lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+    lua_pushinteger(L, w);
+    lua_pushinteger(L, h);
+    if (lua_pcall(L, 2, 1, 0) != LUA_OK)
+    {
+      std::cerr << "Lua paint hook error: " << lua_tostring(L, -1) << "\n";
+      luaL_unref(L, LUA_REGISTRYINDEX, ref);
+      paint_hook_refs_.erase(paint_hook_refs_.begin() + (ptrdiff_t)i);
+      lua_settop(L, top);
+      continue;
+    }
+    if (lua_toboolean(L, -1) != 0)
+    {
+      again = true;
+    }
+    lua_settop(L, top);
+    i++;
   }
-  else
-  {
-    again = lua_toboolean(L, -1) != 0;
-  }
-  lua_settop(L, top);
   return again;
 }
 
@@ -611,7 +619,14 @@ void LuaAPI::clear_raw_hooks()
   lua_State *L = static_cast<lua_State *>(lua_state);
   if (L)
   {
-    for (int *ref : {&paint_hook_ref_, &raw_key_ref_, &raw_mouse_ref_})
+    for (int ref : paint_hook_refs_)
+    {
+      if (ref >= 0)
+      {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+      }
+    }
+    for (int *ref : {&raw_key_ref_, &raw_mouse_ref_})
     {
       if (*ref >= 0)
       {
@@ -630,7 +645,7 @@ void LuaAPI::clear_raw_hooks()
     }
   }
   input_modes_.clear();
-  paint_hook_ref_ = LUA_NOREF;
+  paint_hook_refs_.clear();
   raw_key_ref_ = LUA_NOREF;
   raw_mouse_ref_ = LUA_NOREF;
 }

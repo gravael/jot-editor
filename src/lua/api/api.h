@@ -81,7 +81,7 @@ private:
   // Registry refs (LUA_NOREF when unset) of the raw layer's callbacks: the
   // jot.screen painter and the jot.input key / mouse hooks (api_screen.cpp).
   // Dropped on plugin reload and on shutdown with the rest of the runtime.
-  int paint_hook_ref_ = -2;
+  std::vector<int> paint_hook_refs_;
   int raw_key_ref_ = -2;
   int raw_mouse_ref_ = -2;
   // One entry of the jot.input mode stack (api_screen.cpp): the handle
@@ -910,7 +910,7 @@ public:
   bool run_paint_hook();
   bool has_paint_hook() const
   {
-    return paint_hook_ref_ >= 0;
+    return !paint_hook_refs_.empty();
   }
   // jot.screen.redraw: queue a repaint (the same call a timer uses to drive an
   // animation).
