@@ -1051,6 +1051,8 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/ts_context.lua", "TsContext");
   // Floating scratchpad & code runner (features/scratch.lua).
   jot_lua::load_bundled_lua_file(L, "features/scratch.lua", "Scratch");
+  // Trouble panel (features/trouble.lua): unified diagnostics/symbols/TODOs dock.
+  jot_lua::load_bundled_lua_file(L, "features/trouble.lua", "Trouble");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
