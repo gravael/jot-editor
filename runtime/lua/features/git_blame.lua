@@ -166,6 +166,7 @@ local function paint_label(buf, row, key, entry)
     width = 0,
     virt_text = virt_bg and (label .. " ") or label,
     virt_fg = virt_fg,
+    focused_only = true,
     priority = PRIORITY,
   }
   if virt_bg then
