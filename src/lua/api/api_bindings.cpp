@@ -1098,6 +1098,14 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/text_tools.lua", "TextTools");
   // Inline expression evaluator and calculator float (features/calc.lua).
   jot_lua::load_bundled_lua_file(L, "features/calc.lua", "Calc");
+  // File and path copy/duplicate actions (features/file_ops.lua).
+  jot_lua::load_bundled_lua_file(L, "features/file_ops.lua", "FileOps");
+  // Smart word, operator, and checkbox toggle (features/dial.lua).
+  jot_lua::load_bundled_lua_file(L, "features/dial.lua", "Dial");
+  // Git branch fuzzy switcher (features/git_branches.lua).
+  jot_lua::load_bundled_lua_file(L, "features/git_branches.lua", "GitBranches");
+  // Whitespace trim, retab, and trailing highlights (features/whitespace.lua).
+  jot_lua::load_bundled_lua_file(L, "features/whitespace.lua", "Whitespace");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
