@@ -314,9 +314,15 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   // inside its typing hold (word_highlight_withheld) resolves to no needle at
   // all: the whole walk below then sees an empty needle and pays nothing for
   // the occurrence scan the hold is suppressing.
+  const IntegratedTerminal *active_term = get_integrated_terminal();
+  const bool pane_focused =
+      pane.active && focus_state == FOCUS_EDITOR && !show_floating_terminal
+      && !(show_integrated_terminal && active_term && active_term->is_focused())
+      && !show_command_palette && !show_settings_menu && !show_quick_pick
+      && !telescope.is_active() && !search.visible() && !show_home_menu;
   const bool word_highlight_on = config.get_bool("word_highlight", true);
   WordHighlightNeedle word_needle = WordHighlightNeedle{};
-  if (word_highlight_on && pane.active && !word_highlight_withheld(buf))
+  if (word_highlight_on && pane_focused && !word_highlight_withheld(buf))
   {
     word_needle = word_highlight_needle(buf);
   }
@@ -353,14 +359,8 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   viewport.content_width = w;
   viewport.gutter_width = line_num_width;
   viewport.relative_numbers = relative_line_numbers;
-  viewport.highlight_cursor_line = highlight_cursor_line && pane.active;
+  viewport.highlight_cursor_line = highlight_cursor_line && pane_focused;
   viewport.cursor_line = buf.cursor.y;
-  const IntegratedTerminal *active_term = get_integrated_terminal();
-  const bool pane_focused =
-      pane.active && focus_state == FOCUS_EDITOR && !show_floating_terminal
-      && !(show_integrated_terminal && active_term && active_term->is_focused())
-      && !show_command_palette && !show_settings_menu && !show_quick_pick
-      && !telescope.is_active() && !search.visible() && !show_home_menu;
   ActiveBracketGuide bracket_guide = build_active_bracket_guide(buf, tab_size);
 
   refresh_folds(buf);
