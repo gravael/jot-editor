@@ -1,4 +1,6 @@
 #include "terminal/integrated.h"
+#include "ui/terminal.h"
+#include "ui/xterm_palette.h"
 
 #include <algorithm>
 #include <cctype>
@@ -83,17 +85,7 @@ namespace
     const int r = rgb.rgb.red;
     const int g = rgb.rgb.green;
     const int b = rgb.rgb.blue;
-    if (r == g && g == b)
-    {
-      if (r < 8)
-        return 16;
-      if (r > 248)
-        return 231;
-      return std::clamp(232 + ((r - 8) * 24) / 247, 232, 255);
-    }
-
-    auto cube = [](int v) { return std::clamp((v * 5 + 127) / 255, 0, 5); };
-    return 16 + 36 * cube(r) + 6 * cube(g) + cube(b);
+    return jot_ui::exact_color_id((unsigned char)r, (unsigned char)g, (unsigned char)b);
   }
 
   IntegratedTerminal::StyledCell styled_from_vterm_cell(const VTermScreen *screen,
@@ -103,7 +95,11 @@ namespace
     bool bg_default = VTERM_COLOR_IS_DEFAULT_BG(&cell.bg);
     int fg = color_to_index(screen, cell.fg, 7);
     int bg = color_to_index(screen, cell.bg, 0);
-    return {cell_text(cell), fg, bg, fg_default, bg_default, cell.attrs.reverse != 0};
+    int ul = cell.attrs.underline == VTERM_UNDERLINE_CURLY
+                 ? 2
+                 : (cell.attrs.underline != VTERM_UNDERLINE_OFF ? 1 : 0);
+    return {cell_text(cell), fg, bg, fg_default, bg_default,
+            cell.attrs.reverse != 0, cell.attrs.bold != 0, cell.attrs.italic != 0, ul};
   }
 
   std::string row_text(const std::vector<IntegratedTerminal::StyledCell> &cells)
@@ -132,8 +128,22 @@ namespace
   {
     return 1;
   }
-  int screen_settermprop(VTermProp, VTermValue *, void *)
+  int screen_settermprop(VTermProp prop, VTermValue *val, void *user)
   {
+    auto *term = static_cast<IntegratedTerminal *>(user);
+    if (!term || !val)
+    {
+      return 1;
+    }
+    if (prop == VTERM_PROP_ALTSCREEN)
+    {
+      term->set_altscreen_state(val->boolean != 0);
+    }
+    else if (prop == VTERM_PROP_TITLE && val->string.str)
+    {
+      term->append_term_title_fragment(
+          val->string.str, val->string.len, val->string.initial, val->string.final);
+    }
     return 1;
   }
   int screen_bell(void *)
@@ -153,7 +163,7 @@ namespace
     auto *term = static_cast<IntegratedTerminal *>(user);
     if (term)
     {
-      term->reset_scroll();
+      term->clear_scrollback();
     }
     return 1;
   }
@@ -162,9 +172,9 @@ namespace
 
 IntegratedTerminal::IntegratedTerminal()
     : session_(make_terminal_session()), master_fd(-1), child_pid(-1), active(false),
-      focused(false), label(""), vterm(nullptr), screen(nullptr), rows(kDefaultRows),
-      cols(kDefaultCols), cursor_row(0), cursor_col(0), cursor_position_valid(false),
-      scroll_offset(0)
+      focused(false), label(""), altscreen(false), vterm(nullptr), screen(nullptr),
+      rows(kDefaultRows), cols(kDefaultCols), cursor_row(0), cursor_col(0),
+      cursor_position_valid(false), scroll_offset(0)
 {
 }
 
@@ -251,6 +261,9 @@ void IntegratedTerminal::destroy_vterm()
   pending_input.clear();
   scrollback.clear();
   scroll_offset = 0;
+  altscreen = false;
+  term_title.clear();
+  term_title_buf.clear();
 }
 
 void IntegratedTerminal::feed_output_for_test(const std::string &bytes)
@@ -507,6 +520,12 @@ bool IntegratedTerminal::send_key(int ch, bool is_ctrl, bool is_shift, bool is_a
   case 1013:
     vterm_keyboard_key(vterm, VTERM_KEY_END, mod);
     break;
+  case 1015:
+    vterm_keyboard_key(vterm, VTERM_KEY_PAGEUP, mod);
+    break;
+  case 1016:
+    vterm_keyboard_key(vterm, VTERM_KEY_PAGEDOWN, mod);
+    break;
   case 1017:
     vterm_keyboard_key(vterm, VTERM_KEY_TAB, VTERM_MOD_SHIFT);
     break;
@@ -524,7 +543,19 @@ bool IntegratedTerminal::send_key(int ch, bool is_ctrl, bool is_shift, bool is_a
   case '\t':
     vterm_keyboard_key(vterm, VTERM_KEY_TAB, mod);
     break;
+  case 27:
+    vterm_keyboard_key(vterm, VTERM_KEY_ESCAPE, mod);
+    break;
   default:
+    if ((ch & KeyCode::FunctionMarker) != 0)
+    {
+      const int fn = ch & 0xFF;
+      if (fn >= 1 && fn <= 24)
+      {
+        vterm_keyboard_key(vterm, (VTermKey)(VTERM_KEY_FUNCTION_0 + fn), mod);
+        break;
+      }
+    }
     handled = false;
     break;
   }
@@ -585,6 +616,43 @@ bool IntegratedTerminal::scroll_lines(int delta, int visible_rows)
 void IntegratedTerminal::reset_scroll()
 {
   scroll_offset = 0;
+}
+
+void IntegratedTerminal::clear_scrollback()
+{
+  scrollback.clear();
+  scroll_offset = 0;
+}
+
+void IntegratedTerminal::clear_history()
+{
+  scrollback.clear();
+  scroll_offset = 0;
+  if (active && session_)
+  {
+    const char form_feed = '\x0c';
+    queue_input(&form_feed, 1);
+  }
+}
+
+void IntegratedTerminal::append_term_title_fragment(
+    const char *str, size_t len, bool initial, bool final_frag)
+{
+  if (initial)
+  {
+    term_title_buf.clear();
+  }
+  if (str && len > 0)
+  {
+    // Cap length so pathological OSC sequences cannot grow unbounded.
+    const size_t room = term_title_buf.size() < 256 ? 256 - term_title_buf.size() : 0;
+    term_title_buf.append(str, std::min(len, room));
+  }
+  if (final_frag)
+  {
+    term_title = term_title_buf;
+    term_title_buf.clear();
+  }
 }
 
 int IntegratedTerminal::get_total_rows() const

@@ -23,6 +23,9 @@ public:
     bool fg_default = false;
     bool bg_default = false;
     bool reverse = false;
+    bool bold = false;
+    bool italic = false;
+    int underline = 0;
   };
 
   struct ResolvedCellColors
@@ -44,6 +47,9 @@ private:
   bool active;
   bool focused;
   std::string label;
+  std::string term_title;
+  std::string term_title_buf;
+  bool altscreen;
   // The directory this terminal's shell was started in. A reopen after the
   // shell exited comes back here (open_shell with no cwd), so a terminal that
   // was opened for a task keeps that task's directory instead of following the
@@ -78,12 +84,10 @@ public:
   static ResolvedCellColors
   resolve_cell_colors(const StyledCell &cell, int default_fg, int default_bg)
   {
-    // A cell's own colour comes out of vterm and is always a 0-255 palette
-    // index; the shell's default colours come from the theme and may be exact
-    // 24-bit values. Only the cell-derived side is clamped -- clamping both
-    // (as this used to) flattened a hex Terminal colour onto index 255.
-    ResolvedCellColors colors{cell.fg_default ? default_fg : std::clamp(cell.fg, 0, 255),
-                              cell.bg_default ? default_bg : std::clamp(cell.bg, 0, 255)};
+    // Both theme defaults and vterm truecolor cells can carry interned 24-bit
+    // ids (>= 256); keep non-negative ids verbatim instead of clamping to 255.
+    ResolvedCellColors colors{cell.fg_default ? default_fg : std::max(0, cell.fg),
+                              cell.bg_default ? default_bg : std::max(0, cell.bg)};
     if (cell.reverse)
     {
       std::swap(colors.fg, colors.bg);
@@ -99,6 +103,10 @@ public:
   bool send_text(const std::string &text);
   bool scroll_lines(int delta, int visible_rows);
   void reset_scroll();
+  void clear_scrollback();
+  void clear_history();
+  void set_altscreen_state(bool value) { altscreen = value; }
+  void append_term_title_fragment(const char *str, size_t len, bool initial, bool final_frag);
 
   bool is_active() const
   {
@@ -132,6 +140,22 @@ public:
   void set_label(const std::string &value)
   {
     label = value;
+  }
+  const std::string &get_title() const
+  {
+    return term_title;
+  }
+  bool is_altscreen() const
+  {
+    return altscreen;
+  }
+  const std::string &get_working_dir() const
+  {
+    return working_dir;
+  }
+  int get_scrollback_size() const
+  {
+    return (int)scrollback.size();
   }
   const std::string &get_current_line() const
   {
