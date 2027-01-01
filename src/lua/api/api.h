@@ -190,6 +190,8 @@ private:
   // flush_deferred_treesitter_queries); makes the load idempotent so the
   // event-loop poller can call it without re-queueing compile jobs.
   bool treesitter_queries_flushed_ = false;
+  bool lsp_installer_loaded_ = false;
+  bool ensure_lsp_installer();
 
 public:
   int next_scratch_buffer = 1;

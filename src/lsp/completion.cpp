@@ -1046,6 +1046,14 @@ void Editor::request_lsp_completion(bool manual, char trigger_character)
     {
       return;
     }
+    // Already requested completion for this word anchor: local filtering narrows
+    // the active list without resending full-buffer didChange + completion RPCs
+    // on every keystroke of the same identifier.
+    if (!punctuation_trigger && lsp_completion_filepath == buf.filepath
+        && lsp_completion_replace_start == current_completion_start(buf))
+    {
+      return;
+    }
   }
 
   bool has_builtin_html = false;

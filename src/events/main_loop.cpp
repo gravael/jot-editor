@@ -200,19 +200,133 @@ void Editor::run()
 
     stdin_flags = fcntl(stdin_fd, F_GETFL, 0);
     fcntl(stdin_fd, F_SETFL, stdin_flags | O_NONBLOCK);
+  }
+#endif
 
+  // GUI frontend: SDL drives input through a high-frequency pump (input-
+  // to-paint latency is a few ms; the vsync'd swap paces presentation).
+#ifdef JOT_GUI
+  if (gui_mode)
+  {
+    event_loop_.set_timer(4, true, [this] { pump_gui_events(); });
+  }
+#endif
+
+  // JOT_SAFE_MODE disables every non-essential background timer so
+  // we can isolate native crashes from periodic work.
+  static int safe_mode_cached = -1;
+  if (safe_mode_cached < 0)
+  {
+    const char *env = std::getenv("JOT_SAFE_MODE");
+    safe_mode_cached = (env && env[0] && env[0] != '0') ? 1 : 0;
+  }
+  const bool safe_mode = safe_mode_cached == 1;
+
+  // Wake the main loop directly when a background tree-sitter parse finishes,
+  // avoiding any permanent polling timer.
+  ts_manager_.set_async_parse_ready_callback(
+      [this]
+      {
+        event_loop_.post(
+            [this]
+            {
+              if (lua_api)
+              {
+                lua_api->tick_deferred_treesitter_parses();
+              }
+              if (needs_redraw || (ui && ui->cursor_needs_flush()))
+              {
+                render_frame();
+              }
+            });
+      });
+
+  const auto now_ms_fn = []() -> long long
+  {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+  };
+
+  const int render_ms = std::max(1, 1000 / std::max(1, render_fps));
+  EventLoop::TimerId active_timer_id = 0;
+  int active_timer_ms = 0;
+  long long interactive_until_ms = 0;
+
+  // Adaptive fast timer: runs at frame rate while animating or redrawing, at
+  // 50ms during brief post-input holds (hover, diagnostics, completion preview,
+  // word highlight, active compile output), and stops completely when idle.
+  std::function<void()> ensure_active_timer;
+  ensure_active_timer = [&]()
+  {
+    if (!running || signal_exit::requested())
+    {
+      if (active_timer_id != 0)
+      {
+        event_loop_.cancel_timer(active_timer_id);
+        active_timer_id = 0;
+        active_timer_ms = 0;
+      }
+      event_loop_.stop();
+      return;
+    }
+    const long long now = now_ms_fn();
+    const bool need_frame_rate =
+        gui_mode || needs_redraw || (ui && ui->cursor_needs_flush()) || smooth_scroll_.active;
+    const bool need_short_poll =
+        !gui_mode && (now < interactive_until_ms || compile.running || compile.pid >= 0);
+    const int wanted_ms = need_frame_rate ? render_ms : (need_short_poll ? 50 : 0);
+    if (wanted_ms == active_timer_ms)
+    {
+      return;
+    }
+    if (active_timer_id != 0)
+    {
+      event_loop_.cancel_timer(active_timer_id);
+      active_timer_id = 0;
+      active_timer_ms = 0;
+    }
+    if (wanted_ms <= 0)
+    {
+      return;
+    }
+    active_timer_ms = wanted_ms;
+    active_timer_id = event_loop_.set_timer(
+        wanted_ms,
+        true,
+        [this, &ensure_active_timer, safe_mode]
+        {
+          if (!running || signal_exit::requested())
+          {
+            event_loop_.stop();
+            return;
+          }
+          maybe_fire_lsp_mouse_hover();
+          maybe_paint_held_lsp_diagnostics();
+          if (!safe_mode && (compile.running || compile.pid >= 0))
+          {
+            poll_compile_job();
+          }
+          render_frame();
+          if (!running || signal_exit::requested())
+          {
+            event_loop_.stop();
+            return;
+          }
+          ensure_active_timer();
+        });
+  };
+
+#ifndef _WIN32
+  if (!gui_mode)
+  {
     event_loop_.watch_fd(stdin_fd,
                          true,
                          false,
-                         [this]
+                         [this, &now_ms_fn, &interactive_until_ms, &ensure_active_timer]
                          {
                            constexpr int kMaxDrainPerWake = 256;
                            int drained = 0;
-                           // A drag-resize queues one resize event per step;
-                           // only the last size in a wake matters, and applying
-                           // each one re-fits every pane and re-runs the
-                           // UIResize autocmd for nothing. Same coalescing the
-                           // GUI pump does.
                            bool resize_pending = false;
                            int resize_w = 0;
                            int resize_h = 0;
@@ -239,182 +353,121 @@ void Editor::run()
                              apply_resize(resize_w, resize_h);
                            }
                            render_frame();
+                           if (!running || signal_exit::requested())
+                           {
+                             event_loop_.stop();
+                             return;
+                           }
+                           interactive_until_ms = now_ms_fn() + 500;
+                           ensure_active_timer();
                          });
   }
 #endif
 
-  // GUI frontend: SDL drives input through a high-frequency pump (input-
-  // to-paint latency is a few ms; the vsync'd swap paces presentation).
-#ifdef JOT_GUI
   if (gui_mode)
   {
-    event_loop_.set_timer(4, true, [this] { pump_gui_events(); });
+    event_loop_.set_timer(render_ms, true, [this] { render_frame(); });
   }
-#endif
-
-  int render_ms = std::max(1, 1000 / std::max(1, render_fps));
-  event_loop_.set_timer(render_ms, true, [this] { render_frame(); });
-  // The LSP housekeeping clock: the hover arm fires a request once the pointer
-  // has rested on a token, and the diagnostics hold paints the findings a
-  // finished typing pause released. Both are state checks, so one timer is
-  // enough.
-  event_loop_.set_timer(50,
-                        true,
-                        [this]
-                        {
-                          maybe_fire_lsp_mouse_hover();
-                          maybe_paint_held_lsp_diagnostics();
-                        });
-
-  // Tree-sitter background work, polled on a repeating timer:
-  //  - Bundled highlight queries are compiled off the synchronous boot path
-  //    (compiling one dlopens the installed parser, which costs tens of
-  //    milliseconds per language for large grammars); the Lua load records
-  //    the sources on this timer's first fire and a background thread does
-  //    the actual compiles.
-  //  - Whole-file parses for large buffers run on a background worker so the
-  //    first frame paints immediately; finished trees are installed here.
-  // Each tick installs finished results and requests a repaint, so startup
-  // and the first frames never block on grammar-sized work. The timer stays
-  // alive for the editor's lifetime: ticks are cheap state checks when idle,
-  // and keeping it permanent means parses queued mid-session (e.g. opening a
-  // big file later) get picked up without restart plumbing.
-  event_loop_.set_timer(24,
-                        true,
-                        [this]
-                        {
-                          if (!lua_api)
-                          {
-                            return;
-                          }
-                          lua_api->flush_deferred_treesitter_queries();
-                          lua_api->tick_deferred_treesitter_compile();
-                          lua_api->tick_deferred_treesitter_parses();
-                        });
-
-  // JOT_SAFE_MODE disables every non-essential background timer so
-  // we can isolate native crashes from periodic work. The editor
-  // stays usable for input, rendering, and undo; only git status,
-  // LSP polling, integrated terminal polling, Discord RPC, and
-  // auto-save are skipped. Read once on the main thread at start
-  // and capture by value into each timer.
-  static int safe_mode_cached = -1;
-  if (safe_mode_cached < 0)
+  else
   {
-    const char *env = std::getenv("JOT_SAFE_MODE");
-    safe_mode_cached = (env && env[0] && env[0] != '0') ? 1 : 0;
+    // Paint the initial frame immediately before entering the idle wait.
+    render_frame();
+    ensure_active_timer();
   }
-  const bool safe_mode = safe_mode_cached == 1;
 
   if (!safe_mode && auto_save_enabled && auto_save_interval_ms > 0)
   {
     event_loop_.set_timer(auto_save_interval_ms,
                           true,
-                          [this]
+                          [this, &now_ms_fn]
                           {
-                            last_auto_save_ms =
-                                std::chrono::duration_cast<std::chrono::milliseconds>(
-                                    std::chrono::steady_clock::now().time_since_epoch())
-                                    .count();
+                            last_auto_save_ms = now_ms_fn();
                             auto_save_modified_buffers();
                           });
   }
 
-  if (!safe_mode && git_status_active())
-  {
-    event_loop_.set_timer(1500, true, [this] { refresh_git_status(false); });
-  }
-  if (!safe_mode)
-  {
-    // Unsaved declarations need findings too; unchanged buffers and body-only
-    // edits must not repeatedly walk the workspace.
-    event_loop_.set_timer(600,
-                          true,
-                          [this]
-                          {
-                            if (cpp_definitions_dirty_changed())
-                            {
-                              request_cpp_definitions_scan(false);
-                            }
-                          });
-  }
-  if (!safe_mode)
-  {
-    event_loop_.set_timer(1000, true, [this] { poll_file_tree_changes(); });
-  }
-  if (!safe_mode)
-  {
-    event_loop_.set_timer(250, true, [this] { poll_lsp_clients(); });
-  }
-  if (!safe_mode)
-  {
-    // A build writes far faster than the LSP poll ticks, and a log that appears
-    // in 250ms steps reads as a hang: this one runs at the frame rate and
-    // returns immediately when no compile job is running.
-    event_loop_.set_timer(100, true, [this] { poll_compile_job(); });
-  }
-  if (!safe_mode)
-  {
-    event_loop_.set_timer(500, true, [this] { poll_debugger_sessions(); });
-  }
-  if (!safe_mode)
-  {
-    event_loop_.set_timer(1000,
-                          true,
-                          [this]
-                          {
-                            for (auto &term : integrated_terminals)
-                            {
-                              int fd = term ? term->get_master_fd() : -1;
-                              if (term && term->poll_output() && show_integrated_terminal)
-                                needs_redraw = true;
-                              if (term && fd >= 0 && term->get_master_fd() != fd)
-                                event_loop_.unwatch_fd(fd);
-                            }
-                            // The same fallback for the floating terminal's
-                            // shell, which is nobody's dock tab.
-                            if (floating_terminal)
-                            {
-                              const int fd = floating_terminal->get_master_fd();
-                              if (floating_terminal->poll_output() && show_floating_terminal)
-                                needs_redraw = true;
-                              if (fd >= 0 && floating_terminal->get_master_fd() != fd)
-                                event_loop_.unwatch_fd(fd);
-                            }
-                            poll_tree_sitter_installs();
-                            poll_lsp_installs();
-                          });
-  }
-  // Discord presence. The timer is always registered when not in safe mode and
-  // the enabled check happens inside: registering it conditionally, as this
-  // used to, meant toggling the setting only took effect after a restart.
-  if (!safe_mode)
-  {
-    event_loop_.set_timer(1000,
-                          true,
-                          [this]
-                          {
-                            long long now_ms =
-                                std::chrono::duration_cast<std::chrono::milliseconds>(
-                                    std::chrono::steady_clock::now().time_since_epoch())
-                                    .count();
-                            discord.poll(now_ms);
-                          });
-  }
+  // Coalesced 250ms housekeeping tick: keeps idle wakeups at 4/s instead of
+  // stacking a dozen independent repeating timers.
+  uint64_t idle_ticks = 0;
+  EventLoop::TimerId idle_timer_id = event_loop_.set_timer(
+      250,
+      true,
+      [this, &idle_ticks, &now_ms_fn, &ensure_active_timer, safe_mode]
+      {
+        ++idle_ticks;
+        if (!running || signal_exit::requested())
+        {
+          event_loop_.stop();
+          return;
+        }
 
-  // The once-a-frame exit check, which is also where a signal that means "the
-  // session is over" is noticed: leaving through this door -- rather than dying
-  // in the handler -- is what lets the unwinding write the coding-time total and
-  // the workspace session out and hand the terminal back (base/signal_exit.h).
-  event_loop_.set_timer(50,
-                        true,
-                        [this]
-                        {
-                          if (!running || signal_exit::requested())
-                            event_loop_.stop();
-                        });
+        maybe_fire_lsp_mouse_hover();
+        maybe_paint_held_lsp_diagnostics();
+
+        if (!safe_mode)
+        {
+          poll_lsp_clients();
+          poll_compile_job();
+
+          if ((idle_ticks % 2) == 0)
+          {
+            poll_debugger_sessions();
+          }
+          if ((idle_ticks % 3) == 0)
+          {
+            if (cpp_definitions_dirty_changed())
+            {
+              request_cpp_definitions_scan(false);
+            }
+          }
+          if ((idle_ticks % 4) == 0)
+          {
+            poll_file_tree_changes();
+            for (auto &term : integrated_terminals)
+            {
+              int fd = term ? term->get_master_fd() : -1;
+              if (term && term->poll_output() && show_integrated_terminal)
+                needs_redraw = true;
+              if (term && fd >= 0 && term->get_master_fd() != fd)
+                event_loop_.unwatch_fd(fd);
+            }
+            if (floating_terminal)
+            {
+              const int fd = floating_terminal->get_master_fd();
+              if (floating_terminal->poll_output() && show_floating_terminal)
+                needs_redraw = true;
+              if (fd >= 0 && floating_terminal->get_master_fd() != fd)
+                event_loop_.unwatch_fd(fd);
+            }
+            poll_tree_sitter_installs();
+            poll_lsp_installs();
+            discord.poll(now_ms_fn());
+          }
+          if ((idle_ticks % 6) == 0 && git_status_active())
+          {
+            refresh_git_status(false);
+          }
+        }
+
+        if (!gui_mode)
+        {
+          render_frame();
+          ensure_active_timer();
+        }
+        if (!running || signal_exit::requested())
+        {
+          event_loop_.stop();
+        }
+      });
 
   event_loop_.run();
+
+  if (active_timer_id != 0)
+  {
+    event_loop_.cancel_timer(active_timer_id);
+  }
+  event_loop_.cancel_timer(idle_timer_id);
+  ts_manager_.set_async_parse_ready_callback(nullptr);
 
 #ifndef _WIN32
   if (!gui_mode)

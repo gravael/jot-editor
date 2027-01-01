@@ -228,14 +228,23 @@ int LuaAPI::screen_fill(
   }
   const int cells = cluster_cells(cluster);
   const UICell cell = cell_from_style(cluster, style, th);
-  UICell continuation = cell;
-  continuation.ch = "";
+  const int x0 = std::max(0, x);
+  const int y0 = std::max(0, y);
   const int x1 = std::min(ui->get_width(), x + w);
   const int y1 = std::min(ui->get_height(), y + h);
-  int painted = 0;
-  for (int row = std::max(0, y); row < y1; row++)
+  if (x0 >= x1 || y0 >= y1)
+    return 0;
+  if (!surface_paint_ && cells == 1)
   {
-    for (int col = std::max(0, x); col < x1; col += cells)
+    ui->fill_rect_cell({x0, y0, x1 - x0, y1 - y0}, cell);
+    return (x1 - x0) * (y1 - y0);
+  }
+  UICell continuation = cell;
+  continuation.ch = "";
+  int painted = 0;
+  for (int row = y0; row < y1; row++)
+  {
+    for (int col = x0; col < x1; col += cells)
     {
       paint_screen_cell(col, row, cell);
       for (int fill = 1; fill < cells; fill++)

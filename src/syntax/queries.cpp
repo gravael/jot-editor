@@ -23,20 +23,50 @@ namespace
   }
 } // namespace
 
+std::string TreeSitterManager::bundled_highlight_query(const std::string &language_id) const
+{
+  if (bundled_query_dir_.empty() || language_id.empty())
+  {
+    return "";
+  }
+  std::error_code ec;
+  const fs::path candidate = fs::path(bundled_query_dir_) / language_id / "highlights.scm";
+  if (!fs::is_regular_file(candidate, ec))
+  {
+    return "";
+  }
+  std::string source = read_file(candidate);
+  const bool empty_or_ws = std::all_of(
+      source.begin(), source.end(), [](unsigned char c) { return std::isspace(c) != 0; });
+  if (empty_or_ws)
+  {
+    return "";
+  }
+#ifdef JOT_TREESITTER
+  source += extending_query_sources(language_id);
+#endif
+  return source;
+}
+
 TreeSitterManager::QuerySource
 TreeSitterManager::load_query_source(const std::string &language_name) const
 {
   // Bundled Lua queries are the curated source; runtime query packages (from
   // :tsinstall or user query paths) are the fallback for languages whose
   // bundled query does not match the installed parser's grammar version.
-  // Runtime-first here would let an older query package shadow a newer
-  // bundled query on every cache miss (the deferred boot compile installs the
-  // bundled one, but the next cache miss re-loads the stale runtime file).
   auto entry_it = languages_.find(language_name);
   if (entry_it != languages_.end() && !entry_it->second.highlight_query_source.empty())
   {
     QuerySource query;
     query.source = entry_it->second.highlight_query_source;
+    query.stored = true;
+    return query;
+  }
+  std::string bundled = bundled_highlight_query(language_name);
+  if (!bundled.empty())
+  {
+    QuerySource query;
+    query.source = std::move(bundled);
     query.stored = true;
     return query;
   }
@@ -305,6 +335,11 @@ TreeSitterManager::lookup_query(const std::string &language_id,
 TSQuery *TreeSitterManager::get_highlight_query(const std::string &extension)
 {
   const std::string language_id = language_for_extension(extension);
+  auto cached = query_cache_.find(language_id);
+  if (cached != query_cache_.end())
+  {
+    return cached->second;
+  }
   const TSLanguage *lang = load_language(language_id);
   if (!lang)
   {
@@ -317,6 +352,10 @@ TSQuery *TreeSitterManager::get_highlight_query(const std::string &extension)
   {
     stored_source = entry_it->second.highlight_query_source;
   }
+  if (stored_source.empty())
+  {
+    stored_source = bundled_highlight_query(language_id);
+  }
   QueryLookup lookup = lookup_query(
       language_id, lang, "highlights.scm", stored_source, query_cache_);
   runtime_query_used_[language_id] = lookup.used_runtime;
@@ -327,6 +366,11 @@ TSQuery *TreeSitterManager::get_highlight_query(const std::string &extension)
 
 TSQuery *TreeSitterManager::get_highlight_query_for_language(const std::string &language_id)
 {
+  auto cached = query_cache_.find(language_id);
+  if (cached != query_cache_.end())
+  {
+    return cached->second;
+  }
   const TSLanguage *lang = load_language(language_id);
   if (!lang)
   {
@@ -337,6 +381,10 @@ TSQuery *TreeSitterManager::get_highlight_query_for_language(const std::string &
   if (entry_it != languages_.end())
   {
     stored_source = entry_it->second.highlight_query_source;
+  }
+  if (stored_source.empty())
+  {
+    stored_source = bundled_highlight_query(language_id);
   }
   return lookup_query(language_id, lang, "highlights.scm", stored_source, query_cache_).query;
 }

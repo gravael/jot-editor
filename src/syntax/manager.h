@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -186,6 +187,8 @@ public:
   };
   void queue_async_parse(AsyncParseJob job);
   std::vector<AsyncParseResult> take_finished_parses();
+  void set_async_parse_ready_callback(std::function<void()> cb);
+  void set_bundled_query_dir(const std::string &dir);
   // Keeps the worker's dlopen handle alive for language_id (the first handle
   // wins; later duplicates are closed). Main thread only.
   void retain_parser_library(const std::string &language_id, void *handle);
@@ -272,6 +275,7 @@ private:
   };
 
   QuerySource load_query_source(const std::string &language_name) const;
+  std::string bundled_highlight_query(const std::string &language_id) const;
 
 #ifdef JOT_TREESITTER
   // The source a query file actually contributes once its modeline is read:
@@ -342,6 +346,8 @@ private:
   std::unordered_map<std::string, TSLanguageEntry> languages_;
   std::vector<std::string> runtime_library_paths_;
   std::vector<std::string> runtime_query_paths_;
+  std::string bundled_query_dir_;
+  std::function<void()> on_async_parse_ready_;
 
   // Deferred-compile state (see the public API above). The queue is filled on
   // the main thread during the boot Lua load, snapshotted once by the worker,

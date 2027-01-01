@@ -171,11 +171,16 @@ void Editor::render()
   }
 
   ui->clear();
-  lua_api->compose_frame(true);
 #ifdef JOT_TREESITTER
   if (!show_home_menu && !telescope.is_active())
   {
     confirm_pending_syntax_edits();
+  }
+#endif
+  lua_api->compose_frame(true);
+#ifdef JOT_TREESITTER
+  if (!show_home_menu && !telescope.is_active())
+  {
     evict_stale_syntax_trees();
   }
 #endif

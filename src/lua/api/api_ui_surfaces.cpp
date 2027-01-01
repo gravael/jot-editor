@@ -871,6 +871,28 @@ void LuaAPI::emit_viewport_text(const std::vector<ViewportTextRun> &runs)
 {
   if (runs.empty())
     return;
+  // Fast path: when no user plugin overrides viewport_text, paint runs directly
+  // instead of marshaling 11*N values through Lua and back into jot.screen.write.
+  if (lua_ui_handlers_.count("viewport_text") == 0 && editor && editor->ui)
+  {
+    UI *ui = editor->ui;
+    for (const auto &run : runs)
+    {
+      ui->draw_text(run.x,
+                    run.y,
+                    run.text,
+                    run.fg,
+                    run.bg,
+                    run.bold,
+                    run.italic,
+                    run.underline,
+                    run.underline_fg,
+                    run.fg_rgb,
+                    run.bg_rgb,
+                    run.dim);
+    }
+    return;
+  }
   emit_lua_ui("viewport_text", [&](lua_State *L, int payload)
   {
     lua_createtable(L, static_cast<int>(runs.size() * 11), 0);

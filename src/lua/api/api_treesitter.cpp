@@ -313,6 +313,8 @@ bool LuaAPI::load_treesitter_runtime(lua_State *L)
   const fs::path path = jot_lua_resolve_path("treesitter/init.lua");
   if (path.empty())
     return false;
+  // Register the bundled queries directory so highlight queries load lazily per opened language.
+  tree_sitter_manager().set_bundled_query_dir((path.parent_path() / "queries").string());
   lua_getglobal(L, "jot");
   lua_getfield(L, -1, "treesitter");
   lua_pushstring(L, path.parent_path().string().c_str());

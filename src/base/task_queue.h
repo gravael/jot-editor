@@ -48,6 +48,7 @@ private:
 
   EventLoop *loop_;
   int num_workers_;
+  int idle_workers_ = 0;
 
   std::queue<Task> task_queue_;
   std::mutex queue_mutex_;

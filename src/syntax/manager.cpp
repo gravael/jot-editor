@@ -129,6 +129,7 @@ TreeSitterManager::~TreeSitterManager()
   }
   {
     std::lock_guard<std::mutex> lock(deferred_mutex_);
+    on_async_parse_ready_ = nullptr;
     for (auto &result : deferred_compile_results_)
     {
       if (result.query)

@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
-#include <regex>
+#include <string_view>
 #include <utility>
 
 namespace
@@ -20,93 +20,292 @@ namespace
     return ext;
   }
 
-  void add_match(std::vector<SymbolMatch> &out,
-                 const std::smatch &m,
-                 const std::string &line,
-                 const std::string &kind,
-                 int line_idx,
-                 int group = 1)
+  inline bool is_space(char c)
   {
-    if ((int)m.size() <= group)
-    {
-      return;
-    }
+    return std::isspace(static_cast<unsigned char>(c)) != 0;
+  }
+
+  inline bool is_ident_start(char c, bool allow_dollar = false)
+  {
+    unsigned char u = static_cast<unsigned char>(c);
+    return std::isalpha(u) != 0 || c == '_' || (allow_dollar && c == '$');
+  }
+
+  inline bool is_ident_char(char c, bool allow_dollar = false, bool allow_colon = false)
+  {
+    unsigned char u = static_cast<unsigned char>(c);
+    return std::isalnum(u) != 0 || c == '_' || (allow_dollar && c == '$')
+           || (allow_colon && c == ':');
+  }
+
+  inline bool is_cpp_prefix_char(char c)
+  {
+    unsigned char u = static_cast<unsigned char>(c);
+    return std::isalnum(u) != 0 || c == '_' || c == ':' || c == '<' || c == '>' || c == '*'
+           || c == '&' || std::isspace(u) != 0;
+  }
+
+  size_t skip_ws(const std::string &s, size_t pos)
+  {
+    while (pos < s.size() && is_space(s[pos]))
+      ++pos;
+    return pos;
+  }
+
+  // Matches keyword followed by at least one whitespace character and advances past the whitespace.
+  bool match_kw_ws(const std::string &s, size_t &pos, std::string_view kw)
+  {
+    if (pos + kw.size() >= s.size())
+      return false;
+    if (s.compare(pos, kw.size(), kw.data(), kw.size()) != 0)
+      return false;
+    if (!is_space(s[pos + kw.size()]))
+      return false;
+    pos = skip_ws(s, pos + kw.size());
+    return true;
+  }
+
+  // Matches optional keyword followed by whitespace, '{', or end of line.
+  bool match_opt_qualifier(const std::string &s, size_t &pos, std::string_view kw)
+  {
+    if (pos + kw.size() > s.size())
+      return false;
+    if (s.compare(pos, kw.size(), kw.data(), kw.size()) != 0)
+      return false;
+    const size_t after = pos + kw.size();
+    if (after < s.size() && !is_space(s[after]) && s[after] != '{')
+      return false;
+    pos = skip_ws(s, after);
+    return true;
+  }
+
+  bool read_ident(const std::string &s,
+                  size_t &pos,
+                  size_t &start,
+                  size_t &len,
+                  bool allow_dollar = false,
+                  bool allow_colon = false)
+  {
+    if (pos >= s.size() || !is_ident_start(s[pos], allow_dollar))
+      return false;
+    start = pos;
+    ++pos;
+    while (pos < s.size() && is_ident_char(s[pos], allow_dollar, allow_colon))
+      ++pos;
+    len = pos - start;
+    return true;
+  }
+
+  void push_symbol(std::vector<SymbolMatch> &out,
+                   const std::string &line,
+                   size_t name_start,
+                   size_t name_len,
+                   const char *kind,
+                   int line_idx)
+  {
     SymbolMatch symbol;
-    symbol.name = m[(size_t)group].str();
+    symbol.name.assign(line, name_start, name_len);
     symbol.kind = kind;
     symbol.detail = string_util::trim_copy(line);
     symbol.line = line_idx;
-    symbol.column = (int)m.position((size_t)group);
+    symbol.column = static_cast<int>(name_start);
     out.push_back(std::move(symbol));
+  }
+
+  bool match_cpp_function(const std::string &line,
+                          size_t first_non_ws,
+                          size_t &name_start,
+                          size_t &name_len)
+  {
+    if (first_non_ws >= line.size() || !is_ident_start(line[first_non_ws]))
+      return false;
+    const size_t open = line.find('(', first_non_ws);
+    if (open == std::string::npos || open <= first_non_ws)
+      return false;
+
+    // Walk backward from '(' to isolate the identifier and verify the return-type prefix.
+    size_t end = open;
+    while (end > first_non_ws && is_space(line[end - 1]))
+      --end;
+    size_t start = end;
+    while (start > first_non_ws && is_ident_char(line[start - 1], false, true))
+      --start;
+    if (start >= end || !is_ident_start(line[start]))
+      return false;
+    if (start <= first_non_ws || !is_space(line[start - 1]))
+      return false;
+    for (size_t k = first_non_ws; k < start; ++k)
+    {
+      if (!is_cpp_prefix_char(line[k]))
+        return false;
+    }
+
+    // Find the closing ')' without any ';' inside the parameter list.
+    size_t close = std::string::npos;
+    for (size_t k = open + 1; k < line.size(); ++k)
+    {
+      if (line[k] == ';')
+        break;
+      if (line[k] == ')')
+        close = k;
+    }
+    if (close == std::string::npos)
+      return false;
+
+    size_t q = skip_ws(line, close + 1);
+    match_opt_qualifier(line, q, "const");
+    match_opt_qualifier(line, q, "noexcept");
+    match_opt_qualifier(line, q, "override");
+    match_opt_qualifier(line, q, "final");
+    if (q < line.size() && line[q] != '{')
+      return false;
+
+    name_start = start;
+    name_len = end - start;
+    return true;
   }
 } // namespace
 
 namespace SymbolIndex
 {
+  // Linear-time scanner replacing std::regex to avoid catastrophic backtracking on long lines.
   std::vector<SymbolMatch> extract_document_symbols(const std::vector<std::string> &lines,
                                                     const std::string &filepath)
   {
     std::vector<SymbolMatch> out;
     const std::string ext = extension_for(filepath);
-
-    std::vector<std::pair<std::regex, std::string>> patterns;
-    if (ext == ".py")
-    {
-      patterns = {
-          {std::regex("^\\s*class\\s+([A-Za-z_][A-Za-z0-9_]*)"), "class"},
-          {std::regex("^\\s*def\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\("), "function"},
-      };
-    }
-    else if (ext == ".rs")
-    {
-      patterns = {
-          {std::regex("^\\s*(?:pub\\s+)?(?:async\\s+)?fn\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\("),
-           "function"},
-          {std::regex("^\\s*(?:pub\\s+)?(?:struct|enum|trait)\\s+([A-Za-z_][A-Za-z0-9_]*)"),
-           "type"},
-      };
-    }
-    else if (ext == ".go")
-    {
-      patterns = {
-          {std::regex("^\\s*func\\s+(?:\\([^)]*\\)\\s*)?([A-Za-z_][A-Za-z0-9_]*)\\s*\\("),
-           "function"},
-          {std::regex("^\\s*type\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+"), "type"},
-      };
-    }
-    else if (ext == ".js" || ext == ".ts" || ext == ".jsx" || ext == ".tsx")
-    {
-      patterns = {
-          {std::regex(
-               "^\\s*(?:export\\s+)?(?:async\\s+)?function\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*\\("),
-           "function"},
-          {std::regex("^\\s*(?:export\\s+)?class\\s+([A-Za-z_$][A-Za-z0-9_$]*)"), "class"},
-          {std::regex(
-               "^\\s*(?:const|let|var)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*=\\s*(?:async\\s*)?\\("),
-           "function"},
-      };
-    }
-    else
-    {
-      patterns = {
-          {std::regex("^\\s*(?:class|struct|enum)\\s+([A-Za-z_][A-Za-z0-9_]*)"), "type"},
-          {std::regex(
-               "^\\s*(?:[A-Za-z_][A-Za-z0-9_:<>*&\\s]+\\s+)+([A-Za-z_][A-Za-z0-9_:]*)\\s*\\([^;]*"
-               "\\)\\s*(?:const\\s*)?(?:noexcept\\s*)?(?:override\\s*)?(?:final\\s*)?(?:\\{|$)"),
-           "function"},
-      };
-    }
+    const bool is_py = (ext == ".py");
+    const bool is_rs = (ext == ".rs");
+    const bool is_go = (ext == ".go");
+    const bool is_js = (ext == ".js" || ext == ".ts" || ext == ".jsx" || ext == ".tsx");
 
     for (int i = 0; i < (int)lines.size(); i++)
     {
       const std::string &line = lines[(size_t)i];
-      for (const auto &pattern : patterns)
+      size_t p = skip_ws(line, 0);
+      if (p >= line.size())
+        continue;
+
+      size_t name_start = 0;
+      size_t name_len = 0;
+
+      if (is_py)
       {
-        std::smatch match;
-        if (std::regex_search(line, match, pattern.first))
+        size_t q = p;
+        if (match_kw_ws(line, q, "class") && read_ident(line, q, name_start, name_len))
         {
-          add_match(out, match, line, pattern.second, i);
-          break;
+          push_symbol(out, line, name_start, name_len, "class", i);
+          continue;
+        }
+        q = p;
+        if (match_kw_ws(line, q, "def") && read_ident(line, q, name_start, name_len))
+        {
+          q = skip_ws(line, q);
+          if (q < line.size() && line[q] == '(')
+            push_symbol(out, line, name_start, name_len, "function", i);
+        }
+      }
+      else if (is_rs)
+      {
+        size_t q = p;
+        match_kw_ws(line, q, "pub");
+        size_t fn_q = q;
+        match_kw_ws(line, fn_q, "async");
+        if (match_kw_ws(line, fn_q, "fn") && read_ident(line, fn_q, name_start, name_len))
+        {
+          fn_q = skip_ws(line, fn_q);
+          if (fn_q < line.size() && line[fn_q] == '(')
+          {
+            push_symbol(out, line, name_start, name_len, "function", i);
+            continue;
+          }
+        }
+        if ((match_kw_ws(line, q, "struct") || match_kw_ws(line, q, "enum")
+             || match_kw_ws(line, q, "trait"))
+            && read_ident(line, q, name_start, name_len))
+        {
+          push_symbol(out, line, name_start, name_len, "type", i);
+        }
+      }
+      else if (is_go)
+      {
+        size_t q = p;
+        if (match_kw_ws(line, q, "func"))
+        {
+          if (q < line.size() && line[q] == '(')
+          {
+            const size_t close = line.find(')', q + 1);
+            if (close == std::string::npos)
+              continue;
+            q = skip_ws(line, close + 1);
+          }
+          if (read_ident(line, q, name_start, name_len))
+          {
+            q = skip_ws(line, q);
+            if (q < line.size() && line[q] == '(')
+              push_symbol(out, line, name_start, name_len, "function", i);
+          }
+          continue;
+        }
+        q = p;
+        if (match_kw_ws(line, q, "type") && read_ident(line, q, name_start, name_len)
+            && q < line.size() && is_space(line[q]))
+        {
+          push_symbol(out, line, name_start, name_len, "type", i);
+        }
+      }
+      else if (is_js)
+      {
+        size_t q = p;
+        const bool had_export = match_kw_ws(line, q, "export");
+        size_t fn_q = q;
+        match_kw_ws(line, fn_q, "async");
+        if (match_kw_ws(line, fn_q, "function")
+            && read_ident(line, fn_q, name_start, name_len, true))
+        {
+          fn_q = skip_ws(line, fn_q);
+          if (fn_q < line.size() && line[fn_q] == '(')
+          {
+            push_symbol(out, line, name_start, name_len, "function", i);
+            continue;
+          }
+        }
+        if (match_kw_ws(line, q, "class") && read_ident(line, q, name_start, name_len, true))
+        {
+          push_symbol(out, line, name_start, name_len, "class", i);
+          continue;
+        }
+        if (!had_export)
+        {
+          q = p;
+          if ((match_kw_ws(line, q, "const") || match_kw_ws(line, q, "let")
+               || match_kw_ws(line, q, "var"))
+              && read_ident(line, q, name_start, name_len, true))
+          {
+            q = skip_ws(line, q);
+            if (q < line.size() && line[q] == '=')
+            {
+              q = skip_ws(line, q + 1);
+              match_kw_ws(line, q, "async");
+              if (q < line.size() && line[q] == '(')
+                push_symbol(out, line, name_start, name_len, "function", i);
+            }
+          }
+        }
+      }
+      else
+      {
+        size_t q = p;
+        if ((match_kw_ws(line, q, "class") || match_kw_ws(line, q, "struct")
+             || match_kw_ws(line, q, "enum"))
+            && read_ident(line, q, name_start, name_len))
+        {
+          push_symbol(out, line, name_start, name_len, "type", i);
+          continue;
+        }
+        if (match_cpp_function(line, p, name_start, name_len))
+        {
+          push_symbol(out, line, name_start, name_len, "function", i);
         }
       }
     }

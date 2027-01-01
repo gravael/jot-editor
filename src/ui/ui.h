@@ -300,6 +300,7 @@ public:
                    const UIBorderEdges &edges = UIBorderEdges{},
                    int bottom_bg = -1);
   void fill_rect(const UIRect &rect, const std::string &ch, int fg, int bg);
+  void fill_rect_cell(const UIRect &rect, const UICell &cell);
   // One cell, every attribute, no coalescing. The entry point for the Lua
   // screen layer (jot.screen.write/fill), which paints cells the editor has no
   // painter for: it goes through set_cell() like every other painter, so an

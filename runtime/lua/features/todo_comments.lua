@@ -619,14 +619,35 @@ retry = function()
   end
 end
 
+-- Coalesce rapid edits into one scan every 150ms when timers exist.
+local pending_change = nil
+local change_scheduled = false
+local function on_buf_change(info)
+  if jot and jot.timer and type(jot.timer.set_timeout) == "function" then
+    pending_change = info
+    if change_scheduled then
+      return
+    end
+    change_scheduled = true
+    pcall(jot.timer.set_timeout, 150, function()
+      change_scheduled = false
+      local latest = pending_change
+      pending_change = nil
+      if latest then
+        apply(latest, true)
+      end
+    end)
+    return
+  end
+  apply(info, true)
+end
+
 -- The text only moves on an edit, so a cursor move is worth a rescan once per
 -- buffer (or after a config change) and never again.
 jot.autocmd("CursorMoved", function(info)
   apply(info, false)
 end)
-jot.autocmd("BufChange", function(info)
-  apply(info, true)
-end)
+jot.autocmd("BufChange", on_buf_change)
 -- A file arriving is the moment the bands should show up, without touching
 -- anything, so this one is worth the retry loop. The pending jump from :Todo
 -- lands here too when the file still had to be read.

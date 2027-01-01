@@ -612,11 +612,9 @@ void Editor::initialize_lua_runtime()
     throw std::runtime_error("could not start the embedded Lua UI");
   }
 
-  // Record the bundled tree-sitter query sources now (cheap file reads) so
-  // the first paint compiles against them instead of falling back to a
-  // possibly stale runtime query package; the parser dlopen and query
-  // compiles still happen on the background worker started here.
-  lua_api->flush_deferred_treesitter_queries();
+  // Bundled tree-sitter queries are loaded lazily per opened language via
+  // TreeSitterManager::set_bundled_query_dir instead of eagerly dlopening every
+  // installed parser at boot.
 
   load_recent_files();
   load_recent_workspaces();

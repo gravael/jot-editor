@@ -5,9 +5,11 @@
 
 namespace
 {
-  int rendered_cell_width(const std::string &text)
+  inline int rendered_cell_width(const std::string &text)
   {
     if (text.empty())
+      return 1;
+    if (text.size() == 1 && ((unsigned char)text[0] & 0x80) == 0)
       return 1;
     return std::max(1, ui_cell_count(text));
   }
@@ -963,6 +965,8 @@ void UI::emit_row_diff(int y, int row_width)
   // row; used to skip or shorten cursor moves between runs.
   int last_x = 0;
   bool first_run = true;
+  std::string body;
+  body.reserve((size_t)row_width);
 
   for (const auto &r : merged)
   {
@@ -1086,12 +1090,12 @@ void UI::emit_row_diff(int y, int row_width)
       run_underline_fg = cell.underline_fg;
       run_underline_rgb = cell.underline_rgb;
 
-      std::string body;
-      body.reserve((size_t)(r.end - x));
+      body.clear();
       while (x < r.end)
       {
         const auto &c = cur[x];
-        if (c.fg != cell.fg || c.bg != cell.bg || c.bold != cell.bold
+        if (c.fg != cell.fg || c.bg != cell.bg || c.fg_rgb != cell.fg_rgb
+            || c.bg_rgb != cell.bg_rgb || c.bold != cell.bold
             || c.italic != cell.italic || c.dim != cell.dim || c.reverse != cell.reverse
             || c.underline != cell.underline || c.underline_fg != cell.underline_fg
             || c.underline_rgb != cell.underline_rgb)
@@ -1268,12 +1272,13 @@ void UI::draw_text(int x,
                    std::uint32_t bg_rgb,
                    bool dim)
 {
+  if (y < 0 || y >= height || text.empty())
+  {
+    return;
+  }
   // Guard against invisible normal text: if the caller used the default-bg
   // path (bg < 0) and the requested foreground would match the background,
   // substitute the default foreground so editor text is always readable.
-  // This protects default/editor text paths from theme misconfiguration
-  // (fg_default == bg_default) without overriding intentional styling
-  // where both fg and bg are explicitly set (e.g., selection highlights).
   bool used_default_bg = (bg < 0);
   if (used_default_bg)
     bg = default_bg;
@@ -1281,59 +1286,116 @@ void UI::draw_text(int x,
   {
     fg = default_fg;
   }
+  // Resolve 24-bit theme colors once for the whole run instead of per cell.
+  resolve_exact_cell_color(fg, fg_rgb);
+  resolve_exact_cell_color(bg, bg_rgb);
+  std::uint32_t underline_rgb = kNoRgb;
+  resolve_exact_cell_color(underline_fg, underline_rgb);
+
+  auto &row = grid[(size_t)y];
+  const int len = (int)text.length();
   int i = 0;
   int cell_offset = 0;
-  while (i < (int)text.length() && x + cell_offset < width)
+  bool touched = false;
+  while (i < len && x + cell_offset < width)
   {
+    const unsigned char byte = static_cast<unsigned char>(text[(size_t)i]);
+    // Printable ASCII not followed by a UTF-8 combining byte is always a single-width cell.
+    if (byte >= 0x20 && byte < 0x7f
+        && (i + 1 == len || (static_cast<unsigned char>(text[(size_t)(i + 1)]) & 0x80) == 0))
+    {
+      const int col = x + cell_offset;
+      if (col >= 0)
+      {
+        UICell &target = row[(size_t)col];
+        target.ch.assign(1, static_cast<char>(byte));
+        target.fg = fg;
+        target.bg = bg;
+        target.fg_rgb = fg_rgb;
+        target.bg_rgb = bg_rgb;
+        target.bold = bold;
+        target.italic = italic;
+        target.dim = dim;
+        target.reverse = false;
+        target.underline = underline;
+        target.underline_fg = underline_fg;
+        target.underline_rgb = underline_rgb;
+        touched = true;
+      }
+      i += 1;
+      cell_offset += 1;
+      continue;
+    }
+
     int cluster_end = ui_next_grapheme_boundary(text, i);
     if (cluster_end <= i)
     {
-      UICell bad;
-      bad.ch = "?";
-      bad.fg = fg;
-      bad.bg = bg;
-      bad.fg_rgb = fg_rgb;
-      bad.bg_rgb = bg_rgb;
-      bad.bold = bold;
-      bad.italic = italic;
-      bad.dim = dim;
-      bad.reverse = false;
-      bad.underline = underline;
-      bad.underline_fg = underline_fg;
-      set_cell(x + cell_offset, y, bad);
+      const int col = x + cell_offset;
+      if (col >= 0)
+      {
+        UICell &target = row[(size_t)col];
+        target.ch = "?";
+        target.fg = fg;
+        target.bg = bg;
+        target.fg_rgb = fg_rgb;
+        target.bg_rgb = bg_rgb;
+        target.bold = bold;
+        target.italic = italic;
+        target.dim = dim;
+        target.reverse = false;
+        target.underline = underline;
+        target.underline_fg = underline_fg;
+        target.underline_rgb = underline_rgb;
+        touched = true;
+      }
       i += 1;
       cell_offset++;
       continue;
     }
-    if (cluster_end > (int)text.length())
+    if (cluster_end > len)
     {
       break;
     }
 
-    UICell cell;
-    ui_sanitize_cell_range(text, i, cluster_end, cell.ch);
-    cell.fg = fg;
-    cell.bg = bg;
-    cell.fg_rgb = fg_rgb;
-    cell.bg_rgb = bg_rgb;
-    cell.bold = bold;
-    cell.italic = italic;
-    cell.dim = dim;
-    cell.reverse = false;
-    cell.underline = underline;
-    cell.underline_fg = underline_fg;
-    set_cell(x + cell_offset, y, cell);
-
-    int cell_width = rendered_cell_width(cell.ch);
-    for (int fill = 1; fill < cell_width && x + cell_offset + fill < width; fill++)
+    const int col = x + cell_offset;
+    int cell_width = 1;
+    if (col >= 0)
     {
-      UICell continuation = cell;
-      continuation.ch = "";
-      set_cell(x + cell_offset + fill, y, continuation);
+      UICell &target = row[(size_t)col];
+      ui_sanitize_cell_range(text, i, cluster_end, target.ch);
+      target.fg = fg;
+      target.bg = bg;
+      target.fg_rgb = fg_rgb;
+      target.bg_rgb = bg_rgb;
+      target.bold = bold;
+      target.italic = italic;
+      target.dim = dim;
+      target.reverse = false;
+      target.underline = underline;
+      target.underline_fg = underline_fg;
+      target.underline_rgb = underline_rgb;
+      touched = true;
+      cell_width = rendered_cell_width(target.ch);
+      for (int fill = 1; fill < cell_width && col + fill < width; fill++)
+      {
+        UICell &cont = row[(size_t)(col + fill)];
+        cont = target;
+        cont.ch.clear();
+      }
+    }
+    else
+    {
+      std::string tmp;
+      ui_sanitize_cell_range(text, i, cluster_end, tmp);
+      cell_width = rendered_cell_width(tmp);
     }
 
     i = cluster_end;
     cell_offset += cell_width;
+  }
+  if (touched)
+  {
+    row_dirty[(size_t)y] = 1;
   }
 }
 
@@ -1459,6 +1521,15 @@ void UI::draw_border(const UIRect &rect, int fg, int bg, const UIBorderEdges &ed
 
 void UI::fill_rect(const UIRect &rect, const std::string &ch, int fg, int bg)
 {
+  UICell cell;
+  cell.ch = ch;
+  cell.fg = fg;
+  cell.bg = bg;
+  fill_rect_cell(rect, cell);
+}
+
+void UI::fill_rect_cell(const UIRect &rect, const UICell &template_cell)
+{
   const int x0 = std::max(0, rect.x);
   const int y0 = std::max(0, rect.y);
   const int x1 = std::min(width, rect.x + rect.w);
@@ -1467,27 +1538,14 @@ void UI::fill_rect(const UIRect &rect, const std::string &ch, int fg, int bg)
   {
     return;
   }
-  // The paint is uniform, so the cell is built -- and its two optional 24-bit
-  // colours resolved -- once for the whole rect rather than once per cell. The
-  // rects this is called with cover the screen every frame, and on a
-  // hex-coloured theme the per-cell resolution called into the exact-colour
-  // table ~60k times a second to recompute the same handful of values.
-  UICell cell;
-  cell.ch = ch;
-  cell.fg = fg;
-  cell.bg = bg;
-  cell.bold = false;
-  cell.italic = false;
-  cell.reverse = false;
+  UICell cell = template_cell;
   resolve_exact_cell_color(cell.fg, cell.fg_rgb);
   resolve_exact_cell_color(cell.bg, cell.bg_rgb);
+  resolve_exact_cell_color(cell.underline_fg, cell.underline_rgb);
   for (int y = y0; y < y1; y++)
   {
     auto &row = grid[(size_t)y];
-    for (int x = x0; x < x1; x++)
-    {
-      row[(size_t)x] = cell;
-    }
+    std::fill(row.begin() + x0, row.begin() + x1, cell);
     row_dirty[(size_t)y] = 1;
   }
 }

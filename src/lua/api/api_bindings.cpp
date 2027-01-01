@@ -925,13 +925,11 @@ bool LuaAPI::init()
   register_lua_lib_table(L);
   load_treesitter_runtime(L);
   load_hover_ui_runtime(L);
-  // LSP installer: mason-style registry + per-manager install scripts (see
-  // runtime/lua/lsp/install.lua). Pure data + pure functions; loading it only
-  // registers the plan/list callbacks the native host uses.
+  // LSP installer API is registered now; the Mason catalog itself loads lazily
+  // on first :lspinstall / :lspremove / jot.lsp.list() / jot.lsp.installer use.
   register_lsp_install_api(L);
-  load_lsp_installer(L);
-  // Web attach policy + toolkit presets (lsp/policy.lua). Runs after the
-  // installer so jot.lsp.installed() is bound for presence checks.
+  // Web attach policy + toolkit presets (lsp/policy.lua). Runs after
+  // register_lsp_install_api so jot.lsp.installed() is bound for presence checks.
   load_lsp_policy(L);
   // Update feature metadata: expose the git checkout this binary was built
   // from (empty for plain installed binaries) so features/update.lua can
@@ -1043,6 +1041,8 @@ bool LuaAPI::init()
 
   // Read again now the features have loaded, so their fields are in it too.
   record_api_entries(L);
+  // Reclaim temporary tables and strings created during boot module loading.
+  lua_gc(L, LUA_GCCOLLECT, 0);
   return true;
 }
 

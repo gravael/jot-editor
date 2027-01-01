@@ -148,6 +148,18 @@ LSPClient *Editor::ensure_lsp_for_file(const std::string &filepath)
     return nullptr;
   }
 
+  // Fast path: reuse an already-running client that has this document open
+  // without re-walking workspace roots, $PATH, clangd flags, or Lua policy on
+  // every keystroke.
+  for (auto &client : lsp_clients)
+  {
+    if (client && client->is_running() && client->get_language() == language
+        && client->has_open_document(filepath))
+    {
+      return client.get();
+    }
+  }
+
   const std::string root = lsp_internal::find_workspace_root(filepath, language);
   std::vector<std::string> command = lsp_internal::command_for_language(language);
 

@@ -369,6 +369,21 @@ bool TreeSitterManager::delete_tree_handle(TreeSitterHandle)
 }
 #endif
 
+void TreeSitterManager::set_bundled_query_dir(const std::string &dir)
+{
+  bundled_query_dir_ = dir;
+}
+
+void TreeSitterManager::set_async_parse_ready_callback(std::function<void()> cb)
+{
+#ifdef JOT_TREESITTER
+  std::lock_guard<std::mutex> lock(deferred_mutex_);
+  on_async_parse_ready_ = std::move(cb);
+#else
+  on_async_parse_ready_ = std::move(cb);
+#endif
+}
+
 void TreeSitterManager::set_deferred_compile_mode(bool on)
 {
   deferred_compile_mode_ = on;
@@ -656,9 +671,15 @@ void TreeSitterManager::async_parse_worker(AsyncParseJob job)
     close_library(handle);
   }
 
+  std::function<void()> notify;
   {
     std::lock_guard<std::mutex> lock(deferred_mutex_);
     async_parse_results_.push_back(std::move(result));
+    notify = on_async_parse_ready_;
+  }
+  if (notify)
+  {
+    notify();
   }
 }
 

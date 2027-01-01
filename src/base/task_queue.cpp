@@ -4,12 +4,15 @@
 TaskQueue::TaskQueue(EventLoop *loop, int num_workers) : loop_(loop), num_workers_(num_workers)
 {
   if (num_workers_ <= 0)
+  {
     num_workers_ = std::max(1u, std::thread::hardware_concurrency());
-  if (num_workers_ > 8)
+    if (num_workers_ > 4)
+      num_workers_ = 4;
+  }
+  else if (num_workers_ > 8)
+  {
     num_workers_ = 8;
-
-  for (int i = 0; i < num_workers_; i++)
-    workers_.emplace_back(&TaskQueue::worker_loop, this);
+  }
 }
 
 TaskQueue::~TaskQueue()
@@ -27,6 +30,11 @@ bool TaskQueue::submit(std::function<void()> work, std::function<void()> on_comp
       return false;
     }
     task_queue_.push(std::move(task));
+    // Spawn workers lazily so idle sessions keep 0 background threads and arenas.
+    if (idle_workers_ == 0 && (int)workers_.size() < num_workers_)
+    {
+      workers_.emplace_back(&TaskQueue::worker_loop, this);
+    }
   }
   queue_cv_.notify_one();
   return true;
@@ -56,7 +64,9 @@ void TaskQueue::worker_loop()
     Task task;
     {
       std::unique_lock<std::mutex> lock(queue_mutex_);
+      idle_workers_++;
       queue_cv_.wait(lock, [this] { return !running_ || !task_queue_.empty(); });
+      idle_workers_--;
       if (!running_)
         return;
       task = std::move(task_queue_.front());

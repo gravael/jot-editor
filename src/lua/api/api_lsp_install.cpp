@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 extern "C"
@@ -115,11 +116,23 @@ namespace
   }
 } // namespace
 
+bool LuaAPI::ensure_lsp_installer()
+{
+  if (lsp_installer_loaded_)
+    return true;
+  if (!lua_state)
+    return false;
+  lsp_installer_loaded_ = load_lsp_installer(static_cast<lua_State *>(lua_state));
+  return lsp_installer_loaded_;
+}
+
 bool LuaAPI::lsp_install_plan(const std::string &name,
                               std::string *id,
                               std::string *script,
                               std::string *message)
 {
+  if (!ensure_lsp_installer())
+    return false;
   return call_installer_fn(static_cast<lua_State *>(lua_state),
                            "plan_install",
                            name,
@@ -136,6 +149,8 @@ bool LuaAPI::lsp_remove_plan(const std::string &name,
                              std::string *script,
                              std::string *message)
 {
+  if (!ensure_lsp_installer())
+    return false;
   return call_installer_fn(static_cast<lua_State *>(lua_state),
                            "plan_remove",
                            name,
@@ -150,7 +165,7 @@ bool LuaAPI::lsp_remove_plan(const std::string &name,
 bool LuaAPI::lsp_install_list(std::vector<LspServerSpec> *out)
 {
   out->clear();
-  if (!lua_state)
+  if (!ensure_lsp_installer())
     return false;
   lua_State *L = static_cast<lua_State *>(lua_state);
   const int base = lua_gettop(L);
@@ -304,6 +319,29 @@ void LuaAPI::register_lsp_install_api(lua_State *L)
   bind(L, this, "list", l_lsp_install_list);
   bind(L, this, "installed", l_lsp_installed);
   bind(L, this, "root", l_lsp_root);
+  // Lazy-load the Mason registry on first direct access to jot.lsp.installer.
+  lua_newtable(L);
+  lua_pushlightuserdata(L, this);
+  lua_pushcclosure(
+      L,
+      [](lua_State *s) -> int
+      {
+        const char *key = lua_tostring(s, 2);
+        if (key && std::string_view(key) == "installer")
+        {
+          LuaAPI &a = api(s);
+          if (a.ensure_lsp_installer())
+          {
+            lua_rawget(s, 1);
+            return 1;
+          }
+        }
+        lua_pushnil(s);
+        return 1;
+      },
+      1);
+  lua_setfield(L, -2, "__index");
+  lua_setmetatable(L, -2);
   lua_pop(L, 2);
 }
 bool LuaAPI::load_lsp_installer(lua_State *L)
