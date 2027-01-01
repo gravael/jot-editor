@@ -1090,6 +1090,14 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/splitjoin.lua", "SplitJoin");
   // External file auto-reload daemon (features/auto_reload.lua).
   jot_lua::load_bundled_lua_file(L, "features/auto_reload.lua", "AutoReload");
+  // Smart delimiter alignment (features/align.lua).
+  jot_lua::load_bundled_lua_file(L, "features/align.lua", "Align");
+  // Alternate / test file switcher (features/alternate.lua).
+  jot_lua::load_bundled_lua_file(L, "features/alternate.lua", "Alternate");
+  // JSON and line text tools (features/text_tools.lua).
+  jot_lua::load_bundled_lua_file(L, "features/text_tools.lua", "TextTools");
+  // Inline expression evaluator and calculator float (features/calc.lua).
+  jot_lua::load_bundled_lua_file(L, "features/calc.lua", "Calc");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
