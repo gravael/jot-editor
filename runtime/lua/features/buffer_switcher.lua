@@ -130,10 +130,13 @@ local function read_preview_lines(entry, max_lines)
   if not entry then
     return {}
   end
-  if entry.active then
-    local lines = {}
-    for r = 1, max_lines do
-      local line = jot.buffer.get_line(r)
+  -- Read directly from the in-memory buffer so unsaved edits show live.
+  local lines = {}
+  local ok_first, first = pcall(jot.buffer.get_line, 1, entry.index)
+  if ok_first and first ~= nil then
+    lines[1] = first
+    for r = 2, max_lines do
+      local line = jot.buffer.get_line(r, entry.index)
       if line == nil then
         break
       end
@@ -152,7 +155,6 @@ local function read_preview_lines(entry, max_lines)
   if not ok or type(text) ~= "string" then
     return { "(unreadable)" }
   end
-  local lines = {}
   for line in (text .. "\n"):gmatch("(.-)\n") do
     lines[#lines + 1] = line:gsub("\r$", "")
     if #lines >= max_lines then
@@ -303,8 +305,8 @@ local function handle_key(ev)
     end
     return true
   end
-  if not ev.ctrl and not ev.alt and key >= 32 and key < 127 then
-    ui_state.query = ui_state.query .. string.char(key)
+  if type(ev.char) == "string" and #ev.char == 1 then
+    ui_state.query = ui_state.query .. ev.char
     ui_state.selected = 1
     rebuild_filter(false)
     paint_picker()
@@ -462,6 +464,7 @@ local function open_picker()
 end
 
 jot.autocmd("BufOpen", note_current)
+jot.autocmd("BufEnter", note_current)
 jot.autocmd("CursorMoved", note_current)
 
 jot.command("Buffers", open_picker, "Open MRU fuzzy buffer switcher")

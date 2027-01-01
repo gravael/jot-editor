@@ -128,12 +128,20 @@ local function save_session(silent)
   if active == "" then
     active = files[1].path
   end
+  local layout = nil
+  if jot.pane and type(jot.pane.snapshot) == "function" then
+    local snap_ok, snap = pcall(jot.pane.snapshot)
+    if snap_ok and type(snap) == "table" then
+      layout = snap
+    end
+  end
   local payload = {
     version = STORE_VERSION,
     workspace = root,
     updated_at = os.time(),
     active = active,
     files = files,
+    layout = layout,
   }
   pcall(jot.file.mkdir, sessions_dir())
   local encoded_ok, encoded = pcall(json.encode, payload)
@@ -218,13 +226,15 @@ local function restore_session(root_override, silent)
       break
     end
   end
-  if active_pos then
+  if type(data.layout) == "table" and jot.pane and type(jot.pane.restore) == "function" then
+    pcall(jot.pane.restore, data.layout)
+  elseif active_pos then
     pcall(jot.cursor.set, active_pos.line or 1, active_pos.col or 1)
     cursors[target] = { line = active_pos.line or 1, col = active_pos.col or 1 }
     pending_restore[target] = nil
   end
   -- If file open completed asynchronously, re-apply cursor on next tick too.
-  if active_pos and jot.timer and type(jot.timer.set_timeout) == "function" then
+  if active_pos and type(data.layout) ~= "table" and jot.timer and type(jot.timer.set_timeout) == "function" then
     local target_line = active_pos.line or 1
     local target_col = active_pos.col or 1
     pcall(jot.timer.set_timeout, 80, function()
@@ -325,6 +335,18 @@ local function maybe_auto_restore(ev)
 end
 
 jot.autocmd("CursorMoved", function()
+  if not restoring then
+    track_cursor()
+  end
+end)
+
+jot.autocmd("BufLeave", function()
+  if not restoring then
+    track_cursor()
+  end
+end)
+
+jot.autocmd("BufEnter", function()
   if not restoring then
     track_cursor()
   end
