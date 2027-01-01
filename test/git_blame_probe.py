@@ -66,6 +66,39 @@ def main():
             print(f"git_blame: fail: blame fg ({blame_fg}) matches comment fg ({comment_fg})", file=sys.stderr)
             return 1
 
+        # Verify inline git blame hides when focus moves to sidebar and returns on editor focus.
+        unfocused = run_in_pty(
+            str(binary),
+            [str(src)],
+            b"j",
+            phases=[(0.8, b"\x02")],
+            cfg=str(cfg),
+            cwd=str(repo),
+            cols=110,
+            rows=30,
+            settle=0.6,
+            after=0.35,
+        ).text()
+        if "BlameTester" in unfocused:
+            print(f"git_blame: fail: inline blame stayed visible while sidebar focused\n{unfocused}", file=sys.stderr)
+            return 1
+
+        refocused = run_in_pty(
+            str(binary),
+            [str(src)],
+            b"j",
+            phases=[(0.8, b"\x02"), (0.2, b"\x1b")],
+            cfg=str(cfg),
+            cwd=str(repo),
+            cols=110,
+            rows=30,
+            settle=0.6,
+            after=0.35,
+        ).text()
+        if "BlameTester" not in refocused:
+            print(f"git_blame: fail: inline blame did not reappear after returning to editor\n{refocused}", file=sys.stderr)
+            return 1
+
     print("git_blame: pass")
     return 0
 
