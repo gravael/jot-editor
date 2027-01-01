@@ -37,7 +37,7 @@ jot.keymap.set({ "n", "v" }, "Space", "", "Leader")
 -- Find / search.
 jot.keymap.set("n", "Space f", "", "Find")
 jot.keymap.set("n", "Space f f", ":find", "Find files")
-jot.keymap.set("n", "Space f g", ":search", "Search in project")
+jot.keymap.set("n", "Space f g", ":grep", "Search in project")
 jot.keymap.set("n", "Space f r", ":recent", "Recent files")
 jot.keymap.set("n", "Space f p", ":findfile", "Find file by path")
 jot.keymap.set("n", "Space f i", ":isearch", "Incremental search")
@@ -68,15 +68,24 @@ local function step_buffer(delta)
   if not list or #list <= 1 then
     return
   end
+  -- Skip the untouched startup placeholder buffer ([No Name]) when named or
+  -- modified buffers exist so one keypress lands on the next real tab.
+  local real = {}
+  for _, entry in ipairs(list) do
+    if entry.active or (entry.path and entry.path ~= "") or entry.modified then
+      real[#real + 1] = entry
+    end
+  end
+  local pool = #real > 1 and real or list
   local active = 1
-  for i, entry in ipairs(list) do
+  for i, entry in ipairs(pool) do
     if entry.active then
       active = i
       break
     end
   end
-  local next_idx = ((active - 1 + delta) % #list) + 1
-  jot.buffer.switch(list[next_idx].id)
+  local next_idx = ((active - 1 + delta) % #pool) + 1
+  jot.buffer.switch(pool[next_idx].index)
 end
 
 jot.keymap.set("n", "Space b", "", "Buffer")
@@ -106,7 +115,7 @@ jot.keymap.set("n", "Space x p", ":cprev", "Previous compile error")
 
 -- UI toggles.
 jot.keymap.set("n", "Space u", "", "UI")
-jot.keymap.set("n", "Space u e", function() jot.editor.toggle_sidebar() end, "Toggle explorer")
+jot.keymap.set("n", "Space u e", function() jot.ui.toggle_sidebar() end, "Toggle explorer")
 jot.keymap.set("n", "Space u t", ":theme", "Theme chooser")
 jot.keymap.set("n", "Space u m", ":minimap", "Toggle minimap")
 jot.keymap.set("n", "Space u z", ":zen", "Toggle zen mode")
