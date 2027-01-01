@@ -1041,6 +1041,8 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/surround.lua", "Surround");
   // Case switcher (features/textcase.lua): snake/camel/pascal/kebab/upper.
   jot_lua::load_bundled_lua_file(L, "features/textcase.lua", "TextCase");
+  // Yank ring + flash (features/yank_ring.lua): clipboard history picker.
+  jot_lua::load_bundled_lua_file(L, "features/yank_ring.lua", "YankRing");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
