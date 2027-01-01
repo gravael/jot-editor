@@ -39,10 +39,7 @@ local pad_cells = h.pad_cells
 local present_panel = h.present_panel
 
 local BOX = { tl = "┌", tr = "┐", bl = "└", br = "┘", hz = "─", vt = "│" }
--- The prompt's marker and the row gutter's pointer. ASCII on purpose: a Nerd
--- Font chevron only renders on a patched font, and the picker's rows are the
--- one place a patchy font costs the most.
-local PROMPT = "> "
+-- Selection gutter pointer. ASCII on purpose so patchy fonts stay aligned.
 local POINTER = "> "
 local GUTTER = "  "
 local ELLIPSIS = "…"
@@ -249,9 +246,14 @@ local function telescope(p)
     count = (p.result_count or 0) .. ((p.result_count or 0) == 1 and " file" or " files")
   end
   local count_w = cell_len(count)
-  local prompt_w = cell_len(PROMPT)
-  local query_budget = math.max(1, list_w - prompt_w - (count_w > 0 and (count_w + 1) or 0))
-  local show_count = count_w > 0 and count_w <= math.max(0, list_w - prompt_w - 2)
+  local input_pad = 1
+  local input_inner_w = math.max(1, list_w - input_pad * 2)
+  local query_budget = math.max(1, input_inner_w - (count_w > 0 and (count_w + 1) or 0))
+  local show_count = count_w > 0 and count_w <= math.max(0, input_inner_w - 2)
+  local boxed_input = query_row_idx >= 5 and (query_row_idx - 2) > list_row0
+  local list_bottom_idx = boxed_input and (query_row_idx - 2) or -1
+  local input_top_idx = boxed_input and (query_row_idx - 1) or -1
+  local list_end_idx = boxed_input and (list_bottom_idx - 1) or (query_row_idx - 1)
 
   -- Bottom border of the file view: the same summary the native renderer puts
   -- there (line count, size, and why there is nothing to show).
@@ -286,36 +288,39 @@ local function telescope(p)
     local rw = row(i)
     local is_top = i == 1
     local is_bottom = i == height
+    local is_list_bottom = i == list_bottom_idx
+    local is_input_top = i == input_top_idx
 
-    -- ---- the list box: left cap, contents, right cap ----
-    frame_cap_left(rw, 0, cap_glyph(is_top, is_bottom, true))
+    -- ---- the list box & boxed input: left cap, contents, right cap ----
+    local left_is_top = is_top or is_input_top
+    local left_is_bottom = is_bottom or is_list_bottom
+    frame_cap_left(rw, 0, cap_glyph(left_is_top, left_is_bottom, true))
     if is_top then
       frame_rule(rw, 0, box_w, "Results", t_fg)
-    elseif is_bottom then
+    elseif is_list_bottom then
+      frame_rule(rw, 0, box_w, "", border)
+    elseif is_input_top then
       frame_rule(rw, 0, box_w, list_footer, comment)
+    elseif is_bottom then
+      frame_rule(rw, 0, box_w, boxed_input and "" or list_footer, comment)
     end
 
     if i == query_row_idx then
-      -- The prompt shares the picker's background -- it is a row of the box,
-      -- not an inset field -- and the row above it is the last result.
       local typed = trunc_cells(query, query_budget)
-      put(rw, query_col, PROMPT, accent)
-      put(rw, query_col + prompt_w, typed, t_fg)
-      if query == "" then
-        put(rw, query_col + prompt_w,
-            trunc_cells("type to filter files", query_budget), comment)
+      local text_col = query_col + input_pad
+      if typed ~= "" then
+        put(rw, text_col, typed, t_fg)
+      else
+        put(rw, text_col, trunc_cells("type to filter files", query_budget), comment)
       end
       if show_count then
-        put(rw, list_col + list_w - count_w, count, comment)
+        put(rw, list_col + list_w - input_pad - count_w, count, comment)
       end
       if query_focus and jot.ui.set_cursor then
-        -- Absolute screen cells: the caret is placed by the terminal, not drawn
-        -- into the row, so a float-relative column parks it outside the picker
-        -- (it landed on whatever the editor had there).
-        local caret = (p.query_x or 0) + prompt_w + cell_len(typed)
-        jot.ui.set_cursor(math.min((p.list_x or 0) + list_w - 1, caret), p.query_y or 0)
+        local caret = (p.query_x or 0) + input_pad + cell_len(typed)
+        jot.ui.set_cursor(math.min((p.list_x or 0) + list_w - 1 - input_pad, caret), p.query_y or 0)
       end
-    elseif i >= list_row0 and i < list_row0 + #results then
+    elseif i >= list_row0 and i <= list_end_idx and i < list_row0 + #results then
       local index = i - list_row0          -- 0-based within the window
       local result = results[index + 1]
       local is_selected = (p.selected or -1) == (p.list_scroll or 0) + index
@@ -367,7 +372,7 @@ local function telescope(p)
       put(rw, list_col + cell_len(GUTTER), trunc_cells(empty, math.max(1, list_w - 2)), comment)
     end
 
-    frame_cap_right(rw, 0, box_w, cap_glyph(is_top, is_bottom, false))
+    frame_cap_right(rw, 0, box_w, cap_glyph(left_is_top, left_is_bottom, false))
 
     -- ---- the file view box (after the list, so rows stay left to right) ----
     if show_view then
@@ -418,8 +423,10 @@ local function telescope(p)
     -- carry their own colours, have to be drawn after it.
     rw.text = pad_cells(rw.text, p.w or 1)
     local band_spans = apply_bands(rw)
+    -- Insert band spans at index 1 (before rw.spans[1], the left border glyph)
+    -- so the border keeps its border fg instead of being overwritten by the band.
     for b = #band_spans, 1, -1 do
-      table.insert(rw.spans, 2, band_spans[b])
+      table.insert(rw.spans, 1, band_spans[b])
     end
   end
 
