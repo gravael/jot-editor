@@ -130,15 +130,34 @@ TEST_CASE("Word highlight: only a whole word is an occurrence", "[jot]")
   seed_config_home();
   Editor e;
   e.set_config_for_test("word_highlight_delay_ms", "0");
-  load_lines(e, {"int print = 1;", "int printf = 2;", "int sprint = 3;"}, "wholeword");
+  load_lines(e, {"int print = 1;", "int printf = 2;", "int sprint = print;"}, "wholeword");
   e.apply_resize_for_test(100, 30);
 
   e.scroll_cursor_to_for_test(0, 4); // on `print`
   repaint(e);
   REQUIRE(wears(e, 0, 4, 5, true));
+  REQUIRE(wears(e, 2, 13, 5, false));
   // Both neighbours contain the word without being it.
   REQUIRE_FALSE(tinted(e, 1, 4, 6)); // printf
   REQUIRE_FALSE(tinted(e, 2, 4, 6)); // sprint
+}
+
+TEST_CASE("Word highlight: lone words and 1-char words stay unhighlighted", "[jot]")
+{
+  seed_config_home();
+  Editor e;
+  e.set_config_for_test("word_highlight_delay_ms", "0");
+  load_lines(e, {"int unique_word = 1;", "int x = x + 1;"}, "noise");
+  e.apply_resize_for_test(100, 30);
+
+  e.scroll_cursor_to_for_test(0, 4); // on `unique_word` (no other occurrence)
+  repaint(e);
+  REQUIRE_FALSE(tinted(e, 0, 4, 11));
+
+  e.scroll_cursor_to_for_test(1, 4); // on 1-char `x`
+  repaint(e);
+  REQUIRE_FALSE(tinted(e, 1, 4, 1));
+  REQUIRE_FALSE(tinted(e, 1, 8, 1));
 }
 
 TEST_CASE("Word highlight: a caret on whitespace lights nothing", "[jot]")

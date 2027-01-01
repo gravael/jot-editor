@@ -223,7 +223,9 @@ namespace
     int start = 0;
     int end = 0;
     word_span_at(line, buf.cursor.x, start, end);
-    if (end > start)
+    // Ignore 1-character cursor words (i, x, 0, ...) so moving across short
+    // tokens does not flash highlights across the whole screen.
+    if (end - start >= 2)
     {
       needle.text = line.substr((size_t)start, (size_t)(end - start));
       needle.strong_line = buf.cursor.y;
@@ -607,6 +609,45 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
     text_runs.push_back({col, row, std::move(text), fg, bg, bold, italic, underline,
                          underline_fg, fg_rgb, bg_rgb, dim, cells});
   };
+
+  // Suppress cursor-word highlight when no other occurrence is visible in the
+  // viewport: highlighting a unique identifier alone only adds visual noise.
+  if (!word_needle.text.empty() && word_needle.strong_line >= 0)
+  {
+    bool has_other = false;
+    const int needle_len = (int)word_needle.text.size();
+    for (int i = 0; i < h && !has_other; ++i)
+    {
+      const int li = viewport.rows[i].line;
+      if (li < 0 || li >= line_count)
+      {
+        continue;
+      }
+      const std::string &l = buf.line(li);
+      const int sx = ui_clamp_to_utf8_boundary(l, std::clamp(buf.scroll_x, 0, (int)l.size()));
+      const int limit = std::min((int)l.size(), sx + (w + 2) * 4 + 8);
+      for (int at = sx; at + needle_len <= limit; ++at)
+      {
+        if (li == word_needle.strong_line && at == word_needle.strong_col)
+        {
+          continue;
+        }
+        if (l.compare((size_t)at, (size_t)needle_len, word_needle.text) != 0)
+        {
+          continue;
+        }
+        if (!word_needle.whole_word || whole_word_at(l, at, needle_len))
+        {
+          has_other = true;
+          break;
+        }
+      }
+    }
+    if (!has_other)
+    {
+      word_needle.text.clear();
+    }
+  }
 
   int prev_line_idx = buf.scroll_offset - 1;
   for (int i = 0; i < h; i++)
