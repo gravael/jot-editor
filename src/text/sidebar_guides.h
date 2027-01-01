@@ -18,11 +18,11 @@ namespace sidebar_guides
   inline std::string
   row_guide(bool is_dir, bool expanded, bool is_last, int depth, const std::string &ancestor_guide)
   {
-    const std::string own = is_dir ? (expanded ? " " : " ") : (is_last ? "└ " : "│ ");
     if (depth == 0)
     {
-      return own;
+      return is_dir ? (expanded ? " " : " ") : "  ";
     }
+    const std::string own = is_dir ? (expanded ? " " : " ") : (is_last ? "└ " : "│ ");
     // The level-0 column is reserved for top-level markers; every deeper row
     // leaves it blank.
     return "  " + ancestor_guide + own;
