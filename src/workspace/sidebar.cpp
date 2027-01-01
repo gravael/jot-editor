@@ -186,6 +186,17 @@ void Editor::handle_sidebar_input(int ch)
     return;
   }
 
+  if (ch == 'q' || ch == 'Q')
+  {
+    toggle_sidebar();
+    return;
+  }
+  if (ch == ':')
+  {
+    open_command_palette(":");
+    return;
+  }
+
   static std::string pending_delete_path;
   static long long pending_delete_deadline_ms = 0;
 
