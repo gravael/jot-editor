@@ -1138,6 +1138,16 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/generators.lua", "Generators");
   // Edit-location changelist navigation and picker (features/edit_history.lua).
   jot_lua::load_bundled_lua_file(L, "features/edit_history.lua", "EditHistory");
+  // Smart string quote cycler (features/quote_cycle.lua).
+  jot_lua::load_bundled_lua_file(L, "features/quote_cycle.lua", "QuoteCycle");
+  // Argument and item swapper (features/swap_args.lua).
+  jot_lua::load_bundled_lua_file(L, "features/swap_args.lua", "SwapArgs");
+  // Extract expression to local variable (features/extract_var.lua).
+  jot_lua::load_bundled_lua_file(L, "features/extract_var.lua", "ExtractVar");
+  // Project live grep and replace for word under cursor (features/grep_word.lua).
+  jot_lua::load_bundled_lua_file(L, "features/grep_word.lua", "GrepWord");
+  // Unsaved buffer vs disk diff and quick view toggles (features/unsaved_diff.lua).
+  jot_lua::load_bundled_lua_file(L, "features/unsaved_diff.lua", "UnsavedDiff");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
