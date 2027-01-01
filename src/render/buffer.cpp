@@ -355,6 +355,12 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   viewport.relative_numbers = relative_line_numbers;
   viewport.highlight_cursor_line = highlight_cursor_line && pane.active;
   viewport.cursor_line = buf.cursor.y;
+  const IntegratedTerminal *active_term = get_integrated_terminal();
+  const bool pane_focused =
+      pane.active && focus_state == FOCUS_EDITOR && !show_floating_terminal
+      && !(show_integrated_terminal && active_term && active_term->is_focused())
+      && !show_command_palette && !show_settings_menu && !show_quick_pick
+      && !telescope.is_active() && !search.visible() && !show_home_menu;
   ActiveBracketGuide bracket_guide = build_active_bracket_guide(buf, tab_size);
 
   refresh_folds(buf);
@@ -1426,7 +1432,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
           for (int di = row_deco_lo; di < row_deco_hi; di++)
           {
             const Decoration &d = buf.decorations[di];
-            if (d.virt_text.empty())
+            if (d.virt_text.empty() || (d.focused_only && !pane_focused))
             {
               continue;
             }

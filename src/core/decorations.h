@@ -36,6 +36,8 @@ struct Decoration
   // unlike a colour swap. The terminal equivalent of an opacity fade on
   // inactive preprocessor branches.
   bool dim = false;
+  // When true, EOL virtual text renders only while this editor pane owns focus.
+  bool focused_only = false;
 };
 
 #endif
