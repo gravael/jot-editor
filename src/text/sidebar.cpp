@@ -674,7 +674,13 @@ void Editor::render_sidebar()
           break;
 
         const auto &row = git_rows[(size_t)idx];
-        bool selected = idx == git_sidebar_selected;
+        const IntegratedTerminal *active_term = get_integrated_terminal();
+        const bool sidebar_focused_git =
+            focus_state == FOCUS_SIDEBAR && !show_floating_terminal
+            && !(show_integrated_terminal && active_term && active_term->is_focused())
+            && !show_command_palette && !show_settings_menu && !show_quick_pick
+            && !telescope.is_active() && !search.visible() && !show_home_menu;
+        bool selected = idx == git_sidebar_selected && sidebar_focused_git;
         int row_fg = theme.fg_sidebar;
         int row_bg = theme.bg_sidebar;
         auto git_colors = git_status_colors(theme, row.status);
@@ -685,16 +691,8 @@ void Editor::render_sidebar()
         }
         if (selected)
         {
-          if (focus_state == FOCUS_SIDEBAR)
-          {
-            row_fg = theme.fg_sidebar_selected;
-            row_bg = theme.bg_sidebar_selected;
-          }
-          else
-          {
-            row_fg = theme.fg_sidebar_selected_inactive;
-            row_bg = theme.bg_sidebar_selected_inactive;
-          }
+          row_fg = theme.fg_sidebar_selected;
+          row_bg = theme.bg_sidebar_selected;
         }
 
         std::string symbol = git_status_symbol(row.status);
@@ -753,7 +751,12 @@ void Editor::render_sidebar()
   // keyboard walk also read, so a click can never land on a row the painter
   // did not draw.
   const jot_sidebar::Layout sections = sidebar_sections_layout();
-  const bool sidebar_focused = focus_state == FOCUS_SIDEBAR;
+  const IntegratedTerminal *active_term = get_integrated_terminal();
+  const bool sidebar_focused =
+      focus_state == FOCUS_SIDEBAR && !show_floating_terminal
+      && !(show_integrated_terminal && active_term && active_term->is_focused())
+      && !show_command_palette && !show_settings_menu && !show_quick_pick
+      && !telescope.is_active() && !search.visible() && !show_home_menu;
   const bool explorer_focused = sidebar_focused;
 
   // The explorer's root row is pinned on the column's first row
@@ -766,13 +769,9 @@ void Editor::render_sidebar()
     view.header = truncate_cells(header_label, header_w - 2);
     view.header_x = content_x + 1;
     view.header_y = root_y;
-    const bool root_selected = file_tree_selected == -1;
-    view.header_fg = root_selected ? (explorer_focused ? theme.fg_sidebar_selected
-                                                       : theme.fg_sidebar_selected_inactive)
-                                   : theme.fg_sidebar_directory;
-    view.header_bg = root_selected ? (explorer_focused ? theme.bg_sidebar_selected
-                                                       : theme.bg_sidebar_selected_inactive)
-                                   : theme.bg_sidebar;
+    const bool root_selected = file_tree_selected == -1 && explorer_focused;
+    view.header_fg = root_selected ? theme.fg_sidebar_selected : theme.fg_sidebar_directory;
+    view.header_bg = root_selected ? theme.bg_sidebar_selected : theme.bg_sidebar;
   }
 
   int tree_y = root_y + 1;
@@ -824,18 +823,10 @@ void Editor::render_sidebar()
     int row_bg = theme.bg_sidebar;
     auto git_colors = git_status_colors(theme, git_xy);
 
-    if (selected)
+    if (selected && explorer_focused)
     {
-      if (explorer_focused)
-      {
-        row_fg = theme.fg_sidebar_selected;
-        row_bg = theme.bg_sidebar_selected;
-      }
-      else
-      {
-        row_fg = theme.fg_sidebar_selected_inactive;
-        row_bg = theme.bg_sidebar_selected_inactive;
-      }
+      row_fg = theme.fg_sidebar_selected;
+      row_bg = theme.bg_sidebar_selected;
     }
 
     const int border_x = w - 1;
@@ -959,7 +950,7 @@ void Editor::render_sidebar()
     r.x = content_x + 1;
     r.y = tree_y + i;
     r.w = std::max(1, content_w - 2);
-    if (selected)
+    if (selected && explorer_focused)
     {
       r.x = content_x;
       r.w = std::max(1, content_w - 1);
