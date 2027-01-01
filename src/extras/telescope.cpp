@@ -193,17 +193,16 @@ telescope_layout_for(int render_width, int screen_height, int top_bound, int bot
   layout.inner_w = std::max(1, layout.w - 2);
   layout.inner_h = std::max(1, layout.h - 2);
 
-  // The results fill the box and the prompt is its last interior row: the
-  // picker reads top-down as what was found, then what was typed, and the
-  // bottom border closes under the prompt. The prompt starts on the interior's
-  // first cell, so it lines up with the result rows above it rather than sitting
-  // on an inset field of its own.
+  // Results sit in the top box and the search input sits in its own 3-row
+  // bordered box at the bottom of the left column (top border, input row,
+  // bottom border) whenever the picker is tall enough for both boxes.
+  const bool boxed_input = layout.inner_h >= 4;
   layout.query_x = layout.inner_x;
   layout.query_y = layout.inner_y + layout.inner_h - 1;
   layout.query_w = std::max(1, layout.inner_w - 2);
   layout.body_y = layout.inner_y;
   layout.footer_y = layout.y + layout.h - 1;
-  layout.body_h = std::max(1, layout.query_y - layout.body_y);
+  layout.body_h = std::max(1, (boxed_input ? (layout.query_y - 2) : layout.query_y) - layout.body_y);
   layout.list_x = layout.inner_x;
   layout.list_y = layout.body_y;
   layout.list_w = layout.inner_w;
