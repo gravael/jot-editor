@@ -1128,6 +1128,16 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/docgen.lua", "DocGen");
   // Quick test runner float (features/quick_test.lua).
   jot_lua::load_bundled_lua_file(L, "features/quick_test.lua", "QuickTest");
+  // Function/class jump and duplicate-comment (features/func_nav.lua).
+  jot_lua::load_bundled_lua_file(L, "features/func_nav.lua", "FuncNav");
+  // Open file/import under cursor and import sorter (features/imports.lua).
+  jot_lua::load_bundled_lua_file(L, "features/imports.lua", "Imports");
+  // LSP-free whole-word rename prompt (features/word_replace.lua).
+  jot_lua::load_bundled_lua_file(L, "features/word_replace.lua", "WordReplace");
+  // Inline UUID, date, ISO time, and epoch generators (features/generators.lua).
+  jot_lua::load_bundled_lua_file(L, "features/generators.lua", "Generators");
+  // Edit-location changelist navigation and picker (features/edit_history.lua).
+  jot_lua::load_bundled_lua_file(L, "features/edit_history.lua", "EditHistory");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
