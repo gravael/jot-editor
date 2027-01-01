@@ -48,7 +48,7 @@ void Editor::open_which_key(const std::string &chord)
   which_key_path = {chord};
   which_key_selected = 0;
   which_key_count = 0;
-  which_key_mode = editor_mode_short(mode);
+  which_key_mode = focus_state == FOCUS_EDITOR ? editor_mode_short(mode) : std::string("n");
   show_which_key = true;
 }
 

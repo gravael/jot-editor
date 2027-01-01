@@ -415,11 +415,17 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
   {
     const bool plain_ctrl_c =
         (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')) || ch == 3;
+    const bool sidebar_allows_leader =
+        focus_state == FOCUS_SIDEBAR && !sidebar_renaming
+        && ch == ' ' && !is_ctrl && !is_alt && !is_shift;
     const bool right_panel_allows_leader =
         focus_state == FOCUS_RIGHT_PANEL && active_right_panel_tab != RIGHT_PANEL_GIT
         && ch == ' ' && !is_ctrl && !is_alt && !is_shift;
+    const bool bottom_panel_allows_leader =
+        focus_state == FOCUS_BOTTOM_PANEL && ch == ' ' && !is_ctrl && !is_alt && !is_shift;
     const bool panel_owns_plain_keys =
-        focus_state != FOCUS_EDITOR && !right_panel_allows_leader && !is_ctrl && !is_alt
+        focus_state != FOCUS_EDITOR && !sidebar_allows_leader && !right_panel_allows_leader
+        && !bottom_panel_allows_leader && !is_ctrl && !is_alt
         && ((ch & KeyCode::FunctionMarker) == 0);
     if (lua_api && show_which_key)
     {
@@ -433,7 +439,8 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
         mode != EditorMode::Insert && (modal_operator != 0 || modal_textobj_mod != 0 || modal_count > 0);
     if (lua_api && !plain_ctrl_c && !modal_pending && !panel_owns_plain_keys)
     {
-      const std::string mode_tag = editor_mode_short(mode);
+      const std::string mode_tag =
+          focus_state == FOCUS_EDITOR ? editor_mode_short(mode) : std::string("n");
       auto candidates =
           event_internal::plugin_key_candidates(ch, is_ctrl, is_shift, is_alt, original_ch);
       event_internal::log_keymap_debug(ch, is_ctrl, is_shift, is_alt, original_ch, candidates);
