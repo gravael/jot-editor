@@ -41,8 +41,23 @@ void Editor::prev_pane()
 
 bool Editor::focus_pane_direction(char dir)
 {
+  const char d = (char)std::tolower((unsigned char)dir);
+  if (focus_state == FOCUS_SIDEBAR && d == 'l')
+  {
+    focus_state = FOCUS_EDITOR;
+    set_message("Focused editor");
+    needs_redraw = true;
+    return true;
+  }
   if (panes.size() < 2 || current_pane < 0 || current_pane >= (int)panes.size())
   {
+    if (focus_state == FOCUS_EDITOR && d == 'h' && show_sidebar)
+    {
+      focus_state = FOCUS_SIDEBAR;
+      set_message("Focused explorer");
+      needs_redraw = true;
+      return true;
+    }
     return false;
   }
 
@@ -53,7 +68,6 @@ bool Editor::focus_pane_direction(char dir)
     update_pane_layout();
   }
 
-  char d = (char)std::tolower((unsigned char)dir);
   const SplitPane &current = panes[(size_t)current_pane];
   int current_cx = pane_center_x(current);
   int current_cy = pane_center_y(current);
@@ -132,6 +146,13 @@ bool Editor::focus_pane_direction(char dir)
 
   if (best < 0)
   {
+    if (focus_state == FOCUS_EDITOR && d == 'h' && show_sidebar)
+    {
+      focus_state = FOCUS_SIDEBAR;
+      set_message("Focused explorer");
+      needs_redraw = true;
+      return true;
+    }
     return false;
   }
 
