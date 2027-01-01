@@ -212,7 +212,7 @@ local function update_indicator()
     })
     ind.status = ok
     local ok2 = pcall(function()
-      jot.keymap.set("Ctrl+U", ":update run", "Update jot to latest (pull & rebuild)")
+      jot.keymap.set("n", "Space u p", ":update run", "Update jot to latest (pull & rebuild)")
     end)
     ind.keymap = ok2
     if ok or ok2 then
@@ -226,7 +226,7 @@ local function update_indicator()
       ind.status = false
     end
     if ind.keymap then
-      pcall(jot.keymap.remove, "Ctrl+U")
+      pcall(jot.keymap.remove, "Space u p", "n")
       ind.keymap = false
     end
     request_redraw()
