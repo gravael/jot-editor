@@ -1148,6 +1148,16 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/grep_word.lua", "GrepWord");
   // Unsaved buffer vs disk diff and quick view toggles (features/unsaved_diff.lua).
   jot_lua::load_bundled_lua_file(L, "features/unsaved_diff.lua", "UnsavedDiff");
+  // Comment-aware trailing ; and , toggles (features/line_end.lua).
+  jot_lua::load_bundled_lua_file(L, "features/line_end.lua", "LineEnd");
+  // Inline variable refactoring (features/inline_var.lua).
+  jot_lua::load_bundled_lua_file(L, "features/inline_var.lua", "InlineVar");
+  // Language-aware try/if block wrapper (features/wrap_block.lua).
+  jot_lua::load_bundled_lua_file(L, "features/wrap_block.lua", "WrapBlock");
+  // Smart decimal, hex, binary, and ISO date stepper (features/num_step.lua).
+  jot_lua::load_bundled_lua_file(L, "features/num_step.lua", "NumStep");
+  // Project script runner picker (features/pkg_scripts.lua).
+  jot_lua::load_bundled_lua_file(L, "features/pkg_scripts.lua", "PkgScripts");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
