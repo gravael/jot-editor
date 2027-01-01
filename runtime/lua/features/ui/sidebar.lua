@@ -38,14 +38,16 @@ local function sidebar(p)
     body[i] = ""
     ops[i] = {}
   end
-  local function place(abs_x, abs_y, text, f, b, bold)
+  local function place(abs_x, abs_y, text, f, b, bold, bg_default)
     local line = abs_y - y + 1
     if line < 1 or line > h or text == "" then
       return
     end
     local col = math.max(0, abs_x - x)
     if col < w then
-      ops[line][#ops[line] + 1] = { col = col, text = text, f = f or 7, b = b or 0, bold = bold }
+      ops[line][#ops[line] + 1] = {
+        col = col, text = text, f = f or 7, b = b or 0, bold = bold, bg_default = bg_default,
+      }
     end
   end
   local function place_fill(abs_x, abs_y, ww, f, b)
@@ -66,8 +68,12 @@ local function sidebar(p)
   -- break against the status line is the background change. A rule there was a
   -- file row spent on chrome, and its T pointed at an editor bottom border that
   -- no longer exists.
+  -- Paint the right divider over the editor background so sidebar_bg does not
+  -- bleed past the vertical bar onto its right edge.
+  local border_bg_is_default = colors.default_bg ~= nil and colors.default_bg < 0
+  local border_bg = (colors.default_bg ~= nil and colors.default_bg >= 0) and colors.default_bg or bg
   for i = 1, h do
-    place(x + w - 1, y + i - 1, "│", border_fg, bg)
+    place(x + w - 1, y + i - 1, "│", border_fg, border_bg, false, border_bg_is_default)
   end
 
   -- Activity rail (left, inside the frame): active view marker + label, and
@@ -202,7 +208,10 @@ local function sidebar(p)
         end
         local at = #text
         text = text .. op.text
-        glyphs[#glyphs + 1] = { start = at, len = #op.text, fg = op.f, bg = op.b, bold = op.bold }
+        glyphs[#glyphs + 1] = {
+          start = at, len = #op.text, fg = op.f, bg = op.b, bold = op.bold,
+          bg_default = op.bg_default,
+        }
         cur = cur + tw
       end
     end
