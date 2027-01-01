@@ -371,6 +371,16 @@ bool LuaAPI::float_input(int ch, bool ctrl, bool shift, bool alt)
     lua_newtable(L);
     lua_pushinteger(L, ch);
     lua_setfield(L, -2, "key");
+    if (!ctrl && !alt && ch >= 32 && ch < 127)
+    {
+      char s[2] = {(char)ch, '\0'};
+      lua_pushlstring(L, s, 1);
+    }
+    else
+    {
+      lua_pushliteral(L, "");
+    }
+    lua_setfield(L, -2, "char");
     lua_pushboolean(L, ctrl);
     lua_setfield(L, -2, "ctrl");
     lua_pushboolean(L, shift);

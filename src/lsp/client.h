@@ -207,6 +207,13 @@ struct LSPCodeActionResult
   std::vector<LSPCodeAction> actions;
 };
 
+struct LSPCustomResponse
+{
+  int request_id = 0;
+  bool ok = true;
+  std::string raw_message;
+};
+
 class LSPClient
 {
 private:
@@ -304,6 +311,8 @@ private:
   std::map<int, PendingDocumentRequest> pending_format_requests;
   std::map<int, PendingPositionRequest> pending_rename_requests;
   std::map<int, PendingInlayRequest> pending_inlay_hint_requests;
+  std::set<int> pending_custom_requests;
+  std::vector<LSPCustomResponse> pending_custom_responses;
   std::vector<std::pair<std::string, std::vector<LSPCompletionItem>>> pending_completions;
   std::vector<std::pair<std::string, LSPCompletionItem>> pending_completion_resolves;
   std::vector<LSPHoverResult> pending_hovers;
@@ -436,6 +445,8 @@ public:
   // returned edits are converted to editor (UTF-8 byte) columns before they
   // are handed back through consume_format_results().
   bool request_format(const std::string &filepath, int tab_size);
+  int request_custom(const std::string &method, const std::string &params_json);
+  std::vector<LSPCustomResponse> consume_custom_responses();
   std::vector<std::pair<std::string, std::vector<Diagnostic>>> consume_published_diagnostics();
   std::vector<std::pair<std::string, std::vector<LSPCompletionItem>>> consume_completion_items();
   std::vector<LSPHoverResult> consume_hover_results();

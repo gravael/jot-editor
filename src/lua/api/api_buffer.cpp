@@ -27,7 +27,9 @@ void LuaAPI::on_buffer_open(const std::string &f)
 {
   if (editor)
     editor->notify_lsp_open(f);
-  fire_autocmd("BufOpen", f, -1);
+  const int idx = editor ? editor->current_buffer : -1;
+  fire_autocmd("BufOpen", f, idx);
+  fire_autocmd("BufEnter", f, idx);
   emit_buffer_event("buffer.open", f);
 }
 static const std::string &lua_empty_line()
@@ -895,4 +897,379 @@ void LuaAPI::push_buffer_get_line(lua_State *L)
   }
   const std::string &s = buf.line(line);
   lua_pushlstring(L, s.data(), s.size());
+}
+
+void LuaAPI::push_buffer_line_count(lua_State *L)
+{
+  if (!editor)
+  {
+    lua_pushinteger(L, 0);
+    return;
+  }
+  const int idx = resolve_buffer_arg(L, 1);
+  if (idx < 0)
+  {
+    lua_pushinteger(L, 0);
+    return;
+  }
+  lua_pushinteger(L, (lua_Integer)editor->buffers[(size_t)idx].line_count());
+}
+
+void LuaAPI::buffer_set_line_from_lua(lua_State *L)
+{
+  if (!editor)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const int line = (int)luaL_checkinteger(L, 1) - 1;
+  size_t len = 0;
+  const char *text = luaL_checklstring(L, 2, &len);
+  const int idx = resolve_buffer_arg(L, 3);
+  if (idx < 0 || line < 0)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  FileBuffer &buf = editor->buffers[(size_t)idx];
+  if (buf.is_lazy())
+    buf.materialize();
+  if (line >= (int)buf.lines.size())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  if (idx == editor->current_buffer)
+    editor->save_state();
+  buf.lines[(size_t)line].assign(text, len);
+  buf.modified = true;
+  buf.is_placeholder = false;
+  editor->clamp_cursor(idx);
+  if (idx == editor->current_buffer)
+    editor->ensure_cursor_visible();
+  editor->needs_redraw = true;
+  on_buffer_change(buf.filepath, "");
+  lua_pushboolean(L, 1);
+}
+
+void LuaAPI::buffer_set_lines_from_lua(lua_State *L)
+{
+  if (!editor)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  int start = (int)luaL_checkinteger(L, 1) - 1;
+  int end = (int)luaL_checkinteger(L, 2) - 1;
+  luaL_checktype(L, 3, LUA_TTABLE);
+  const int idx = resolve_buffer_arg(L, 4);
+  if (idx < 0)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  FileBuffer &buf = editor->buffers[(size_t)idx];
+  if (buf.is_lazy())
+    buf.materialize();
+  const int n = (int)buf.lines.size();
+  // 1-based inclusive [start..end]; end < start inserts before start.
+  start = std::clamp(start, 0, n);
+  int erase_end = end < start ? start : std::clamp(end + 1, start, n);
+
+  std::vector<std::string> replacement;
+  const int count = (int)lua_rawlen(L, 3);
+  replacement.reserve((size_t)count);
+  for (int i = 1; i <= count; ++i)
+  {
+    lua_rawgeti(L, 3, i);
+    size_t len = 0;
+    const char *s = lua_tolstring(L, -1, &len);
+    replacement.emplace_back(s ? s : "", s ? len : 0);
+    lua_pop(L, 1);
+  }
+
+  if (idx == editor->current_buffer)
+    editor->save_state();
+  buf.lines.erase(buf.lines.begin() + start, buf.lines.begin() + erase_end);
+  buf.lines.insert(buf.lines.begin() + start, replacement.begin(), replacement.end());
+  if (buf.lines.empty())
+    buf.lines.push_back("");
+  buf.modified = true;
+  buf.is_placeholder = false;
+  editor->clamp_cursor(idx);
+  if (idx == editor->current_buffer)
+    editor->ensure_cursor_visible();
+  editor->needs_redraw = true;
+  on_buffer_change(buf.filepath, "");
+  lua_pushboolean(L, 1);
+}
+
+void LuaAPI::push_pane_current(lua_State *L)
+{
+  if (!editor || editor->panes.empty() || editor->current_pane < 0
+      || editor->current_pane >= (int)editor->panes.size())
+  {
+    lua_pushnil(L);
+    return;
+  }
+  lua_pushinteger(L, editor->current_pane + 1);
+}
+
+void LuaAPI::pane_focus_from_lua(lua_State *L)
+{
+  if (!editor)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const int pane_idx = (int)luaL_checkinteger(L, 1) - 1;
+  if (pane_idx < 0 || pane_idx >= (int)editor->panes.size())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  editor->activate_pane(pane_idx);
+  lua_pushboolean(L, 1);
+}
+
+void LuaAPI::pane_set_buffer_from_lua(lua_State *L)
+{
+  if (!editor || editor->panes.empty())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const int pane_idx =
+      lua_isnil(L, 1) ? editor->current_pane : ((int)luaL_checkinteger(L, 1) - 1);
+  const int buf_idx = resolve_buffer_arg(L, 2);
+  if (pane_idx < 0 || pane_idx >= (int)editor->panes.size() || buf_idx < 0
+      || buf_idx >= (int)editor->buffers.size())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  if (pane_idx == editor->current_pane)
+  {
+    editor->pane_show_buffer(buf_idx);
+  }
+  else
+  {
+    SplitPane &pane = editor->panes[(size_t)pane_idx];
+    pane.buffer_id = buf_idx;
+    pane.view_buffer_id = -1;
+    if (std::find(pane.tab_buffer_ids.begin(), pane.tab_buffer_ids.end(), buf_idx)
+        == pane.tab_buffer_ids.end())
+    {
+      pane.tab_buffer_ids.push_back(buf_idx);
+    }
+    editor->needs_redraw = true;
+  }
+  lua_pushboolean(L, 1);
+}
+
+void LuaAPI::pane_close_from_lua(lua_State *L)
+{
+  if (!editor || editor->panes.size() <= 1)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const size_t before = editor->panes.size();
+  if (lua_gettop(L) >= 1 && !lua_isnil(L, 1))
+  {
+    const int target = (int)luaL_checkinteger(L, 1) - 1;
+    if (target < 0 || target >= (int)editor->panes.size())
+    {
+      lua_pushboolean(L, 0);
+      return;
+    }
+    editor->activate_pane(target);
+  }
+  editor->close_pane();
+  lua_pushboolean(L, editor->panes.size() < before ? 1 : 0);
+}
+
+void LuaAPI::push_pane_snapshot(lua_State *L)
+{
+  if (!editor || editor->panes.empty() || editor->pane_tree.empty() || editor->pane_root < 0
+      || editor->pane_root >= (int)editor->pane_tree.size())
+  {
+    lua_pushnil(L);
+    return;
+  }
+  editor->capture_pane_view(editor->current_pane);
+  std::function<void(int)> push_node = [&](int node_idx)
+  {
+    if (node_idx < 0 || node_idx >= (int)editor->pane_tree.size())
+    {
+      lua_pushnil(L);
+      return;
+    }
+    const PaneTreeNode &node = editor->pane_tree[(size_t)node_idx];
+    lua_newtable(L);
+    if (node.leaf)
+    {
+      lua_push_str_field(L, "type", "leaf");
+      const int pi = node.pane_index;
+      lua_push_int_field(L, "pane", pi + 1);
+      lua_push_bool_field(L, "active", pi == editor->current_pane);
+      if (pi >= 0 && pi < (int)editor->panes.size())
+      {
+        const SplitPane &p = editor->panes[(size_t)pi];
+        lua_push_int_field(L, "buffer", p.buffer_id + 1);
+        if (p.buffer_id >= 0 && p.buffer_id < (int)editor->buffers.size())
+        {
+          const FileBuffer &b = editor->buffers[(size_t)p.buffer_id];
+          lua_push_str_field(L, "path", b.filepath);
+          const Cursor c = (pi == editor->current_pane) ? b.cursor : p.view_cursor;
+          const int scroll = (pi == editor->current_pane) ? b.scroll_offset : p.view_scroll_offset;
+          lua_push_int_field(L, "line", c.y + 1);
+          lua_push_int_field(L, "col", c.x + 1);
+          lua_push_int_field(L, "scroll", scroll + 1);
+        }
+      }
+      return;
+    }
+    lua_push_str_field(L, "type", "split");
+    lua_push_bool_field(L, "vertical", node.vertical);
+    lua_pushnumber(L, (lua_Number)node.ratio);
+    lua_setfield(L, -2, "ratio");
+    push_node(node.first);
+    lua_setfield(L, -2, "first");
+    push_node(node.second);
+    lua_setfield(L, -2, "second");
+  };
+  push_node(editor->pane_root);
+}
+
+void LuaAPI::pane_restore_from_lua(lua_State *L)
+{
+  if (!editor || !lua_istable(L, 1))
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  while (editor->panes.size() > 1)
+  {
+    editor->close_pane();
+  }
+  if (editor->panes.empty())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+
+  int active_pane_target = 0;
+
+  std::function<int(int, int)> find_leaf = [&](int node_idx, int pane_idx) -> int
+  {
+    if (node_idx < 0 || node_idx >= (int)editor->pane_tree.size())
+      return -1;
+    const PaneTreeNode &n = editor->pane_tree[(size_t)node_idx];
+    if (n.leaf)
+      return n.pane_index == pane_idx ? node_idx : -1;
+    int left = find_leaf(n.first, pane_idx);
+    return left >= 0 ? left : find_leaf(n.second, pane_idx);
+  };
+
+  std::function<void(int, int)> apply_node = [&](int tbl_idx, int pane_idx)
+  {
+    if (!lua_istable(L, tbl_idx))
+      return;
+    const std::string kind = table_string(L, tbl_idx, "type", "leaf");
+    if (kind == "split")
+    {
+      const bool vertical = table_bool(L, tbl_idx, "vertical", true);
+      lua_getfield(L, tbl_idx, "ratio");
+      float ratio = lua_isnumber(L, -1) ? (float)lua_tonumber(L, -1) : 0.5f;
+      lua_pop(L, 1);
+      ratio = std::clamp(ratio, 0.1f, 0.9f);
+
+      const int buf_id =
+          (pane_idx >= 0 && pane_idx < (int)editor->panes.size())
+              ? editor->panes[(size_t)pane_idx].buffer_id
+              : editor->current_buffer;
+      const int new_pane =
+          editor->split_pane_at(pane_idx, vertical ? 1 : 0, vertical ? 0 : 1, buf_id, false, false);
+      if (new_pane >= 0)
+      {
+        const int leaf = find_leaf(editor->pane_root, new_pane);
+        if (leaf >= 0)
+        {
+          const int parent = editor->pane_tree[(size_t)leaf].parent;
+          if (parent >= 0 && parent < (int)editor->pane_tree.size())
+          {
+            editor->pane_tree[(size_t)parent].ratio = ratio;
+          }
+        }
+      }
+      lua_getfield(L, tbl_idx, "first");
+      if (lua_istable(L, -1))
+      {
+        apply_node(lua_gettop(L), pane_idx);
+      }
+      lua_pop(L, 1);
+      lua_getfield(L, tbl_idx, "second");
+      if (lua_istable(L, -1) && new_pane >= 0)
+      {
+        apply_node(lua_gettop(L), new_pane);
+      }
+      lua_pop(L, 1);
+      return;
+    }
+
+    if (pane_idx < 0 || pane_idx >= (int)editor->panes.size())
+      return;
+    editor->activate_pane(pane_idx);
+    const std::string path = table_string(L, tbl_idx, "path", "");
+    if (!path.empty())
+    {
+      int found = -1;
+      for (size_t i = 0; i < editor->buffers.size(); ++i)
+      {
+        if (editor->buffers[i].filepath == path)
+        {
+          found = (int)i;
+          break;
+        }
+      }
+      if (found >= 0)
+      {
+        editor->pane_show_buffer(found);
+      }
+      else
+      {
+        std::error_code ec;
+        if (fs::exists(path, ec))
+        {
+          editor->open_file(path);
+        }
+      }
+    }
+    const int line = table_int(L, tbl_idx, "line", 1) - 1;
+    const int col = table_int(L, tbl_idx, "col", 1) - 1;
+    const int scroll = table_int(L, tbl_idx, "scroll", 1) - 1;
+    if (editor->current_buffer >= 0 && editor->current_buffer < (int)editor->buffers.size())
+    {
+      FileBuffer &buf = editor->buffers[(size_t)editor->current_buffer];
+      buf.cursor.y = std::max(0, line);
+      buf.cursor.x = std::max(0, col);
+      editor->clamp_cursor(editor->current_buffer);
+      buf.scroll_offset = std::clamp(scroll, 0, std::max(0, (int)buf.line_count() - 1));
+      editor->capture_pane_view(pane_idx);
+    }
+    if (table_bool(L, tbl_idx, "active", false))
+    {
+      active_pane_target = pane_idx;
+    }
+  };
+
+  apply_node(1, 0);
+  editor->update_pane_layout();
+  if (active_pane_target >= 0 && active_pane_target < (int)editor->panes.size())
+  {
+    editor->activate_pane(active_pane_target);
+  }
+  editor->needs_redraw = true;
+  lua_pushboolean(L, 1);
 }

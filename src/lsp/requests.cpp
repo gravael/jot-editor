@@ -820,6 +820,37 @@ std::vector<LSPCodeActionResult> LSPClient::consume_code_action_results()
   return out;
 }
 
+int LSPClient::request_custom(const std::string &method, const std::string &params_json)
+{
+  if (!running || method.empty())
+  {
+    return -1;
+  }
+  if (pending_custom_requests.size() >= 64)
+  {
+    last_error = "too many pending custom LSP requests";
+    return -1;
+  }
+  const int request_id = next_request_id++;
+  pending_custom_requests.insert(request_id);
+  std::ostringstream json;
+  json << "{\"jsonrpc\":\"2.0\",\"id\":" << request_id << ",\"method\":\"" << json_escape(method)
+       << "\",\"params\":" << (params_json.empty() ? "null" : params_json) << "}";
+  if (!send_message(json.str()))
+  {
+    pending_custom_requests.erase(request_id);
+    return -1;
+  }
+  return request_id;
+}
+
+std::vector<LSPCustomResponse> LSPClient::consume_custom_responses()
+{
+  auto out = std::move(pending_custom_responses);
+  pending_custom_responses.clear();
+  return out;
+}
+
 bool LSPClient::has_open_document(const std::string &filepath) const
 {
   if (filepath.empty())

@@ -90,6 +90,21 @@ namespace lua_bind
     api(L).push_buffer_get_line(L);
     return 1;
   }
+  int l_buf_line_count(lua_State *L)
+  {
+    api(L).push_buffer_line_count(L);
+    return 1;
+  }
+  int l_buf_set_line(lua_State *L)
+  {
+    api(L).buffer_set_line_from_lua(L);
+    return 1;
+  }
+  int l_buf_set_lines(lua_State *L)
+  {
+    api(L).buffer_set_lines_from_lua(L);
+    return 1;
+  }
   int l_buf_select(lua_State *L)
   {
     api(L).buffer_select_from_lua(L);

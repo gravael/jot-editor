@@ -302,6 +302,87 @@ void EventLoop::unwatch_path(const std::string &path)
   fs_events_.erase(it);
 }
 
+int EventLoop::watch_fs_event(const std::string &path, FsEventCallback cb, bool recursive)
+{
+  if (path.empty() || !cb)
+  {
+    return 0;
+  }
+  assert_main_thread();
+  prepare();
+
+  auto watcher = std::make_unique<FsEventHandle>();
+  watcher->owner = this;
+  watcher->path = path;
+  watcher->callback = std::move(cb);
+  watcher->event.data = watcher.get();
+
+  int rc = uv_fs_event_init(&loop_, &watcher->event);
+  if (rc != 0)
+  {
+    return 0;
+  }
+
+  unsigned int flags = recursive ? UV_FS_EVENT_RECURSIVE : 0;
+  rc = uv_fs_event_start(
+      &watcher->event,
+      [](uv_fs_event_t *handle, const char *filename, int events, int status)
+      {
+        (void)events;
+        auto *watcher = static_cast<FsEventHandle *>(handle->data);
+        if (!watcher || !watcher->callback || status < 0)
+        {
+          return;
+        }
+        std::string changed = watcher->path;
+        if (filename && filename[0])
+        {
+          // Watching a single file already stores the full file path; only
+          // append filename when watching a directory.
+          const std::string fname(filename);
+          const bool ends_with_name =
+              changed.size() >= fname.size()
+              && changed.compare(changed.size() - fname.size(), fname.size(), fname) == 0
+              && (changed.size() == fname.size()
+                  || changed[changed.size() - fname.size() - 1] == '/'
+                  || changed[changed.size() - fname.size() - 1] == '\\');
+          if (!ends_with_name)
+          {
+            if (!changed.empty() && changed.back() != '/' && changed.back() != '\\')
+              changed += "/";
+            changed += fname;
+          }
+        }
+        watcher->callback(changed);
+      },
+      path.c_str(),
+      flags);
+  if (rc != 0)
+  {
+    uv_close(reinterpret_cast<uv_handle_t *>(&watcher->event), EventLoop::close_delete_fs_event);
+    watcher.release();
+    return 0;
+  }
+
+  const int id = next_fs_event_id_++;
+  fs_id_events_[id] = std::move(watcher);
+  return id;
+}
+
+void EventLoop::unwatch_fs_event(int id)
+{
+  assert_main_thread();
+  auto it = fs_id_events_.find(id);
+  if (it == fs_id_events_.end())
+  {
+    return;
+  }
+  uv_fs_event_stop(&it->second->event);
+  FsEventHandle *watcher = it->second.release();
+  uv_close(reinterpret_cast<uv_handle_t *>(&watcher->event), EventLoop::close_delete_fs_event);
+  fs_id_events_.erase(it);
+}
+
 void EventLoop::post(PostCallback cb)
 {
   prepare();
@@ -389,6 +470,17 @@ void EventLoop::close_all_handles()
     }
   }
   fs_events_.clear();
+
+  for (auto &entry : fs_id_events_)
+  {
+    uv_fs_event_stop(&entry.second->event);
+    if (!uv_is_closing(reinterpret_cast<uv_handle_t *>(&entry.second->event)))
+    {
+      FsEventHandle *watcher = entry.second.release();
+      uv_close(reinterpret_cast<uv_handle_t *>(&watcher->event), EventLoop::close_delete_fs_event);
+    }
+  }
+  fs_id_events_.clear();
 
   if (async_initialized_ && !uv_is_closing(reinterpret_cast<uv_handle_t *>(&async_)))
   {

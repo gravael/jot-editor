@@ -641,6 +641,15 @@ void LSPClient::handle_stdout_data(const std::string &data)
       pending_rename_requests.erase(rename_it);
       continue;
     }
+
+    auto custom_it = pending_custom_requests.find(request_id);
+    if (custom_it != pending_custom_requests.end())
+    {
+      const bool ok = (json_object_get(root, "error") == nullptr);
+      pending_custom_responses.push_back({request_id, ok, message});
+      pending_custom_requests.erase(custom_it);
+      continue;
+    }
   }
 }
 

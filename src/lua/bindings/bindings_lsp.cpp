@@ -47,6 +47,11 @@ namespace lua_bind
     api(L).lsp_request_from_lua(L, 3);
     return 0;
   }
+  int l_lsp_request(lua_State *L)
+  {
+    api(L).lsp_request_from_lua(L);
+    return 2;
+  }
   int l_lsp_disabled(lua_State *L)
   {
     api(L).push_lsp_disabled(L);

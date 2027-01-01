@@ -101,4 +101,34 @@ namespace lua_bind
     api(L).host().render.swap_panes();
     return 0;
   }
+  int l_pane_current(lua_State *L)
+  {
+    api(L).push_pane_current(L);
+    return 1;
+  }
+  int l_pane_focus(lua_State *L)
+  {
+    api(L).pane_focus_from_lua(L);
+    return 1;
+  }
+  int l_pane_set_buffer(lua_State *L)
+  {
+    api(L).pane_set_buffer_from_lua(L);
+    return 1;
+  }
+  int l_pane_close(lua_State *L)
+  {
+    api(L).pane_close_from_lua(L);
+    return 1;
+  }
+  int l_pane_snapshot(lua_State *L)
+  {
+    api(L).push_pane_snapshot(L);
+    return 1;
+  }
+  int l_pane_restore(lua_State *L)
+  {
+    api(L).pane_restore_from_lua(L);
+    return 1;
+  }
 } // namespace lua_bind

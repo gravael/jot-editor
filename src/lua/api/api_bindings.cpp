@@ -296,8 +296,11 @@ bool LuaAPI::init()
   field(L, "clear_selection", l_buf_clear_selection);
   field(L, "apply_edit", l_buf_apply_edit);
   field(L, "lines", l_buf_lines);
+  field(L, "line_count", l_buf_line_count);
   field(L, "filetype", l_buf_filetype);
   field(L, "get_line", l_buf_get_line);
+  field(L, "set_line", l_buf_set_line);
+  field(L, "set_lines", l_buf_set_lines);
   field(L, "switch", l_switch_buffer);
   field(L, "set_var", l_buf_set_var);
   field(L, "get_var", l_buf_get_var);
@@ -418,8 +421,11 @@ bool LuaAPI::init()
   field(L, "clear_selection", l_buf_clear_selection);
   field(L, "apply_edit", l_buf_apply_edit);
   field(L, "lines", l_buf_lines);
+  field(L, "line_count", l_buf_line_count);
   field(L, "filetype", l_buf_filetype);
   field(L, "get_line", l_buf_get_line);
+  field(L, "set_line", l_buf_set_line);
+  field(L, "set_lines", l_buf_set_lines);
   field(L, "set_var", l_buf_set_var);
   field(L, "get_var", l_buf_get_var);
   field(L, "del_var", l_buf_del_var);
@@ -534,6 +540,8 @@ bool LuaAPI::init()
   field(L, "write", l_file_write);
   field(L, "mkdir", l_file_mkdir);
   field(L, "remove", l_file_remove);
+  field(L, "watch", l_file_watch);
+  field(L, "unwatch", l_file_unwatch);
   lua_setfield(L, -2, "file");
   lua_newtable(L);
   field(L, "toggle_sidebar", l_toggle_sidebar);
@@ -550,6 +558,9 @@ bool LuaAPI::init()
   lua_newtable(L);
   field(L, "layout", l_layout);
   field(L, "list", l_panes);
+  field(L, "current", l_pane_current);
+  field(L, "focus", l_pane_focus);
+  field(L, "set_buffer", l_pane_set_buffer);
   field(L, "split_horizontal", l_split_h);
   field(L, "split_vertical", l_split_v);
   field(L, "focus_next", l_focus_next);
@@ -559,7 +570,9 @@ bool LuaAPI::init()
   field(L, "equalize", l_equalize);
   field(L, "zoom", l_zoom);
   field(L, "swap", l_swap);
-  command_field(L, this, "close", "Close Pane");
+  field(L, "close", l_pane_close);
+  field(L, "snapshot", l_pane_snapshot);
+  field(L, "restore", l_pane_restore);
   lua_setfield(L, -2, "pane");
   lua_newtable(L);
   field(L, "memory", l_process_memory);
@@ -582,6 +595,9 @@ bool LuaAPI::init()
   field(L, "execute", l_editor_execute);
   field(L, "request_redraw", l_editor_redraw);
   field(L, "info", l_editor_info);
+  field(L, "toggle_sidebar", l_toggle_sidebar);
+  field(L, "toggle_zen", l_toggle_zen);
+  field(L, "toggle_terminal", l_toggle_terminal);
   lua_setfield(L, -2, "editor");
   lua_newtable(L);
   field(L, "execute", l_command);
@@ -647,6 +663,7 @@ bool LuaAPI::init()
   field(L, "request_definition", l_lsp_request_definition);
   field(L, "request_symbols", l_lsp_request_symbols);
   field(L, "request_completion", l_lsp_request_completion);
+  field(L, "request", l_lsp_request);
   field(L, "hover_ui", l_lsp_hover_ui);
   field(L, "accept_completion", l_lsp_accept_completion);
   field(L, "register_snippet_handler", l_lsp_register_snippet_handler);
@@ -1059,6 +1076,10 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/buffer_switcher.lua", "BufferSwitcher");
   // Workspace sessions (features/sessions.lua): save/restore tabs & cursors.
   jot_lua::load_bundled_lua_file(L, "features/sessions.lua", "Sessions");
+  // Git gutter signs & hunk actions (features/git_signs.lua).
+  jot_lua::load_bundled_lua_file(L, "features/git_signs.lua", "GitSigns");
+  // Live ripgrep picker with code preview (features/live_grep.lua).
+  jot_lua::load_bundled_lua_file(L, "features/live_grep.lua", "LiveGrep");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");

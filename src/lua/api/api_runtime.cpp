@@ -119,6 +119,13 @@ void LuaAPI::cleanup()
   // goes away.
   clear_raw_hooks();
   clear_lua_policies();
+  clear_file_watchers();
+  if (lua_state)
+  {
+    for (const auto &kv : pending_lsp_custom_)
+      luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
+  }
+  pending_lsp_custom_.clear();
   lua_ui_handlers_.clear();
   bundled_ui_handlers_.clear();
   frame_components_ref_ = LUA_NOREF;
@@ -170,6 +177,13 @@ void LuaAPI::clear_runtime_state()
   // registers again as it reloads, so the fallback covers the gap).
   clear_raw_hooks();
   clear_lua_policies();
+  clear_file_watchers();
+  if (lua_state)
+  {
+    for (const auto &kv : pending_lsp_custom_)
+      luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
+  }
+  pending_lsp_custom_.clear();
 }
 bool LuaAPI::load_script_path(const std::string &module, const std::string &path)
 {

@@ -54,6 +54,8 @@ public:
 
   bool watch_path(const std::string &path, FsEventCallback cb, bool recursive = false);
   void unwatch_path(const std::string &path);
+  int watch_fs_event(const std::string &path, FsEventCallback cb, bool recursive = false);
+  void unwatch_fs_event(int id);
 
   void post(PostCallback cb);
 
@@ -104,6 +106,8 @@ private:
   std::unordered_map<int, std::unique_ptr<FdWatcherHandle>> watchers_;
   std::unordered_map<TimerId, std::unique_ptr<TimerHandle>> timers_;
   std::unordered_map<std::string, std::unique_ptr<FsEventHandle>> fs_events_;
+  std::unordered_map<int, std::unique_ptr<FsEventHandle>> fs_id_events_;
+  int next_fs_event_id_ = 1;
   TimerId next_timer_id_ = 1;
   std::vector<PostCallback> pending_posts_;
   std::mutex pending_mutex_;

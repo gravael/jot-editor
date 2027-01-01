@@ -86,6 +86,16 @@ namespace lua_bind
     }
     return 1;
   }
+  int l_file_watch(lua_State *L)
+  {
+    api(L).file_watch_from_lua(L);
+    return 1;
+  }
+  int l_file_unwatch(lua_State *L)
+  {
+    api(L).file_unwatch_from_lua(L);
+    return 1;
+  }
   int l_editor_default_tab(lua_State *L)
   {
     api(L).default_tab_from_lua(L);

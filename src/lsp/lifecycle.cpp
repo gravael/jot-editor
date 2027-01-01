@@ -224,6 +224,13 @@ void Editor::poll_lsp_clients()
     {
       handle_workspace_symbols_result(entry);
     }
+
+    auto custom_responses = client->consume_custom_responses();
+    for (const auto &resp : custom_responses)
+    {
+      if (lua_api)
+        lua_api->try_deliver_lsp_custom(resp.request_id, resp.ok, resp.raw_message);
+    }
   }
   handle_lsp_references_results();
   handle_lsp_code_action_results();

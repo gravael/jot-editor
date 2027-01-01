@@ -175,6 +175,10 @@ private:
   static bool is_rapid_autocmd(const std::string &event);
   // Native timers with Lua callbacks (jot.timer).
   std::unordered_map<uint64_t, LuaTimerEntry> timer_entries_;
+  // Active libuv file watchers owned by Lua (jot.file.watch): watch id -> Lua ref.
+  std::unordered_map<int, int> file_watch_refs_;
+  // Pending custom LSP requests (jot.lsp.request): JSON-RPC id -> Lua callback ref.
+  std::unordered_map<int, int> pending_lsp_custom_;
   // Last observed debugger state signature (dedupes debugger.state_changed).
   std::string last_debugger_sig_;
   // Process memory cache: resident set size is re-read at most once per
@@ -720,9 +724,26 @@ public:
   void lsp_install_from_lua(lua_State *L);
   void lsp_remove_from_lua(lua_State *L);
   void lsp_restart_all_from_lua(lua_State *L);
-  // Buffer extras: extension-based filetype and single-line read.
+  // Buffer extras: extension-based filetype, line count, and line read/write.
   void push_buffer_filetype(lua_State *L);
   void push_buffer_get_line(lua_State *L);
+  void push_buffer_line_count(lua_State *L);
+  void buffer_set_line_from_lua(lua_State *L);
+  void buffer_set_lines_from_lua(lua_State *L);
+  // Split-pane tree control (jot.pane.*).
+  void push_pane_current(lua_State *L);
+  void pane_focus_from_lua(lua_State *L);
+  void pane_set_buffer_from_lua(lua_State *L);
+  void pane_close_from_lua(lua_State *L);
+  void push_pane_snapshot(lua_State *L);
+  void pane_restore_from_lua(lua_State *L);
+  // File watchers (jot.file.watch / unwatch).
+  void file_watch_from_lua(lua_State *L);
+  void file_unwatch_from_lua(lua_State *L);
+  void clear_file_watchers();
+  // Generic LSP request (jot.lsp.request).
+  void lsp_request_from_lua(lua_State *L);
+  bool try_deliver_lsp_custom(int request_id, bool ok, const std::string &raw_message);
   // Git diff panel (jot.git.diff).
   void git_diff_from_lua(lua_State *L);
   // Timers (jot.timer): schedule native event-loop timers that invoke Lua

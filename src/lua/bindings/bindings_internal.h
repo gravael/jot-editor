@@ -263,6 +263,18 @@ namespace lua_bind
   int l_buf_filetype(lua_State *L);
   int l_emmet_expand(lua_State *L);
   int l_buf_get_line(lua_State *L);
+  int l_buf_line_count(lua_State *L);
+  int l_buf_set_line(lua_State *L);
+  int l_buf_set_lines(lua_State *L);
+  int l_pane_current(lua_State *L);
+  int l_pane_focus(lua_State *L);
+  int l_pane_set_buffer(lua_State *L);
+  int l_pane_close(lua_State *L);
+  int l_pane_snapshot(lua_State *L);
+  int l_pane_restore(lua_State *L);
+  int l_file_watch(lua_State *L);
+  int l_file_unwatch(lua_State *L);
+  int l_lsp_request(lua_State *L);
   int l_git_diff(lua_State *L);
   // The raw layer (jot.screen / jot.input / jot.term), see bindings_screen.cpp.
   int l_screen_write(lua_State *L);
