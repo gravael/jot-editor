@@ -123,9 +123,14 @@ jot.keymap.set("n", "Space u s", ":settings", "Settings")
 
 -- Terminal.
 jot.keymap.set("n", "Space t", "", "Terminal")
-jot.keymap.set("n", "Space t t", ":terminal", "Toggle terminal panel")
-jot.keymap.set("n", "Space t f", ":termfloat", "Toggle floating terminal")
+jot.keymap.set("n", "Space t t", ":terminal", "Toggle panel")
+jot.keymap.set("n", "Space t f", ":termfloat", "Floating terminal")
 jot.keymap.set("n", "Space t n", ":terminalnew", "New terminal")
+jot.keymap.set("n", "Space t x", ":termclose", "Kill terminal")
+jot.keymap.set("n", "Space t z", ":termzoom", "Toggle zoom")
+jot.keymap.set("n", "Space t c", ":termclear", "Clear terminal")
+jot.keymap.set("n", "Space t ]", ":termnext", "Next terminal")
+jot.keymap.set("n", "Space t [", ":termprev", "Previous terminal")
 
 -- Selection, surround, and multi-cursor.
 jot.keymap.set({ "n", "v" }, "Space s", "", "Selection / Surround")

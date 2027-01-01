@@ -635,6 +635,33 @@ bool Editor::execute_ex_command(const std::string &input_line)
   {
     toggle_floating_terminal();
   }
+  else if (lcmd == "termclose" || lcmd == "termkill" || lcmd == "terminalclose")
+  {
+    if (integrated_terminals.empty())
+    {
+      set_message("No active terminal");
+    }
+    else
+    {
+      close_integrated_terminal(current_integrated_terminal);
+    }
+  }
+  else if (lcmd == "termnext" || lcmd == "terminalnext")
+  {
+    cycle_integrated_terminal(1);
+  }
+  else if (lcmd == "termprev" || lcmd == "terminalprev")
+  {
+    cycle_integrated_terminal(-1);
+  }
+  else if (lcmd == "termclear" || lcmd == "terminalclear")
+  {
+    clear_integrated_terminal();
+  }
+  else if (lcmd == "termrename" || lcmd == "terminalrename")
+  {
+    rename_integrated_terminal(arg);
+  }
   else if (lcmd == "textzoom" || lcmd == "textscale")
   {
     // The grid's own text size, which is not what :termzoom does (that is the

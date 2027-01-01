@@ -187,10 +187,55 @@ void Editor::handle_floating_terminal_input(int ch, bool is_ctrl, bool is_shift,
     return;
   }
 
-  // Esc is the box's way out: the overlay goes, the shell stays.
-  if (ch == 27)
+  // Ctrl+\ always hides the floating terminal, even inside altscreen TUI apps.
+  // Plain Esc hides when at a normal shell prompt, and forwards to altscreen apps.
+  const bool ctrl_backslash = ch == 28 || (is_ctrl && ch == '\\');
+  if (ctrl_backslash || (ch == 27 && !term->is_altscreen()))
   {
     hide_floating_terminal("Floating terminal hidden (Alt+Shift+T brings it back)");
+    return;
+  }
+
+  if (is_shift && (ch == 1015 || ch == 1016) && !term->is_altscreen())
+  {
+    const TerminalView view = floating_terminal_view();
+    const int step = std::max(1, view.h / 2);
+    if (term->scroll_lines(ch == 1015 ? step : -step, view.h))
+    {
+      needs_redraw = true;
+    }
+    return;
+  }
+
+  if (is_ctrl && is_shift && (ch == 'c' || ch == 'C'))
+  {
+    if (terminal_sel_active && terminal_sel_in_float)
+    {
+      const std::string text = terminal_selection_text();
+      if (!text.empty())
+      {
+        set_clipboard_text(text);
+        set_message("Copied " + std::to_string(text.size()) + " chars from terminal");
+        needs_redraw = true;
+      }
+    }
+    return;
+  }
+
+  if (is_ctrl && is_shift && (ch == 'v' || ch == 'V'))
+  {
+    const std::string clip = clipboard_for_paste();
+    if (!clip.empty() && term->send_text(clip))
+    {
+      needs_redraw = true;
+    }
+    return;
+  }
+
+  if (is_ctrl && is_shift && (ch == 'k' || ch == 'K'))
+  {
+    term->clear_history();
+    needs_redraw = true;
     return;
   }
 

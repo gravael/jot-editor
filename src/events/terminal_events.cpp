@@ -12,6 +12,12 @@ void Editor::handle_terminal_event(const Event &ev)
 
   if (ev.type == EVENT_PASTE)
   {
+    if (show_floating_terminal && floating_terminal)
+    {
+      floating_terminal->send_text(ev.paste.text ? ev.paste.text : "");
+      needs_redraw = true;
+      return;
+    }
     IntegratedTerminal *active_terminal = get_integrated_terminal();
     if (show_integrated_terminal && active_terminal && active_terminal->is_focused())
     {
@@ -348,7 +354,14 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
                                   || original_ch == 30;
   if (toggle_terminal_shortcut)
   {
-    toggle_integrated_terminal();
+    if (show_floating_terminal)
+    {
+      hide_floating_terminal("Floating terminal hidden (Alt+Shift+T brings it back)");
+    }
+    else
+    {
+      toggle_integrated_terminal();
+    }
     needs_redraw = true;
     return;
   }

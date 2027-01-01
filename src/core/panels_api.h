@@ -50,6 +50,10 @@ bool update_terminal_resize_drag(int y);
 void end_terminal_resize_drag();
 void close_integrated_terminal(int index);
 void activate_integrated_terminal(int index, bool focus = true);
+void cycle_integrated_terminal(int delta);
+void clear_integrated_terminal();
+void rename_integrated_terminal(const std::string &name);
+void adjust_integrated_terminal_height(int delta);
 // The floating terminal: its own shell in a box over the active pane
 // (src/terminal/terminal_float.cpp). Esc hides it without ending the
 // shell, so the next toggle returns to the same prompt.
