@@ -257,20 +257,43 @@ bool LuaAPI::route_modal_key(int key, bool ctrl, bool shift, bool alt, bool fron
     auto &editor = input->editor;
     const std::string_view name(luaL_checkstring(state, 1));
     const int ch = input->key;
+    // terminal_events normalizes Ctrl+A..Z (1..26) to lowercase letters with
+    // ctrl=true; restore control codes for single-int modal handlers so Ctrl+C
+    // dismisses modals and Ctrl+N/P navigate instead of typing into search boxes.
+    int modal_ch = ch;
+    if (input->ctrl && !input->alt)
+    {
+      if (!input->shift && (ch == 'c' || ch == 'C' || ch == 3))
+      {
+        modal_ch = 27;
+      }
+      else if (ch >= 'a' && ch <= 'z')
+      {
+        modal_ch = ch - 'a' + 1;
+      }
+      else if (ch >= 'A' && ch <= 'Z')
+      {
+        modal_ch = ch - 'A' + 1;
+      }
+    }
+    else if (input->alt && ch >= 32 && ch < 127)
+    {
+      modal_ch = -1;
+    }
     bool consumed = true;
-    if (name == "popup") editor.handle_popup_input(ch);
-    else if (name == "settings") editor.handle_settings_input(ch);
+    if (name == "popup") editor.handle_popup_input(modal_ch);
+    else if (name == "settings") editor.handle_settings_input(modal_ch);
     else if (name == "home")
       consumed = editor.handle_home_menu_input(ch, input->ctrl, input->shift, input->alt);
-    else if (name == "menu") editor.handle_menu_bar_input(ch);
-    else if (name == "context") editor.handle_context_menu_input(ch);
-    else if (name == "winbar") consumed = editor.handle_winbar_menu_input(ch);
-    else if (name == "tree_sitter") consumed = editor.handle_tree_sitter_status_input(ch);
-    else if (name == "lsp") editor.handle_lsp_status_input(ch);
+    else if (name == "menu") editor.handle_menu_bar_input(modal_ch);
+    else if (name == "context") editor.handle_context_menu_input(modal_ch);
+    else if (name == "winbar") consumed = editor.handle_winbar_menu_input(modal_ch);
+    else if (name == "tree_sitter") consumed = editor.handle_tree_sitter_status_input(modal_ch);
+    else if (name == "lsp") editor.handle_lsp_status_input(modal_ch);
     else if (name == "palette") editor.handle_command_palette(ch, input->ctrl, input->shift, input->alt);
     else if (name == "search") editor.search.handle_panel_input(ch, input->ctrl, input->shift);
-    else if (name == "telescope") editor.handle_telescope(ch);
-    else if (name == "picker") editor.handle_quick_pick_input(ch);
+    else if (name == "telescope") editor.handle_telescope(modal_ch);
+    else if (name == "picker") editor.handle_quick_pick_input(modal_ch);
     else consumed = false;
     lua_pushboolean(state, consumed);
     return 1;

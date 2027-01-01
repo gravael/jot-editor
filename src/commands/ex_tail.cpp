@@ -1183,14 +1183,8 @@ bool Editor::execute_ex_command_tail(const std::string &lcmd,
       }
       else
       {
-        std::string list = "Themes: ";
-        for (size_t i = 0; i < themes.size(); i++)
-        {
-          if (i > 0)
-            list += ", ";
-          list += themes[i];
-        }
-        set_message(list);
+        open_theme_chooser();
+        return false;
       }
     }
     else

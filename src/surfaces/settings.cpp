@@ -991,13 +991,13 @@ bool Editor::handle_settings_input(int ch)
   // do, since plain letters belong to the search bar now.
   const int matches = (int)settings_filtered.size();
   const auto clamp_selected = [&](int to) { return std::max(0, std::min(matches - 1, to)); };
-  if (ch == 1008 || ch == 14)
+  if (ch == 1008 || ch == 16)
   {
     settings_selected = clamp_selected(settings_selected - 1);
     needs_redraw = true;
     return true;
   }
-  if (ch == 1009 || ch == 16)
+  if (ch == 1009 || ch == 14)
   {
     settings_selected = clamp_selected(settings_selected + 1);
     needs_redraw = true;

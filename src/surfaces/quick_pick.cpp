@@ -338,13 +338,13 @@ bool Editor::handle_quick_pick_input(int ch)
     accept_quick_pick();
     return true;
   }
-  if (ch == 1008)
+  if (ch == 1008 || ch == 16)
   {
     quick_pick_selected = std::max(0, quick_pick_selected - 1);
     needs_redraw = true;
     return true;
   }
-  if (ch == 1009)
+  if (ch == 1009 || ch == 14)
   {
     quick_pick_selected =
         std::min(std::max(0, (int)quick_pick_items.size() - 1), quick_pick_selected + 1);
