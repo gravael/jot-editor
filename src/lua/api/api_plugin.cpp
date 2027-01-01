@@ -107,6 +107,17 @@ namespace
     }
     return false;
   }
+  // Bare single-letter keys normalize case-insensitively ("s" matches "S" from
+  // chord_name) while keeping explicit Shift+ chords ("Shift+S") distinct.
+  bool same_keymap_key(const std::string &a, const std::string &b)
+  {
+    if (a == b)
+      return true;
+    if (a.size() == 1 && b.size() == 1 && std::isalpha((unsigned char)a[0])
+        && std::isalpha((unsigned char)b[0]))
+      return std::tolower((unsigned char)a[0]) == std::tolower((unsigned char)b[0]);
+    return false;
+  }
 } // namespace
 
 bool LuaAPI::run_plugin_keymap(const std::string &k, const std::string &m)
@@ -116,7 +127,7 @@ bool LuaAPI::run_plugin_keymap(const std::string &k, const std::string &m)
   const PluginKeymap *exact = nullptr;
   for (const auto &x : plugin_keymaps)
   {
-    if (x.key != canon || !keymap_mode_matches(x.mode, m))
+    if (!same_keymap_key(x.key, canon) || !keymap_mode_matches(x.mode, m))
       continue;
     if (x.callback.empty() && x.command.empty())
       continue;
@@ -408,12 +419,14 @@ void LuaAPI::register_keymap(const std::string &k,
   const std::string canon_mode = normalize_keymap_mode(m);
   for (auto &existing : plugin_keymaps)
   {
-    if (existing.key == canon_key && normalize_keymap_mode(existing.mode) == canon_mode)
+    if (same_keymap_key(existing.key, canon_key)
+        && normalize_keymap_mode(existing.mode) == canon_mode)
     {
       if (!existing.callback.empty() && existing.callback != c)
       {
         drop_callback(existing.callback);
       }
+      existing.key = canon_key;
       existing.callback = c;
       existing.command = cmd;
       existing.detail = d;
@@ -429,7 +442,7 @@ void LuaAPI::remove_keymap(const std::string &key, const std::string &mode)
   const std::string target_mode = mode.empty() ? std::string() : normalize_keymap_mode(mode);
   for (auto it = plugin_keymaps.begin(); it != plugin_keymaps.end();)
   {
-    if (it->key != k
+    if (!same_keymap_key(it->key, k)
         || (!target_mode.empty() && normalize_keymap_mode(it->mode) != target_mode))
     {
       ++it;

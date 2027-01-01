@@ -177,7 +177,7 @@ namespace jot
       }
       char *end = nullptr;
       const long code = std::strtol(parts[code_pos].c_str(), &end, 10);
-      if (!end || *end != '\0' || code < 1 || code > 0xFFFF)
+      if (!end || (*end != '\0' && *end != ':') || code < 1 || code > 0xFFFF)
       {
         return -1;
       }
@@ -185,9 +185,19 @@ namespace jot
       if (code_pos + 1 < parts.size())
       {
         const long mod = std::strtol(parts[code_pos + 1].c_str(), &end, 10);
-        if (!end || *end != '\0' || mod < 1)
+        if (!end || (*end != '\0' && *end != ':') || mod < 1)
         {
           return -1;
+        }
+        // Kitty CSI-u optional event type (:1 press, :2 repeat, :3 release).
+        if (*end == ':')
+        {
+          char *ev_end = nullptr;
+          const long ev_type = std::strtol(end + 1, &ev_end, 10);
+          if (ev_end && *ev_end == '\0' && ev_type == 3)
+          {
+            return -2;
+          }
         }
         const long bits = mod - 1; // protocol: 1 + bitmask
         if (bits & 1)

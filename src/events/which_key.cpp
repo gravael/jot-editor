@@ -114,18 +114,20 @@ bool Editor::handle_which_key_input(
   {
     return true;
   }
-  // A count, the way Vim spells one: digits typed after the prefix and before
-  // the chord that ends the sequence (Alt+D 3 l = delete three lines). It is
-  // read here rather than matched against the children, so a family whose keys
-  // are letters gains "three of these" without a binding per digit; a leading
-  // 0 is not a count (nothing in the grammar takes "0 of these"), so it falls
-  // through to the ordinary path and types itself.
-  if (ch >= '0' && ch <= '9' && (ch != '0' || which_key_count > 0))
+  // Recompute the rows for the current path before reading count digits so a
+  // digit child (e.g. "Space h 1".."Space h 9") runs its binding instead of
+  // being swallowed as a numeric repeat count.
+  std::string path;
+  for (size_t i = 0; i < which_key_path.size(); i++)
   {
-    which_key_count = std::min(999, which_key_count * 10 + (ch - '0'));
-    show_which_key_count();
-    return true;
+    if (i > 0)
+    {
+      path += ' ';
+    }
+    path += which_key_path[i];
   }
+  const std::string mode_tag = which_key_mode.empty() ? std::string("editor") : which_key_mode;
+  auto children = lua_api->plugin_keymap_children(path, mode_tag);
 
   // Backspace steps up a level; at the top level it closes the helper. A count
   // is undone first, digit by digit, the way it was typed.
@@ -149,24 +151,25 @@ bool Editor::handle_which_key_input(
     return true;
   }
 
-  // Recompute the rows for the current path every key so newly registered
-  // keymaps show up immediately (configs can add keymaps from within a
-  // keymap action).
-  std::string path;
-  for (size_t i = 0; i < which_key_path.size(); i++)
-  {
-    if (i > 0)
-    {
-      path += ' ';
-    }
-    path += which_key_path[i];
-  }
-  const std::string mode_tag = which_key_mode.empty() ? std::string("editor") : which_key_mode;
-  auto children = lua_api->plugin_keymap_children(path, mode_tag);
   if (children.empty())
   {
     close_which_key();
     return true;
+  }
+
+  if (ch >= '0' && ch <= '9' && (ch != '0' || which_key_count > 0))
+  {
+    const char digit = (char)ch;
+    const bool has_digit_child = std::any_of(children.begin(),
+                                             children.end(),
+                                             [digit](const PluginKeymapChild &c)
+                                             { return c.key.size() == 1 && c.key[0] == digit; });
+    if (!has_digit_child || which_key_count > 0)
+    {
+      which_key_count = std::min(999, which_key_count * 10 + (ch - '0'));
+      show_which_key_count();
+      return true;
+    }
   }
 
   if (ch == 1008)

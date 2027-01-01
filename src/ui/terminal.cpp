@@ -1029,6 +1029,10 @@ int Terminal::read_key()
           // such as Ctrl+Enter stay distinguishable (libtermkey 0.22 does
           // not understand CSI-u and mangles them into Ctrl+letter).
           const int csi_u_key = jot::keybind_detail::decode_csi_u_key(bytes);
+          if (csi_u_key == -2)
+          {
+            return -1;
+          }
           if (csi_u_key >= 0)
           {
             return csi_u_key;
