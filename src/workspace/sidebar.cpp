@@ -497,7 +497,7 @@ void Editor::handle_sidebar_input(int ch)
     clamp_scroll();
   };
 
-  file_tree_selected = std::clamp(file_tree_selected, -1, std::max(-1, (int)flat.size() - 1));
+  file_tree_selected = std::clamp(file_tree_selected, 0, std::max(0, (int)flat.size() - 1));
   clamp_scroll();
 
   // Cursor keys walk the column's rows. Its ends stop the cursor (no wrap).
@@ -702,12 +702,6 @@ void Editor::handle_sidebar_input(int ch)
 
   if (ch == 'h' || ch == 1011)
   {
-    if (file_tree_selected == -1)
-    {
-      // The root row is the explorer's own folder: Left closes the section.
-      sidebar_toggle_explorer();
-      return;
-    }
     flatten_nodes_mut(file_tree, flat);
     if (file_tree_selected >= 0 && file_tree_selected < (int)flat.size())
     {
@@ -716,12 +710,6 @@ void Editor::handle_sidebar_input(int ch)
       {
         node->expanded = false;
         invalidate_sidebar_tree_cache();
-        needs_redraw = true;
-      }
-      else if (node->depth == 0)
-      {
-        file_tree_selected = -1;
-        file_tree_scroll = 0;
         needs_redraw = true;
       }
       else if (node->depth > 0)
@@ -1020,7 +1008,7 @@ Editor::SidebarHit Editor::sidebar_hit_test(int y) const
 
 int Editor::sidebar_data_index(const SidebarHit &hit) const
 {
-  return hit.index - 1 + file_tree_scroll; // row 0 is the pinned root
+  return hit.index + file_tree_scroll;
 }
 
 int Editor::sidebar_content_x() const
@@ -1055,34 +1043,28 @@ void Editor::sidebar_update_hover(int x, int y)
 
 int Editor::sidebar_section_row_count() const
 {
-  // The pinned root row is always there, collapsed or not: it is what reopens
-  // a folded tree, now that no header row sits above it.
-  return 1 + (int)sidebar_render_cache_.rows.size();
+  return (int)sidebar_render_cache_.rows.size();
 }
 
 int Editor::sidebar_section_cursor() const
 {
-  return file_tree_selected + 1; // display space: 0 is the pinned root row
+  return std::max(0, file_tree_selected);
 }
 
 void Editor::sidebar_set_cursor(int index)
 {
-  file_tree_selected = index - 1;
+  file_tree_selected = std::max(0, index);
   sidebar_reveal_cursor();
 }
 
 void Editor::sidebar_reveal_cursor()
 {
-  // The list shows sidebar_list_rows() rows starting at file_tree_scroll. The
-  // pinned root row above it is not one of them, so the cursor sitting there
-  // (-1) needs no scroll. Without this the cursor walked past the last visible
-  // row and kept going: the selection moved, the window stayed put.
   if (file_tree_selected < 0)
   {
-    return;
+    file_tree_selected = 0;
   }
   const int view_h = std::max(1, sidebar_list_rows());
-  const int rows = std::max(0, sidebar_section_row_count() - 1);
+  const int rows = sidebar_section_row_count();
   if (file_tree_selected < file_tree_scroll)
   {
     file_tree_scroll = file_tree_selected;
@@ -1120,14 +1102,6 @@ void Editor::sidebar_toggle_explorer()
 
 void Editor::sidebar_activate_cursor()
 {
-  // The pinned root row toggles the whole section, a directory opens or closes,
-  // and a file opens in the editor.
-  if (file_tree_selected == -1)
-  {
-    sidebar_toggle_explorer();
-    return;
-  }
-
   std::vector<FileNode *> flat;
   flatten_nodes_mut(file_tree, flat);
   if (file_tree_selected >= 0 && file_tree_selected < (int)flat.size())
@@ -1669,10 +1643,8 @@ bool Editor::sidebar_rename_caret_cell(int &x, int &y) const
   {
     return false;
   }
-  // The field starts where the row's guides end, on the row below the pinned
-  // root; the caret sits after the cells of the text before it.
   const int guide_cells = std::max(0, sidebar_render_cache_.rows[index].guide_cells);
-  y = sections.explorer.y + 1 + window_row;
+  y = sections.explorer.y + window_row;
   x = sidebar_content_x() + 1 + guide_cells
       + std::min(sidebar_rename_visible_cells,
                  ui_range_cell_count(sidebar_rename_input, sidebar_rename_visible_start,
@@ -1740,20 +1712,12 @@ void Editor::handle_sidebar_mouse(int x, int y, bool is_click, bool is_double_cl
     return;
   }
 
-  // The rows are the tree, with the root row pinned on top.
   const SidebarHit hit = sidebar_hit_test(y);
   if (hit.index == -2)
   {
     return;
   }
   focus_state = FOCUS_SIDEBAR;
-  if (hit.index == 0)
-  {
-    file_tree_selected = -1;
-    file_tree_scroll = 0;
-    needs_redraw = true;
-    return;
-  }
 
   std::vector<FileNode *> flat;
   flatten_nodes_mut(file_tree, flat);

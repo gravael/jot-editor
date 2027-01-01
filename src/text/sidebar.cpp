@@ -744,9 +744,6 @@ void Editor::render_sidebar()
     return;
   }
 
-  std::string header_label =
-      std::string(sidebar_explorer_open ? "▾ " : "▸ ") + ""
-      + (sidebar_render_cache_.root_label.empty() ? "" : " " + sidebar_render_cache_.root_label);
   // The column's geometry. It comes from the one model the hit-test and the
   // keyboard walk also read, so a click can never land on a row the painter
   // did not draw.
@@ -759,24 +756,9 @@ void Editor::render_sidebar()
       && !telescope.is_active() && !search.visible() && !show_home_menu;
   const bool explorer_focused = sidebar_focused;
 
-  // The explorer's root row is pinned on the column's first row
-  // (file_tree_selected == -1) and the tree scrolls beneath it. There is no
-  // section header above it: the tree owns the column from its top row.
-  const int root_y = sections.explorer.y;
-  int header_w = std::min(std::max(6, cell_count(header_label) + 2), std::max(1, content_w - 1));
-  if (root_y >= 0 && header_w > 2)
-  {
-    view.header = truncate_cells(header_label, header_w - 2);
-    view.header_x = content_x + 1;
-    view.header_y = root_y;
-    const bool root_selected = file_tree_selected == -1 && explorer_focused;
-    view.header_fg = root_selected ? theme.fg_sidebar_selected : theme.fg_sidebar_directory;
-    view.header_bg = root_selected ? theme.bg_sidebar_selected : theme.bg_sidebar;
-  }
-
-  int tree_y = root_y + 1;
-  // The tree fills its section under the pinned root; the footer takes the
-  // column's last row and the sections stack above it.
+  // Start top-level entries directly on the column's first row (no pinned root
+  // folder row above them).
+  const int tree_y = sections.explorer.y;
   int tree_h = sidebar_list_rows();
   const auto &rows = sidebar_render_cache_.rows;
   const std::string active_path = normalize_sidebar_path(host().core.current_file());

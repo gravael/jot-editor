@@ -85,9 +85,8 @@ jot_sidebar::Layout Editor::sidebar_sections_layout() const
 
 int Editor::sidebar_list_rows() const
 {
-  // The tree's scrolling rows: everything under the pinned root row, in a
-  // region whose bottom row is content (see pane_edges.h).
-  return std::max(0, sidebar_sections_layout().explorer.h - 1);
+  // The tree's scrolling rows fill the whole explorer region (no pinned root row).
+  return std::max(0, sidebar_sections_layout().explorer.h);
 }
 
 Editor::PaneArea Editor::compute_pane_area() const
