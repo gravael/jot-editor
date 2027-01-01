@@ -27,9 +27,9 @@ def main():
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         subprocess.run(["git", "-C", str(repo), "config", "user.name", "BlameTester"], check=True)
         subprocess.run(["git", "-C", str(repo), "config", "user.email", "blame@example.com"], check=True)
-        src = repo / "demo.txt"
-        src.write_text("line one\nline two\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(repo), "add", "demo.txt"], check=True)
+        src = repo / "demo.py"
+        src.write_text("# regular python comment\nx = 42\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "demo.py"], check=True)
         subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "initial blame commit"], check=True)
 
         screen = run_in_pty(
@@ -46,6 +46,24 @@ def main():
         text = screen.text()
         if "BlameTester" not in text or "initial blame commit" not in text:
             print(f"git_blame: fail: inline blame text missing\n{text}", file=sys.stderr)
+            return 1
+
+        # Verify inline git blame renders in a distinct foreground color from code comments.
+        lines = text.splitlines()
+        comment_fg = None
+        blame_fg = None
+        for r, line in enumerate(lines):
+            c_idx = line.find("# regular python comment")
+            if c_idx >= 0:
+                comment_fg = screen.fg[r][c_idx + 2]
+            b_idx = line.find("BlameTester")
+            if b_idx >= 0:
+                blame_fg = screen.fg[r][b_idx]
+        if comment_fg is None or blame_fg is None:
+            print(f"git_blame: fail: could not sample comment_fg={comment_fg} blame_fg={blame_fg}\n{text}", file=sys.stderr)
+            return 1
+        if comment_fg == blame_fg:
+            print(f"git_blame: fail: blame fg ({blame_fg}) matches comment fg ({comment_fg})", file=sys.stderr)
             return 1
 
     print("git_blame: pass")
