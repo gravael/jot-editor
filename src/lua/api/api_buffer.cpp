@@ -20,6 +20,7 @@ namespace fs = std::filesystem;
 #include "syntax/syntax_highlighter.h"
 #include "ui/components.h"
 #include <algorithm>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -995,6 +996,52 @@ void LuaAPI::buffer_set_lines_from_lua(lua_State *L)
   if (buf.lines.empty())
     buf.lines.push_back("");
   buf.modified = true;
+  buf.is_placeholder = false;
+  editor->clamp_cursor(idx);
+  if (idx == editor->current_buffer)
+    editor->ensure_cursor_visible();
+  editor->needs_redraw = true;
+  on_buffer_change(buf.filepath, "");
+  lua_pushboolean(L, 1);
+}
+
+void LuaAPI::buffer_reload_from_lua(lua_State *L)
+{
+  if (!editor)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const int idx = resolve_buffer_arg(L, 1);
+  if (idx < 0 || idx >= (int)editor->buffers.size())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  FileBuffer &buf = editor->buffers[(size_t)idx];
+  if (buf.filepath.empty() || buf.is_lazy())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  std::ifstream in(buf.filepath, std::ios::binary);
+  if (!in)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  std::vector<std::string> next_lines;
+  std::string line;
+  while (std::getline(in, line))
+  {
+    if (!line.empty() && line.back() == '\r')
+      line.pop_back();
+    next_lines.push_back(std::move(line));
+  }
+  if (next_lines.empty())
+    next_lines.push_back("");
+  buf.lines = std::move(next_lines);
+  buf.modified = false;
   buf.is_placeholder = false;
   editor->clamp_cursor(idx);
   if (idx == editor->current_buffer)

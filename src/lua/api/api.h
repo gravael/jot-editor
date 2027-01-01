@@ -735,6 +735,7 @@ public:
   void push_buffer_line_count(lua_State *L);
   void buffer_set_line_from_lua(lua_State *L);
   void buffer_set_lines_from_lua(lua_State *L);
+  void buffer_reload_from_lua(lua_State *L);
   // Split-pane tree control (jot.pane.*).
   void push_pane_current(lua_State *L);
   void pane_focus_from_lua(lua_State *L);

@@ -105,6 +105,11 @@ namespace lua_bind
     api(L).buffer_set_lines_from_lua(L);
     return 1;
   }
+  int l_buf_reload(lua_State *L)
+  {
+    api(L).buffer_reload_from_lua(L);
+    return 1;
+  }
   int l_buf_select(lua_State *L)
   {
     api(L).buffer_select_from_lua(L);

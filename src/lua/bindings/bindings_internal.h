@@ -266,6 +266,7 @@ namespace lua_bind
   int l_buf_line_count(lua_State *L);
   int l_buf_set_line(lua_State *L);
   int l_buf_set_lines(lua_State *L);
+  int l_buf_reload(lua_State *L);
   int l_pane_current(lua_State *L);
   int l_pane_focus(lua_State *L);
   int l_pane_set_buffer(lua_State *L);

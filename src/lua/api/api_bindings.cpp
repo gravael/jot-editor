@@ -301,6 +301,7 @@ bool LuaAPI::init()
   field(L, "get_line", l_buf_get_line);
   field(L, "set_line", l_buf_set_line);
   field(L, "set_lines", l_buf_set_lines);
+  field(L, "reload", l_buf_reload);
   field(L, "switch", l_switch_buffer);
   field(L, "set_var", l_buf_set_var);
   field(L, "get_var", l_buf_get_var);
@@ -426,6 +427,7 @@ bool LuaAPI::init()
   field(L, "get_line", l_buf_get_line);
   field(L, "set_line", l_buf_set_line);
   field(L, "set_lines", l_buf_set_lines);
+  field(L, "reload", l_buf_reload);
   field(L, "set_var", l_buf_set_var);
   field(L, "get_var", l_buf_get_var);
   field(L, "del_var", l_buf_del_var);
@@ -1080,6 +1082,14 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/git_signs.lua", "GitSigns");
   // Live ripgrep picker with code preview (features/live_grep.lua).
   jot_lua::load_bundled_lua_file(L, "features/live_grep.lua", "LiveGrep");
+  // Project search and replace (features/spectre.lua).
+  jot_lua::load_bundled_lua_file(L, "features/spectre.lua", "Spectre");
+  // Git file commit history and diff viewer (features/git_history.lua).
+  jot_lua::load_bundled_lua_file(L, "features/git_history.lua", "GitHistory");
+  // Smart bracket split/join toggle (features/splitjoin.lua).
+  jot_lua::load_bundled_lua_file(L, "features/splitjoin.lua", "SplitJoin");
+  // External file auto-reload daemon (features/auto_reload.lua).
+  jot_lua::load_bundled_lua_file(L, "features/auto_reload.lua", "AutoReload");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
