@@ -28,15 +28,19 @@ struct Decoration
   // exact 24-bit colour (see ui/xterm_palette.h), painted as SGR 58.
   int underline_fg = -1;
   std::string underline_hl; // theme group for the underline color
-  std::string virt_text;    // end-of-line virtual text (empty = none)
+  std::string virt_text;    // virtual text (EOL by default, or inline when virt_inline=true)
   int virt_fg = -1;
   int virt_bg = -1;
-  std::string virt_hl; // theme group for the virtual text
+  std::string virt_hl;      // theme group for the virtual text
+  bool virt_inline = false; // true: insert virt_text at (row, col), shifting text right
+  std::string sign;         // 1-cell gutter sign painted at column x (empty = none)
+  int sign_fg = -1;
+  std::string sign_hl;      // theme group for the gutter sign
   // Faint (SGR 2): keeps the token's own colours and drops its intensity,
   // unlike a colour swap. The terminal equivalent of an opacity fade on
   // inactive preprocessor branches.
   bool dim = false;
-  // When true, EOL virtual text renders only while this editor pane owns focus.
+  // When true, virtual text / signs render only while this editor pane owns focus.
   bool focused_only = false;
 };
 

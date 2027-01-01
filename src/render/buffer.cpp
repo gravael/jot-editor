@@ -658,57 +658,137 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
         leading_ws_end++;
       }
 
-      // Inlay hints on this row (parameter-name virtual text on existing
-      // code, clangd-style). Each hint inserts label cells before its byte
-      // column, shifting the rest of the line right. `visual_col` is the
-      // already-shifted screen column; the byte/visual helpers below answer
-      // "how many hint cells sit before position p" for the glyph walk and
-      // the selection/guide overlays.
-      if (inlay_hints_enabled && !folded_header)
+      // Decorations on this row, found by binary search over the buffer's
+      // (row, col, priority, id)-sorted vector. Needed ahead of row_hints so
+      // gutter signs and mid-line inline virtual text can be collected here.
+      int row_deco_lo = 0;
+      int row_deco_hi = 0;
       {
-        // Stale hints stay drawn while a refresh is in flight; only a
-        // missing cache (no server answer yet) suppresses them.
-        auto cache_it = lsp_inlay_hint_caches.find(buf.filepath);
-        if (cache_it != lsp_inlay_hint_caches.end())
+        auto it = std::lower_bound(buf.decorations.begin(),
+                                   buf.decorations.end(),
+                                   line_idx,
+                                   [](const Decoration &d, int row)
+                                   {
+                                     return d.row < row;
+                                   });
+        row_deco_lo = (int)(it - buf.decorations.begin());
+        row_deco_hi = row_deco_lo;
+        while (row_deco_hi < (int)buf.decorations.size()
+               && buf.decorations[row_deco_hi].row == line_idx)
         {
-          int inserted_cells = 0;
-          for (const auto &hint : cache_it->second.hints)
+          row_deco_hi++;
+        }
+      }
+      // Gutter sign at column x (the 1-cell left margin ahead of line numbers).
+      if (row_deco_lo < row_deco_hi)
+      {
+        const Decoration *best_sign = nullptr;
+        for (int di = row_deco_lo; di < row_deco_hi; ++di)
+        {
+          const Decoration &d = buf.decorations[(size_t)di];
+          if (d.sign.empty() || (d.focused_only && !pane_focused))
+            continue;
+          if (!best_sign || d.priority > best_sign->priority)
+            best_sign = &d;
+        }
+        if (best_sign)
+        {
+          int sfg = best_sign->sign_fg;
+          int sbg = -1;
+          if (!best_sign->sign_hl.empty())
+            theme_group_color(best_sign->sign_hl, sfg, sbg);
+          if (sfg == -1)
+            sfg = theme.fg_line_num;
+          if (sbg == -1)
+            sbg = row_bg;
+          add_text(x, draw_y, ui_truncate_cells(best_sign->sign, 1), sfg, sbg);
+        }
+      }
+
+      // Inlay hints (LSP) + inline virtual text decorations on this row.
+      // Each item inserts label cells before its byte column, shifting the
+      // rest of the line right.
+      if (!folded_header)
+      {
+        struct InlineItem
+        {
+          int byte_col = 0;
+          std::string label;
+          int fg = -1;
+          int bg = -1;
+          bool italic = false;
+        };
+        std::vector<InlineItem> inline_items;
+        if (inlay_hints_enabled)
+        {
+          auto cache_it = lsp_inlay_hint_caches.find(buf.filepath);
+          if (cache_it != lsp_inlay_hint_caches.end())
           {
-            const bool is_param = hint.kind == 2;
-            const bool is_type = hint.kind == 1;
-            if (hint.line != line_idx || (!is_param && !is_type)
-                || (is_type && !inlay_type_hints_enabled) || hint.label.empty()
-                || hint.character < 0 || hint.character > (int)line.size())
+            for (const auto &hint : cache_it->second.hints)
             {
+              const bool is_param = hint.kind == 2;
+              const bool is_type = hint.kind == 1;
+              if (hint.line != line_idx || (!is_param && !is_type)
+                  || (is_type && !inlay_type_hints_enabled) || hint.label.empty()
+                  || hint.character < 0 || hint.character > (int)line.size())
+              {
+                continue;
+              }
+              std::string label = hint.label;
+              if (hint.padding_left)
+                label = " " + label;
+              if (hint.padding_right)
+                label += " ";
+              inline_items.push_back(
+                  {hint.character, std::move(label), theme.fg_comment, row_bg, true});
+            }
+          }
+        }
+        if (row_deco_lo < row_deco_hi)
+        {
+          for (int di = row_deco_lo; di < row_deco_hi; ++di)
+          {
+            const Decoration &d = buf.decorations[(size_t)di];
+            if (!d.virt_inline || d.virt_text.empty() || (d.focused_only && !pane_focused))
               continue;
-            }
+            int vfg = d.virt_fg;
+            int vbg = d.virt_bg;
+            if (!d.virt_hl.empty())
+              theme_group_color(d.virt_hl, vfg, vbg);
+            if (vfg == -1)
+              vfg = theme.fg_comment;
+            if (vbg == -1)
+              vbg = row_bg;
+            const int bcol = std::clamp(d.col, 0, (int)line.size());
+            inline_items.push_back({bcol, d.virt_text, vfg, vbg, false});
+          }
+        }
+        if (!inline_items.empty())
+        {
+          std::stable_sort(inline_items.begin(),
+                           inline_items.end(),
+                           [](const InlineItem &a, const InlineItem &b)
+                           { return a.byte_col < b.byte_col; });
+          int inserted_cells = 0;
+          for (const auto &item : inline_items)
+          {
             RowHint rh;
-            rh.byte_col = hint.character;
-            rh.visual_col = compute_visual_column(line, hint.character, tab_size) + inserted_cells;
-            std::string label = hint.label;
-            if (hint.padding_left)
-            {
-              label = " " + label;
-            }
-            if (hint.padding_right)
-            {
-              label += " ";
-            }
-            rh.width = ui_cell_count(label);
-            // Draw the label at its (shifted) column, truncated to the pane.
+            rh.byte_col = item.byte_col;
+            rh.visual_col = compute_visual_column(line, item.byte_col, tab_size) + inserted_cells;
+            rh.width = ui_cell_count(item.label);
             const int label_vis = rh.visual_col - start_visual;
             if (label_vis >= 0 && label_vis < visible_len && rh.width > 0)
             {
-              const std::string txt = ui_truncate_cells(label, visible_len - label_vis);
+              const std::string txt = ui_truncate_cells(item.label, visible_len - label_vis);
               if (!txt.empty())
               {
                 add_text(current_x + label_vis,
-                              draw_y,
-                              txt,
-                              theme.fg_comment,
-                              row_bg,
-                              false,
-                              true); // italic, like an editor's dimmed hints
+                         draw_y,
+                         txt,
+                         item.fg,
+                         item.bg,
+                         false,
+                         item.italic);
               }
             }
             row_hints.push_back(std::move(rh));
@@ -758,28 +838,6 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
                && line_idx < bracket_guide.end_line;
       };
 
-      // Decorations on this row, found by binary search over the buffer's
-      // (row, col, priority, id)-sorted vector. Rows without decorations pay
-      // a single branch per frame; rows with them pay one scan per visible
-      // character (bounded by the row's decoration count).
-      int row_deco_lo = 0;
-      int row_deco_hi = 0;
-      {
-        auto it = std::lower_bound(buf.decorations.begin(),
-                                   buf.decorations.end(),
-                                   line_idx,
-                                   [](const Decoration &d, int row)
-                                   {
-                                     return d.row < row;
-        });
-        row_deco_lo = (int)(it - buf.decorations.begin());
-        row_deco_hi = row_deco_lo;
-        while (row_deco_hi < (int)buf.decorations.size()
-               && buf.decorations[row_deco_hi].row == line_idx)
-        {
-          row_deco_hi++;
-        }
-      }
       // Walk cursor over the row's decoration slice: advances past spans that
       // end as the character walk moves right, so each decoration is examined
       // at most once per row.
@@ -1432,7 +1490,7 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
           for (int di = row_deco_lo; di < row_deco_hi; di++)
           {
             const Decoration &d = buf.decorations[di];
-            if (d.virt_text.empty() || (d.focused_only && !pane_focused))
+            if (d.virt_text.empty() || d.virt_inline || (d.focused_only && !pane_focused))
             {
               continue;
             }

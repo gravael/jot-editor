@@ -73,6 +73,10 @@ std::uint64_t LuaAPI::decoration_set(int buffer_idx, lua_State *L, int opts_inde
   d.virt_fg = jot_lua::table_color(L, opts_index, "virt_fg");
   d.virt_bg = jot_lua::table_color(L, opts_index, "virt_bg");
   d.virt_hl = jot_lua::table_string(L, opts_index, "virt_hl", "");
+  d.virt_inline = jot_lua::table_bool(L, opts_index, "virt_inline", false);
+  d.sign = jot_lua::table_string(L, opts_index, "sign", "");
+  d.sign_fg = jot_lua::table_color(L, opts_index, "sign_fg");
+  d.sign_hl = jot_lua::table_string(L, opts_index, "sign_hl", "");
   d.focused_only = jot_lua::table_bool(L, opts_index, "focused_only", false);
   if (d.row < 0 || d.col < 0 || d.width < 0)
   {
@@ -201,6 +205,26 @@ void LuaAPI::decoration_list(int buffer_idx, lua_State *L)
     {
       lua_pushstring(L, d.virt_hl.c_str());
       lua_setfield(L, -2, "virt_hl");
+    }
+    if (d.virt_inline)
+    {
+      lua_pushboolean(L, 1);
+      lua_setfield(L, -2, "virt_inline");
+    }
+    if (!d.sign.empty())
+    {
+      lua_pushstring(L, d.sign.c_str());
+      lua_setfield(L, -2, "sign");
+    }
+    if (d.sign_fg != -1)
+    {
+      push_color(L, d.sign_fg);
+      lua_setfield(L, -2, "sign_fg");
+    }
+    if (!d.sign_hl.empty())
+    {
+      lua_pushstring(L, d.sign_hl.c_str());
+      lua_setfield(L, -2, "sign_hl");
     }
     if (d.focused_only)
     {
