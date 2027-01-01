@@ -1049,6 +1049,8 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/git_blame.lua", "GitBlame");
   // Sticky scope context (features/ts_context.lua): pinned enclosing header.
   jot_lua::load_bundled_lua_file(L, "features/ts_context.lua", "TsContext");
+  // Floating scratchpad & code runner (features/scratch.lua).
+  jot_lua::load_bundled_lua_file(L, "features/scratch.lua", "Scratch");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
