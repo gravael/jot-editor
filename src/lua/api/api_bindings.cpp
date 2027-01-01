@@ -1055,6 +1055,10 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/trouble.lua", "Trouble");
   // Modal macros (features/macro.lua): q<reg> / q / @<reg> / @@.
   jot_lua::load_bundled_lua_file(L, "features/macro.lua", "Macro");
+  // Buffer switcher (features/buffer_switcher.lua): Space b b MRU fuzzy picker.
+  jot_lua::load_bundled_lua_file(L, "features/buffer_switcher.lua", "BufferSwitcher");
+  // Workspace sessions (features/sessions.lua): save/restore tabs & cursors.
+  jot_lua::load_bundled_lua_file(L, "features/sessions.lua", "Sessions");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
