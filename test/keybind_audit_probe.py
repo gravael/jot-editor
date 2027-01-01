@@ -74,11 +74,36 @@ def main():
             if not ok:
                 failures.append(f"{name}: {detail}")
 
-        # 1. Space u e opens explorer on 1 chord.
+        # 1. Space u e opens explorer on 1 chord and toggles off while sidebar is focused.
         check(
-            "Space u e (toggle explorer)",
+            "Space u e (toggle explorer ON)",
             [(0.0, b" ue")],
-            lambda s: ("beta.py" in s, f"beta.py missing from explorer"),
+            lambda s: ("beta.py" in s, "beta.py missing from explorer"),
+        )
+        check(
+            "Space u e toggles explorer OFF from focused sidebar",
+            [(0.0, b" ue"), (0.2, b" ue")],
+            lambda s: ("beta.py" not in s, "Space u e did not close sidebar while focused"),
+        )
+        check(
+            "q closes focused sidebar",
+            [(0.0, b" ue"), (0.2, b"q")],
+            lambda s: ("beta.py" not in s, "q did not close focused sidebar"),
+        )
+        check(
+            "Leader keybind works from sidebar even when opened from Insert mode",
+            [(0.0, b"i"), (0.1, b"\x02"), (0.2, b" ue")],
+            lambda s: ("beta.py" not in s, "Space u e failed in sidebar opened from Insert mode"),
+        )
+        check(
+            "Space f f works from focused sidebar",
+            [(0.0, b" ue"), (0.2, b" ff")],
+            lambda s: ("Results" in s, "Space f f failed from focused sidebar"),
+        )
+        check(
+            "Ctrl+W l leaves focused sidebar to editor",
+            [(0.0, b" ue"), (0.2, b"\x17l"), (0.15, b"iZ\x03")],
+            lambda s: ("Zdef foo" in s, "Ctrl+W l did not return focus to editor"),
         )
 
         # 2. Space b l / Space b h switch buffers on 1 chord.
