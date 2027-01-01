@@ -236,6 +236,7 @@ bool LuaAPI::set_float_spans(int window, int line, lua_State *L, int spans_index
       s.len = table_int(L, -1, "len", 0);
       s.fg = table_int(L, -1, "fg", f.fg);
       s.bg = table_int(L, -1, "bg", -1);
+      s.bg_default = table_bool(L, -1, "bg_default", false);
       s.bold = table_bool(L, -1, "bold", false);
       if (s.len > 0)
         out.push_back(s);
@@ -718,7 +719,7 @@ void LuaAPI::render_float_layer(int min_zindex, int max_zindex)
         const int e = std::clamp(sp.start + sp.len, s, (int)clipped.size());
         if (e <= s)
           continue;
-        const int span_bg = sp.bg >= 0 ? sp.bg : line_bg;
+        const int span_bg = sp.bg_default ? -1 : (sp.bg >= 0 ? sp.bg : line_bg);
         // A span without a colour of its own is -1 ("the screen's default
         // fg", surfaces.h), exactly what a float's title and footer already
         // fall back for, and what the span table itself means when the field
