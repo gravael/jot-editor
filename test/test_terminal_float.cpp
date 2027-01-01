@@ -173,10 +173,10 @@ TEST_CASE("The floating box paints over the buffer", "[jot]")
   e.add_floating_terminal_for_test();
   e.render_for_test();
 
-  // The frame and the title are the box's own...
-  REQUIRE(e.ui_for_test()->cell_at(box.x, box.y)->ch == "┌");
-  REQUIRE(e.ui_for_test()->cell_at(box.x + box.w - 1, box.y)->ch == "┐");
-  REQUIRE(e.ui_for_test()->cell_at(box.x, box.y + box.h - 1)->ch == "└");
+  // The rounded frame and the title are the box's own...
+  REQUIRE(e.ui_for_test()->cell_at(box.x, box.y)->ch == "╭");
+  REQUIRE(e.ui_for_test()->cell_at(box.x + box.w - 1, box.y)->ch == "╮");
+  REQUIRE(e.ui_for_test()->cell_at(box.x, box.y + box.h - 1)->ch == "╰");
   for (int y = box.y + 1; y < box.y + box.h - 1; y++)
   {
     REQUIRE(e.ui_for_test()->cell_at(box.x, y)->ch == "│");

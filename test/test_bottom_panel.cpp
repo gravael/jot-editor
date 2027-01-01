@@ -193,10 +193,10 @@ TEST_CASE("Bottom panel: the session list carries one row per shell", "[jot]")
   const int list_x = e.bottom_panel_shell_list_x_for_test();
   const int content_y = e.bottom_panel_content_y_for_test();
 
-  // The column is sized from the names ("term 1", 6 cells) with a 12-cell
+  // The column is sized from the names ("term 1", 6 cells) with a 14-cell
   // floor, and it hugs the panel's right edge, leaving the panel's own last cell
   // free.
-  REQUIRE(list_w == 12);
+  REQUIRE(list_w == 14);
   REQUIRE(list_x == panel_w - 1 - list_w);
   REQUIRE(list_x > 0);
 
@@ -242,18 +242,17 @@ TEST_CASE("Bottom panel: the session list carries one row per shell", "[jot]")
   REQUIRE(e.terminal_mouse_for_test(list_x + 1, content_y, true, false, false));
   REQUIRE(e.current_integrated_terminal_for_test() == 0);
 
-  // Both rows stay on the terminal background; the focused shell keeps its edge
-  // accent after focus returns from the other row.
+  // Focused row uses active_bg with accent left bar; idle row stays on bg_terminal.
   e.request_redraw_for_test();
   e.render_for_test();
   const UICell *edge = ui->cell_at(list_x, content_y);
   REQUIRE(edge != nullptr);
   REQUIRE(edge->ch == "\u258f");
-  REQUIRE(edge->fg == th.fg_terminal_tab_focused);
+  REQUIRE(edge->fg == th.fg_active_border);
   const UICell *focused = ui->cell_at(list_x + 1, content_y);
   REQUIRE(focused != nullptr);
-  REQUIRE(focused->bg == th.bg_terminal);
-  REQUIRE(focused->fg == th.fg_terminal_tab_focused);
+  REQUIRE(focused->bg == th.bg_terminal_tab_active);
+  REQUIRE(focused->fg == th.fg_terminal_tab_active);
   const UICell *idle = ui->cell_at(list_x + 1, content_y + 1);
   REQUIRE(idle != nullptr);
   REQUIRE(idle->bg == th.bg_terminal);
@@ -295,9 +294,9 @@ TEST_CASE("Bottom panel: a long custom name is elided to the column's share", "[
   REQUIRE(e.integrated_terminal_display_name_for_test(0) == full_name);
 
   // What is drawn fills the column: the pad, the glyph, the space, then the
-  // name elided with an ellipsis.
+  // name elided with an ellipsis (leaving room for the close button).
   const std::string label = e.integrated_terminal_session_label_for_test(0);
-  REQUIRE(ui_cell_count(label) == list_w - 1);
+  REQUIRE(ui_cell_count(label) == list_w - 3);
   REQUIRE(label.substr(0, 5) == " \uE795 ");
   REQUIRE(label.find("\u2026") != std::string::npos);
   REQUIRE(label.find(full_name) == std::string::npos);
@@ -333,11 +332,11 @@ TEST_CASE("Bottom panel: one shell uses the full output width and names itself i
                        + ui_cell_count("Terminal") + 3;
   const int row_y = e.bottom_panel_view_tab_y_for_test();
   UI *ui = e.ui_for_test();
-  const UICell *first = ui->cell_at(header_x, row_y);
+  // Session badge leads with " \uE795 " before the name.
+  const UICell *first = ui->cell_at(header_x + 3, row_y);
   REQUIRE(first != nullptr);
   REQUIRE(first->ch == "l");
-  REQUIRE(first->bold);
-  const UICell *last = ui->cell_at(header_x + 6, row_y);
+  const UICell *last = ui->cell_at(header_x + 9, row_y);
   REQUIRE(last != nullptr);
   REQUIRE(last->ch == "t");
 }
@@ -358,11 +357,17 @@ TEST_CASE("Bottom panel: the bar's action cluster draws and hits its actions", "
   const int panel_w = e.terminal_panel_w_for_test();
   REQUIRE(panel_w >= 40);
 
-  // The action glyphs remain right-aligned. Each has a three-cell hit target.
-  const UICell *plus = ui->cell_at(panel_w - 8, e.bottom_panel_view_tab_y_for_test());
+  // The 5 action glyphs remain right-aligned (+, clear, kill, zoom, close).
+  const UICell *plus = ui->cell_at(panel_w - 14, e.bottom_panel_view_tab_y_for_test());
   REQUIRE(plus != nullptr);
   REQUIRE(plus->ch == "+");
   REQUIRE(plus->fg == th.fg_terminal_tab_plus);
+  const UICell *clear = ui->cell_at(panel_w - 11, e.bottom_panel_view_tab_y_for_test());
+  REQUIRE(clear != nullptr);
+  REQUIRE(clear->ch == "\uF12D");
+  const UICell *kill = ui->cell_at(panel_w - 8, e.bottom_panel_view_tab_y_for_test());
+  REQUIRE(kill != nullptr);
+  REQUIRE(kill->ch == "\uF1F8");
   const UICell *zoom = ui->cell_at(panel_w - 5, e.bottom_panel_view_tab_y_for_test());
   REQUIRE(zoom != nullptr);
   REQUIRE(zoom->ch == "\uF065");
@@ -425,7 +430,7 @@ TEST_CASE("Bottom panel: the action cluster sheds actions on a narrow panel", "[
   // where the labels it must clear are.
   const int bar_y = e.bottom_panel_view_tab_y_for_test();
   UI *ui = e.ui_for_test();
-  REQUIRE(ui->cell_at(30 - 8, bar_y)->ch == "+");
+  REQUIRE(ui->cell_at(30 - 8, bar_y)->ch == "\uF1F8");
   REQUIRE(ui->cell_at(30 - 5, bar_y)->ch == "\uF065");
   REQUIRE(ui->cell_at(30 - 2, bar_y)->ch == "\uF00D");
 
@@ -494,13 +499,13 @@ TEST_CASE("Bottom panel: title case and bold active view", "[jot]")
   const int problems_x = e.bottom_panel_view_tab_x_for_test(BOTTOM_PANEL_PROBLEMS);
   const int terminal_x = e.bottom_panel_view_tab_x_for_test(BOTTOM_PANEL_TERMINAL);
 
-  // Neither label wears a chip: both sit on the panel's own background, and the
+  // Neither label wears a chip: both sit on the header background, and the
   // inactive one is the muted colour with no underline.
   const UICell *inactive = ui->cell_at(problems_x, bar_y);
   REQUIRE(inactive != nullptr);
   REQUIRE(inactive->ch == "P");
   REQUIRE(inactive->fg == th.fg_terminal_tab_inactive);
-  REQUIRE(inactive->bg == th.bg_terminal);
+  REQUIRE(inactive->bg == th.bg_terminal_tab_inactive);
   REQUIRE(inactive->underline == 0);
   REQUIRE_FALSE(inactive->bold);
 
@@ -509,17 +514,17 @@ TEST_CASE("Bottom panel: title case and bold active view", "[jot]")
   REQUIRE(active != nullptr);
   REQUIRE(active->ch == "T");
   REQUIRE(active->fg == th.fg_terminal_tab_active);
-  REQUIRE(active->bg == th.bg_terminal);
+  REQUIRE(active->bg == th.bg_terminal_tab_inactive);
   REQUIRE(active->bold);
   REQUIRE(active->underline == 1);
-  REQUIRE(active->underline_fg == th.fg_terminal_tab_focused);
+  REQUIRE(active->underline_fg == th.fg_active_border);
 
-  // The gap between the labels is the panel's, not a label's: no underline, no
+  // The gap between the labels is the header's, not a label's: no underline, no
   // chip, no text.
   const UICell *gap = ui->cell_at(problems_x + 8, bar_y);
   REQUIRE(gap != nullptr);
   REQUIRE(gap->ch == " ");
-  REQUIRE(gap->bg == th.bg_terminal);
+  REQUIRE(gap->bg == th.bg_terminal_tab_inactive);
   REQUIRE(gap->underline == 0);
 }
 
