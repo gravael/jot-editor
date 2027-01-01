@@ -43,6 +43,11 @@ bool HostCoreAPI::switch_buffer(int index)
     return false;
   }
 
+  const int old_buf = editor.current_buffer;
+  const std::string old_path =
+      (old_buf >= 0 && old_buf < (int)editor.buffers.size())
+          ? editor.buffers[(size_t)old_buf].filepath
+          : "";
   editor.current_buffer = index;
   if (!editor.panes.empty())
   {
@@ -61,6 +66,11 @@ bool HostCoreAPI::switch_buffer(int index)
   editor.focus_state = Editor::FOCUS_EDITOR;
   editor.ensure_cursor_visible();
   editor.needs_redraw = true;
+  if (editor.lua_api && old_buf != index)
+  {
+    editor.lua_api->fire_autocmd("BufLeave", old_path, old_buf);
+    editor.lua_api->fire_autocmd("BufEnter", editor.buffers[(size_t)index].filepath, index);
+  }
   return true;
 }
 

@@ -470,6 +470,9 @@ void Editor::open_file(const std::string &path, bool preview)
 
   if (existing_index >= 0 && existing_index < (int)buffers.size())
   {
+    const int old_buf = current_buffer;
+    const std::string old_path =
+        (old_buf >= 0 && old_buf < (int)buffers.size()) ? buffers[(size_t)old_buf].filepath : "";
     current_buffer = existing_index;
     auto &pane = get_pane();
     capture_pane_view(current_pane);
@@ -510,6 +513,11 @@ void Editor::open_file(const std::string &path, bool preview)
     }
     track_recent_file(path_to_open);
     refresh_git_status(true);
+    if (lua_api && old_buf != existing_index)
+    {
+      lua_api->fire_autocmd("BufLeave", old_path, old_buf);
+      lua_api->fire_autocmd("BufEnter", buffers[(size_t)existing_index].filepath, existing_index);
+    }
     needs_redraw = true;
     return;
   }
@@ -592,8 +600,15 @@ void Editor::finish_open_file(FileBuffer fb, const std::string &path_to_open, bo
     }
   }
 
+  const int prev_buf = current_buffer;
+  const std::string prev_path =
+      (prev_buf >= 0 && prev_buf < (int)buffers.size()) ? buffers[(size_t)prev_buf].filepath : "";
   buffers.push_back(std::move(fb));
   current_buffer = buffers.size() - 1;
+  if (lua_api && prev_buf >= 0 && prev_buf != current_buffer && !prev_path.empty())
+  {
+    lua_api->fire_autocmd("BufLeave", prev_path, prev_buf);
+  }
   auto &pane = get_pane();
   capture_pane_view(current_pane);
   pane.buffer_id = current_buffer;
@@ -681,8 +696,15 @@ void Editor::create_new_buffer()
   fb.modified = false;
   fb.is_preview = false;
   fb.is_placeholder = false;
+  const int prev_buf = current_buffer;
+  const std::string prev_path =
+      (prev_buf >= 0 && prev_buf < (int)buffers.size()) ? buffers[(size_t)prev_buf].filepath : "";
   buffers.push_back(std::move(fb));
   current_buffer = buffers.size() - 1;
+  if (lua_api && prev_buf >= 0 && prev_buf != current_buffer && !prev_path.empty())
+  {
+    lua_api->fire_autocmd("BufLeave", prev_path, prev_buf);
+  }
   auto &pane = get_pane();
   capture_pane_view(current_pane);
   pane.buffer_id = current_buffer;

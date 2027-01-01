@@ -68,6 +68,14 @@ void Editor::handle_terminal_event(const Event &ev)
     // Window focus is also the Discord presence's idle clock: coming back
     // restores a presence that the idle timeout had cleared.
     discord.note_focus(true, jot_discord::monotonic_ms());
+    if (lua_api)
+    {
+      const std::string fp =
+          (current_buffer >= 0 && current_buffer < (int)buffers.size())
+              ? buffers[(size_t)current_buffer].filepath
+              : "";
+      lua_api->fire_autocmd("FocusGained", fp, current_buffer);
+    }
     ui->forget_last_frame();
     needs_redraw = true;
     // Second and third repaints after the surface settles: each re-forgets
@@ -93,6 +101,14 @@ void Editor::handle_terminal_event(const Event &ev)
   {
     end_active_resize_drag();
     discord.note_focus(false, jot_discord::monotonic_ms());
+    if (lua_api)
+    {
+      const std::string fp =
+          (current_buffer >= 0 && current_buffer < (int)buffers.size())
+              ? buffers[(size_t)current_buffer].filepath
+              : "";
+      lua_api->fire_autocmd("FocusLost", fp, current_buffer);
+    }
     return;
   }
 

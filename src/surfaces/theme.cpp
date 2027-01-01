@@ -138,6 +138,10 @@ bool Editor::apply_theme(const std::string &name, bool persist, bool announce)
     ui->set_cursor_colors(theme.fg_cursor, theme.bg_cursor);
     ui->invalidate();
   }
+  if (lua_api)
+  {
+    lua_api->fire_autocmd("ColorScheme", resolved, current_buffer);
+  }
   needs_redraw = true;
   if (announce)
   {

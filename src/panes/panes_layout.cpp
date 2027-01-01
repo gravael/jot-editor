@@ -1,5 +1,6 @@
 // Pane layout management: sizing, splitting, closing, and buffer placement.
 #include "core/editor.h"
+#include "lua/api/api.h"
 #include "panes/panes_internal.h"
 #include <algorithm>
 #include <cctype>
@@ -247,6 +248,10 @@ void Editor::activate_pane(int pane_index)
     current_buffer = panes[(size_t)pane_index].buffer_id;
     return;
   }
+  const int old_pane = current_pane;
+  const int old_buf = current_buffer;
+  const std::string old_path =
+      (old_buf >= 0 && old_buf < (int)buffers.size()) ? buffers[(size_t)old_buf].filepath : "";
   capture_pane_view(current_pane);
   panes[(size_t)current_pane].active = false;
   current_pane = pane_index;
@@ -254,6 +259,20 @@ void Editor::activate_pane(int pane_index)
   restore_pane_view(current_pane);
   current_buffer = panes[(size_t)current_pane].buffer_id;
   needs_redraw = true;
+  if (lua_api)
+  {
+    const std::string new_path =
+        (current_buffer >= 0 && current_buffer < (int)buffers.size())
+            ? buffers[(size_t)current_buffer].filepath
+            : "";
+    lua_api->fire_autocmd("WinLeave", old_path, old_pane);
+    lua_api->fire_autocmd("WinEnter", new_path, current_pane);
+    if (old_buf != current_buffer)
+    {
+      lua_api->fire_autocmd("BufLeave", old_path, old_buf);
+      lua_api->fire_autocmd("BufEnter", new_path, current_buffer);
+    }
+  }
 }
 
 void Editor::pane_show_buffer(int buffer_index)
@@ -262,12 +281,20 @@ void Editor::pane_show_buffer(int buffer_index)
   {
     return;
   }
+  const int old_buf = current_buffer;
+  const std::string old_path =
+      (old_buf >= 0 && old_buf < (int)buffers.size()) ? buffers[(size_t)old_buf].filepath : "";
   capture_pane_view(current_pane);
   SplitPane &pane = panes[(size_t)current_pane];
   pane.buffer_id = buffer_index;
   current_buffer = buffer_index;
   restore_pane_view(current_pane);
   needs_redraw = true;
+  if (lua_api && old_buf != buffer_index)
+  {
+    lua_api->fire_autocmd("BufLeave", old_path, old_buf);
+    lua_api->fire_autocmd("BufEnter", buffers[(size_t)buffer_index].filepath, buffer_index);
+  }
   // A file change is activity in its own right (extras/coding_time/wiring.cpp): the
   // heartbeat for the file now in front of the user is what starts its clock, so
   // it goes out now rather than waiting for the first keystroke in it.
