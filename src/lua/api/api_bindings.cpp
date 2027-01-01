@@ -1035,6 +1035,8 @@ bool LuaAPI::init()
   // quick menu over it, and the Alt+H chords. Loaded after keymaps so a user
   // binding on the same chords wins.
   jot_lua::load_bundled_lua_file(L, "features/harpoon.lua", "Harpoon");
+  // Flash jump (features/flash.lua): 1-key visible match jump in Normal/Visual.
+  jot_lua::load_bundled_lua_file(L, "features/flash.lua", "Flash");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
