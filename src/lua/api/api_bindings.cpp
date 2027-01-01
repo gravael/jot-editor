@@ -1106,6 +1106,18 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/git_branches.lua", "GitBranches");
   // Whitespace trim, retab, and trailing highlights (features/whitespace.lua).
   jot_lua::load_bundled_lua_file(L, "features/whitespace.lua", "Whitespace");
+  // Bookmarks fuzzy manager float (features/bookmarks_ui.lua).
+  jot_lua::load_bundled_lua_file(L, "features/bookmarks_ui.lua", "BookmarksUI");
+  // File rename, delete, and chmod actions (features/file_manage.lua).
+  jot_lua::load_bundled_lua_file(L, "features/file_manage.lua", "FileManage");
+  // Base64, URL encode/decode, reverse and number lines (features/encode_tools.lua).
+  jot_lua::load_bundled_lua_file(L, "features/encode_tools.lua", "EncodeTools");
+  // Git stash two-pane manager (features/git_stash.lua).
+  jot_lua::load_bundled_lua_file(L, "features/git_stash.lua", "GitStash");
+  // Buffer and workspace metrics float (features/stats.lua).
+  jot_lua::load_bundled_lua_file(L, "features/stats.lua", "Stats");
+  // Markdown table formatter and URL opener (features/markdown_tools.lua).
+  jot_lua::load_bundled_lua_file(L, "features/markdown_tools.lua", "MarkdownTools");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");
