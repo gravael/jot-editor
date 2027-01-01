@@ -530,7 +530,8 @@ end
 -- the menu.
 menu_key = function(event)
   local key = event.key
-  if key == 27 or key == 113 then -- Esc, q
+  if key == 27 or key == 113 or key == 3
+      or (event.ctrl and (key == 99 or key == 67)) then -- Esc, q, Ctrl+C
     close_menu()
     return true
   end
