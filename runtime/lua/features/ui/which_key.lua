@@ -13,6 +13,10 @@ local function format_key(token)
   if token == "Space" or token == " " then
     return "␣"
   end
+  local shift_single = token:match("^Shift%+(.)$")
+  if shift_single then
+    return shift_single:upper()
+  end
   return token
 end
 
