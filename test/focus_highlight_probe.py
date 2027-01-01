@@ -86,10 +86,14 @@ def main():
             print("focus_highlight: fail: editor cursor line highlight stayed visible when sidebar focused", file=sys.stderr)
             return 1
 
-        ra_sb, ca_sb = find_cell(s_sb, "alpha.py", min_row=1, max_col=26)
-        rb_sb, cb_sb = find_cell(s_sb, "beta.py", min_row=1, max_col=26)
+        ra_sb, ca_sb = find_cell(s_sb, "alpha.py", min_row=0, max_col=26)
+        rb_sb, cb_sb = find_cell(s_sb, "beta.py", min_row=0, max_col=26)
         if ra_sb is None or rb_sb is None:
             print(f"focus_highlight: fail: sidebar rows missing\n{s_sb.text()}", file=sys.stderr)
+            return 1
+        # Top-level entries start directly on row 0 (no pinned root folder row).
+        if ra_sb != 0:
+            print(f"focus_highlight: fail: expected alpha.py on sidebar row 0, got row {ra_sb}\n{s_sb.text()}", file=sys.stderr)
             return 1
         # One of alpha.py / beta.py is selected and highlighted when sidebar is focused.
         if s_sb.bg[ra_sb][ca_sb] == s_sb.bg[rb_sb][cb_sb]:
@@ -115,8 +119,8 @@ def main():
             str(binary), [str(f1)], b"", phases=[(0.0, b"\x02"), (0.2, b"j"), (0.2, b"\x1b")],
             cfg=str(cfg), cwd=str(ws), cols=100, rows=26, settle=0.8, after=0.3, env=env,
         )
-        ra_ret, ca_ret = find_cell(s_ret, "alpha.py", min_row=1, max_col=26)
-        rb_ret, cb_ret = find_cell(s_ret, "beta.py", min_row=1, max_col=26)
+        ra_ret, ca_ret = find_cell(s_ret, "alpha.py", min_row=0, max_col=26)
+        rb_ret, cb_ret = find_cell(s_ret, "beta.py", min_row=0, max_col=26)
         if s_ret.bg[ra_ret][ca_ret] != s_ret.bg[rb_ret][cb_ret]:
             print(f"focus_highlight: fail: sidebar selection stayed highlighted when editor focused (bg={s_ret.bg[ra_ret][ca_ret]} vs {s_ret.bg[rb_ret][cb_ret]})", file=sys.stderr)
             return 1

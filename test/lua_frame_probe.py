@@ -74,7 +74,7 @@ def check(binary, root):
           phases=[(0, b"printf 'floating probe %s\\n' output\r")])
     scene([str(source)], b"\x1b[109;6u", ("Problems", "No problems"))
     scene([str(source)], b"\x1bp:debugpanel\r", ("Debug", "No debug session"))
-    scene([str(workspace)], b"", ("workspace", "frame_probe.txt"))
+    scene([str(workspace)], b"", ("fold_probe.py", "frame_probe.txt"))
     scene([str(source)], b"\x1bp:tsplayground\r", ("Tree-sitter", "frame_probe.txt"))
     subprocess.run(["git", "init", "-q", str(workspace)], check=True)
     subprocess.run(["git", "-C", str(workspace), "add", source.name], check=True)
