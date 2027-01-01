@@ -50,6 +50,10 @@ def main():
         if "two_c = 30" not in s_auto or "one.py" not in s_auto or "3:1" not in s_auto:
             print(f"session: fail: auto-restore missed tabs or cursor line 3\n{s_auto}", file=sys.stderr)
             return 1
+        tab_row = s_auto.splitlines()[0].split("│", 1)[-1]
+        if tab_row.count("one.py") != 1 or tab_row.count("two.py") != 1:
+            print(f"session: fail: duplicate tab on workspace reopen: {tab_row!r}\n{s_auto}", file=sys.stderr)
+            return 1
 
         # 3. Explicit :SessionRestore from a fresh session (with safe mode on) restores cleanly.
         s_manual = run_in_pty(
@@ -72,6 +76,30 @@ def main():
         if "none saved" not in s_del:
             print(f"session: fail: Space q d did not delete session\n{s_del}", file=sys.stderr)
             return 1
+
+        # 5. Single-tab workspace reopened twice never duplicates the tab.
+        ws2 = root / "ws_solo"
+        ws2.mkdir()
+        solo = ws2 / "solo.py"
+        solo.write_text("SOLO = 1\n", encoding="utf-8")
+        run_in_pty(
+            str(binary), [str(solo)], b"",
+            phases=[(0.0, b" qs")],
+            cfg=str(cfg), cwd=str(ws2), cols=110, rows=28, settle=0.6, after=0.3, env=env,
+        )
+        s_reopen1 = run_in_pty(
+            str(binary), [str(ws2)], b"",
+            cfg=str(cfg), cwd=str(ws2), cols=110, rows=28, settle=0.7, after=0.4, env=env,
+        ).text()
+        s_reopen2 = run_in_pty(
+            str(binary), [str(ws2)], b"",
+            cfg=str(cfg), cwd=str(ws2), cols=110, rows=28, settle=0.7, after=0.4, env=env,
+        ).text()
+        for label, scr in (("first reopen", s_reopen1), ("second reopen", s_reopen2)):
+            row0 = scr.splitlines()[0].split("│", 1)[-1]
+            if row0.count("solo.py") != 1:
+                print(f"session: fail: {label} duplicated tab: {row0!r}\n{scr}", file=sys.stderr)
+                return 1
 
     print("session: pass")
     return 0

@@ -212,13 +212,16 @@ local function restore_session(root_override, silent)
 
   restoring = true
   pending_restore = {}
+  local target = (type(data.active) == "string" and file_exists(data.active)) and data.active or valid[1].path
   for _, item in ipairs(valid) do
     pending_restore[item.path] = { line = item.line or 1, col = item.col or 1 }
-    pcall(jot.file.open, item.path)
-    apply_pending_cursor(item.path)
+    if item.path ~= target then
+      pcall(jot.file.open, item.path)
+      apply_pending_cursor(item.path)
+    end
   end
-  local target = (type(data.active) == "string" and file_exists(data.active)) and data.active or valid[1].path
   pcall(jot.file.open, target)
+  apply_pending_cursor(target)
   local active_pos = nil
   for _, item in ipairs(valid) do
     if item.path == target then
@@ -226,7 +229,8 @@ local function restore_session(root_override, silent)
       break
     end
   end
-  if type(data.layout) == "table" and jot.pane and type(jot.pane.restore) == "function" then
+  local has_split_layout = type(data.layout) == "table" and data.layout.type == "split"
+  if has_split_layout and jot.pane and type(jot.pane.restore) == "function" then
     pcall(jot.pane.restore, data.layout)
   elseif active_pos then
     pcall(jot.cursor.set, active_pos.line or 1, active_pos.col or 1)
@@ -234,7 +238,7 @@ local function restore_session(root_override, silent)
     pending_restore[target] = nil
   end
   -- If file open completed asynchronously, re-apply cursor on next tick too.
-  if active_pos and type(data.layout) ~= "table" and jot.timer and type(jot.timer.set_timeout) == "function" then
+  if active_pos and not has_split_layout and jot.timer and type(jot.timer.set_timeout) == "function" then
     local target_line = active_pos.line or 1
     local target_col = active_pos.col or 1
     pcall(jot.timer.set_timeout, 80, function()

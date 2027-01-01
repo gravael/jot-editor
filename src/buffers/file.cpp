@@ -583,6 +583,55 @@ void Editor::open_file(const std::string &path, bool preview)
 }
 void Editor::finish_open_file(FileBuffer fb, const std::string &path_to_open, bool preview)
 {
+  // Re-check for an already-open buffer before inserting: two async open_file
+  // calls for the same path can be in flight simultaneously (e.g. session
+  // restore + workspace reopen) and would otherwise push a duplicate tab.
+  if (!path_to_open.empty())
+  {
+    const std::string norm_target = normalize_existing_path(path_to_open);
+    int existing_index = -1;
+    for (size_t i = 0; i < buffers.size(); i++)
+    {
+      const std::string candidate = normalize_existing_path(buffers[i].filepath);
+      if ((!candidate.empty() && !norm_target.empty() && candidate == norm_target)
+          || buffers[i].filepath == path_to_open)
+      {
+        existing_index = (int)i;
+        break;
+      }
+    }
+    if (existing_index >= 0)
+    {
+      const int old_buf = current_buffer;
+      const std::string old_path =
+          (old_buf >= 0 && old_buf < (int)buffers.size()) ? buffers[(size_t)old_buf].filepath : "";
+      current_buffer = existing_index;
+      auto &pane = get_pane();
+      capture_pane_view(current_pane);
+      pane.buffer_id = existing_index;
+      restore_pane_view(current_pane);
+      if (std::find(pane.tab_buffer_ids.begin(), pane.tab_buffer_ids.end(), existing_index)
+          == pane.tab_buffer_ids.end())
+      {
+        pane.tab_buffer_ids.push_back(existing_index);
+      }
+      reveal_tab_for_buffer(existing_index);
+      if (!preview && buffers[(size_t)existing_index].is_preview)
+      {
+        buffers[(size_t)existing_index].is_preview = false;
+        if (preview_buffer_index == existing_index)
+          preview_buffer_index = -1;
+      }
+      if (lua_api && old_buf != existing_index)
+      {
+        lua_api->fire_autocmd("BufLeave", old_path, old_buf);
+        lua_api->fire_autocmd("BufEnter", buffers[(size_t)existing_index].filepath, existing_index);
+      }
+      needs_redraw = true;
+      return;
+    }
+  }
+
   if (fb.is_unsupported_type)
   {
     fb.read_only = true;
