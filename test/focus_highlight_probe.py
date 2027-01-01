@@ -96,6 +96,19 @@ def main():
             print("focus_highlight: fail: sidebar selection highlight missing while sidebar focused", file=sys.stderr)
             return 1
 
+        # Sidebar right-edge border '│' uses editor default_bg, not sidebar_bg.
+        border_col = "".join(s_sb.cells[rb_sb]).find("│")
+        if border_col < 0:
+            print("focus_highlight: fail: sidebar border '│' missing", file=sys.stderr)
+            return 1
+        if s_sb.bg[rb_sb][border_col] != s_sb.bg[r3_sb][c_plain_sb]:
+            print(
+                f"focus_highlight: fail: sidebar border bg ({s_sb.bg[rb_sb][border_col]}) "
+                f"!= editor bg ({s_sb.bg[r3_sb][c_plain_sb]})",
+                file=sys.stderr,
+            )
+            return 1
+
         # 3. Return to editor (Esc keeps sidebar open):
         #    sidebar selection highlight vanishes; editor highlights return.
         s_ret = run_in_pty(
