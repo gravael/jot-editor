@@ -333,6 +333,41 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
   if (toggle_terminal_shortcut)
   {
     toggle_integrated_terminal();
+    needs_redraw = true;
+    return;
+  }
+
+  if (is_ctrl && ch >= 1 && ch <= 26)
+  {
+    ch = ch + 96;
+  }
+
+  // Global dock toggles stay active even while the integrated terminal owns focus.
+  if (is_ctrl && (ch == 'b' || ch == 'B' || original_ch == 'b' || original_ch == 'B'))
+  {
+    if (is_alt || is_shift || ch == 'B' || original_ch == 'B')
+    {
+      toggle_right_panel();
+    }
+    else
+    {
+      toggle_sidebar();
+    }
+    needs_redraw = true;
+    return;
+  }
+  if (is_ctrl && !is_alt && !is_shift
+      && (ch == 'j' || ch == 'J' || original_ch == 'j' || original_ch == 'J'))
+  {
+    toggle_bottom_panel();
+    needs_redraw = true;
+    return;
+  }
+  if (is_ctrl && is_shift && !is_alt
+      && (ch == 'm' || ch == 'M' || original_ch == 'm' || original_ch == 'M'))
+  {
+    show_problems_panel();
+    needs_redraw = true;
     return;
   }
 
@@ -351,11 +386,6 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
     return;
   }
 
-  if (is_ctrl && ch >= 1 && ch <= 26)
-  {
-    ch = ch + 96;
-  }
-
   // Bare-modifier synthetic codes (1021 = Ctrl held down, 1022 = Ctrl
   // released) are a Windows-Terminal-only delivery and have no equivalent
   // on POSIX/kitty-protocol terminals, so the hold-Ctrl helper view they
@@ -366,7 +396,10 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
   }
 
   if (lua_api && lua_api->route_modal_key(ch, is_ctrl, is_shift, is_alt, true))
+  {
+    needs_redraw = true;
     return;
+  }
 
   const bool text_overlay_open = show_quick_pick || show_command_palette || search.visible()
                                  || show_minibuffer || show_save_prompt || show_rename_prompt;
@@ -382,8 +415,11 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
   {
     const bool plain_ctrl_c =
         (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')) || ch == 3;
+    const bool right_panel_allows_leader =
+        focus_state == FOCUS_RIGHT_PANEL && active_right_panel_tab != RIGHT_PANEL_GIT
+        && ch == ' ' && !is_ctrl && !is_alt && !is_shift;
     const bool panel_owns_plain_keys =
-        focus_state != FOCUS_EDITOR && !is_ctrl && !is_alt
+        focus_state != FOCUS_EDITOR && !right_panel_allows_leader && !is_ctrl && !is_alt
         && ((ch & KeyCode::FunctionMarker) == 0);
     if (lua_api && show_which_key)
     {

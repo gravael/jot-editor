@@ -482,6 +482,37 @@ void Editor::handle_input(int ch, bool is_ctrl, bool is_shift, bool is_alt, int 
   // buffer a plain q or Esc is text: reading them as the panel's close keys
   // closed the LeetCode panel mid-word and swallowed the keystroke.
   const bool right_panel_focused = focus_state == FOCUS_RIGHT_PANEL;
+  const bool right_panel_ctrl_c =
+      (is_ctrl && !is_shift && !is_alt && (ch == 'c' || ch == 'C')) || ch == 3;
+  if (show_right_panel && right_panel_focused && right_panel_ctrl_c)
+  {
+    if (active_right_panel_tab == RIGHT_PANEL_GIT)
+    {
+      toggle_git_panel();
+    }
+    else if (active_right_panel_tab == RIGHT_PANEL_GIT_DIFF)
+    {
+      close_git_diff_panel();
+      set_message("git diff closed");
+    }
+    else if (active_right_panel_tab == RIGHT_PANEL_SYMBOLS)
+    {
+      close_outline_panel();
+      set_message("Outline closed");
+    }
+    else if (active_right_panel_tab == RIGHT_PANEL_PLUGIN)
+    {
+      active_plugin_panel.clear();
+      close_right_panel_tab(RIGHT_PANEL_PLUGIN);
+      set_message("Plugin panel closed");
+    }
+    else
+    {
+      close_right_panel_tab(active_right_panel_tab);
+    }
+    needs_redraw = true;
+    return;
+  }
 
   if (show_right_panel && right_panel_focused && active_right_panel_tab == RIGHT_PANEL_GIT
       && !is_ctrl && !is_alt)
