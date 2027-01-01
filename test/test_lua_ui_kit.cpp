@@ -1028,25 +1028,20 @@ TEST_CASE("Bundled Lua UI kit renders surfaces from Lua")
   REQUIRE(g.open_count == 11);
   REQUIRE(g.lines_count == 18);     // the borderless float's whole height
   REQUIRE(g.set_cursor_count == 1); // query focus caret
-  // Absolute screen cells, in the prompt row: past the `> ` prompt and after the
-  // query. A float-relative column parks the caret outside the picker, on
-  // whatever the editor had there.
+  // Absolute screen cells, in the boxed input row: 1-cell padding past the left
+  // border and after the query (no '>' prompt).
   REQUIRE(g.last_cursor_y == 17);
-  REQUIRE(g.last_cursor_x == 1 + 2 + 3);
+  REQUIRE(g.last_cursor_x == 1 + 1 + 3);
 
-  // The picker's own chrome: each box names itself in its top border and the
-  // finder in its foot, a row is the file's path behind a selection pointer, and
-  // the prompt -- with the match count at its end -- is the box's last interior
-  // row, under the rows it filtered.
   const std::vector<std::string> &tel = g.line_sets.back();
   REQUIRE(tel.size() == 18);
   REQUIRE(tel[0].find("Results") != std::string::npos);
-  REQUIRE(tel[17].find("Find Files") != std::string::npos);
+  REQUIRE(tel[15].find("Find Files") != std::string::npos);
   REQUIRE(tel[1].find("src/main.cpp") != std::string::npos);
-  // The box's left border glyph is three bytes, so the row's first cell -- the
-  // pointer's -- begins at byte 3.
+  // The box's left border glyph is three bytes, so the row's first cell begins
+  // at byte 3.
   REQUIRE(tel[1].substr(3, 2) == "> ");
-  REQUIRE(tel[16].substr(3, 5) == "> mai");
+  REQUIRE(tel[16].substr(3, 4) == " mai");
   REQUIRE(tel[16].find("1 / 3") != std::string::npos);
 
   // The query's characters are highlighted on the SELECTED row, and the accent
