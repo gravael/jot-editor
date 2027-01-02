@@ -38,7 +38,7 @@ local trunc_cells = h.trunc_cells
 local pad_cells = h.pad_cells
 local present_panel = h.present_panel
 
-local BOX = { tl = "┌", tr = "┐", bl = "└", br = "┘", hz = "─", vt = "│" }
+local BOX = { tl = " ", tr = " ", bl = " ", br = " ", top = "▁", bot = "▔", left = "▕", right = "▏" }
 -- Selection gutter pointer. ASCII on purpose so patchy fonts stay aligned.
 local POINTER = "> "
 local GUTTER = "  "
@@ -74,11 +74,12 @@ local function telescope(p)
   end
   local colors = p.colors or {}
   local t_fg = colors.t_fg or colors.fg or 7
-  -- The picker is drawn on the editor's own background rather than on a plate
-  -- of its own, so its frames sit on the same ground as the buffer behind the
-  -- float and the border stays a line on the text. `t_bg` is the theme's
-  -- TelescopeNormal slot, which now supplies ink only.
-  local t_bg = colors.default_bg or colors.t_bg or colors.bg or 0
+  -- Flush 1/8-block borders sit on the editor ground so panel backgrounds stay
+  -- strictly inside each frame with zero outer bleed and zero inner gap.
+  local bg_ground = colors.default_bg or colors.bg or 0
+  local list_bg = colors.t_bg or bg_ground
+  local prev_bg = colors.t_prev_bg or bg_ground
+  local query_bg = colors.t_query_bg or list_bg
   local t_sel_fg = colors.t_sel_fg or colors.selection_fg or 0
   local t_sel_bg = colors.t_sel_bg or colors.selection_bg or 6
   local t_prev_fg = colors.t_prev_fg or t_fg
@@ -108,17 +109,10 @@ local function telescope(p)
     if existing then
       return existing
     end
-    -- Each box paints the background across the row -- border included -- so
-    -- nothing of the picker's fill shows outside a border: the column between
-    -- the two boxes keeps the float's own fill, the way two separate windows
-    -- would. A band per box rather than one span across the float, because a
-    -- span that wide would also be the span the selection band repaints -- and
-    -- the selection band is the list's interior, not the screen.
+    -- Start each row on editor ground so borders and the gap between boxes
+    -- never inherit a panel fill; interior rows paint their own bands below.
     local fresh = { text = "", spans = {}, bands = {} }
-    fresh.bands[1] = { col = 0, cells = box_w, bg = t_bg }
-    if show_view then
-      fresh.bands[2] = { col = view_col, cells = view_w, bg = t_bg }
-    end
+    fresh.bands[1] = { col = 0, cells = p.w or 1, bg = bg_ground }
     rows[i] = fresh
     return fresh
   end
@@ -187,9 +181,10 @@ local function telescope(p)
     put(rw, col + width - 1, glyph, border)
   end
 
-  -- The middle of a border row: the rule with its label centred in it, as in
-  -- `────  Results  ────`.
-  local function frame_rule(rw, col, width, title, title_fg)
+  -- The middle of a border row: flush hairline (▁ top / ▔ bottom) with its
+  -- label centred in it on editor ground.
+  local function frame_rule(rw, col, width, title, title_fg, hz_glyph)
+    local glyph = hz_glyph or BOX.top
     local span = math.max(0, width - 2)
     local text = (title and title ~= "") and (" " .. title .. " ") or ""
     if cell_len(text) > span then
@@ -198,14 +193,14 @@ local function telescope(p)
     local text_w = cell_len(text)
     local lead = math.max(0, math.floor((span - text_w) / 2))
     if lead > 0 then
-      put(rw, col + 1, string.rep(BOX.hz, lead), border)
+      put(rw, col + 1, string.rep(glyph, lead), border)
     end
     if text_w > 0 then
       put(rw, col + 1 + lead, text, title_fg or t_fg)
     end
     local tail = span - lead - text_w
     if tail > 0 then
-      put(rw, col + 1 + lead + text_w, string.rep(BOX.hz, tail), border)
+      put(rw, col + 1 + lead + text_w, string.rep(glyph, tail), border)
     end
   end
 
@@ -216,7 +211,7 @@ local function telescope(p)
     if is_bottom then
       return left and BOX.bl or BOX.br
     end
-    return BOX.vt
+    return left and BOX.left or BOX.right
   end
 
   local results = p.results or {}
@@ -296,13 +291,15 @@ local function telescope(p)
     local left_is_bottom = is_bottom or is_list_bottom
     frame_cap_left(rw, 0, cap_glyph(left_is_top, left_is_bottom, true))
     if is_top then
-      frame_rule(rw, 0, box_w, "Results", t_fg)
+      frame_rule(rw, 0, box_w, "Results", t_fg, BOX.top)
     elseif is_list_bottom then
-      frame_rule(rw, 0, box_w, "", border)
+      frame_rule(rw, 0, box_w, "", border, BOX.bot)
     elseif is_input_top then
-      frame_rule(rw, 0, box_w, list_footer, comment)
+      frame_rule(rw, 0, box_w, list_footer, comment, BOX.top)
     elseif is_bottom then
-      frame_rule(rw, 0, box_w, boxed_input and "" or list_footer, comment)
+      frame_rule(rw, 0, box_w, boxed_input and "" or list_footer, comment, BOX.bot)
+    else
+      band(rw, list_col, list_w, i == query_row_idx and query_bg or list_bg)
     end
 
     if i == query_row_idx then
@@ -387,25 +384,28 @@ local function telescope(p)
       local lines = preview.lines or {}
       frame_cap_left(rw, view_col, cap_glyph(is_top, is_bottom, true))
       if is_top then
-        frame_rule(rw, view_col, view_w, "Preview", t_fg)
+        frame_rule(rw, view_col, view_w, "Preview", t_fg, BOX.top)
       elseif is_bottom then
-        frame_rule(rw, view_col, view_w, view_status, comment)
-      elseif line_idx >= 0 and line_idx < #lines then
-        local line = lines[line_idx + 1]
-        if preview_plain then
-          put(rw, text_col, trunc_cells(line, text_w), comment)
-        else
-          local line_no = (preview.start_line or 0) + line_idx + 1
-          put(rw, text_col, string.format("%5d ", line_no), line_nr)
-          local clipped = trunc_cells(line, math.max(1, text_w - 6))
-          local code_off = put(rw, text_col + 6, clipped, t_prev_fg)
-          if code_off >= 0 and jot.syntax and jot.syntax.highlight then
-            local ok, caps = pcall(jot.syntax.highlight, extension, clipped)
-            if ok and type(caps) == "table" then
-              for _, cap in ipairs(caps) do
-                local cap_fg = colors[cap.kind]
-                if cap_fg then
-                  rw.spans[#rw.spans + 1] = { start = code_off + (cap.start or 0), len = cap.len or 0, fg = cap_fg }
+        frame_rule(rw, view_col, view_w, view_status, comment, BOX.bot)
+      else
+        band(rw, text_col, text_w, prev_bg)
+        if line_idx >= 0 and line_idx < #lines then
+          local line = lines[line_idx + 1]
+          if preview_plain then
+            put(rw, text_col, trunc_cells(line, text_w), comment)
+          else
+            local line_no = (preview.start_line or 0) + line_idx + 1
+            put(rw, text_col, string.format("%5d ", line_no), line_nr)
+            local clipped = trunc_cells(line, math.max(1, text_w - 6))
+            local code_off = put(rw, text_col + 6, clipped, t_prev_fg)
+            if code_off >= 0 and jot.syntax and jot.syntax.highlight then
+              local ok, caps = pcall(jot.syntax.highlight, extension, clipped)
+              if ok and type(caps) == "table" then
+                for _, cap in ipairs(caps) do
+                  local cap_fg = colors[cap.kind]
+                  if cap_fg then
+                    rw.spans[#rw.spans + 1] = { start = code_off + (cap.start or 0), len = cap.len or 0, fg = cap_fg }
+                  end
                 end
               end
             end
