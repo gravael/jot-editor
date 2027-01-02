@@ -332,7 +332,10 @@ void UI::resize(int w, int h)
     // Scaled cells do not tile the terminal exactly: a resize can expose an
     // edge strip the renderer never writes and a scale change re-tiles the whole
     // screen. One erase here keeps those strips blank instead of stale.
+    if (term)
+  {
     term->clear();
+  }
   }
   width = new_w;
   height = new_h;
@@ -405,7 +408,10 @@ void UI::invalidate()
   cursor_shape = UICursorShape::Block;
   cursor_hidden = true;
   cursor_dirty = true;
-  term->clear();
+  if (term)
+  {
+    term->clear();
+  }
   // The physical screen was cleared, so the next frame has to write every row
   // out in full -- and marking the rows dirty is not enough to get that. Dirty
   // only makes a row a *candidate*: render() still compares it against
@@ -510,6 +516,12 @@ const UICell *UI::cell_at(int x, int y) const
 
 void UI::render()
 {
+  if (!term)
+  {
+    cursor_dirty = false;
+    full_repaint_pending_ = false;
+    return;
+  }
   // Cell-diffing renderer. The draw layer repaints the whole grid every
   // frame (immediate mode), so render() compares each row against
   // last_grid -- the frame that was actually written to the terminal.
@@ -560,7 +572,7 @@ void UI::render()
   // move can be misinterpreted as a wrap, scroll the viewport, and show
   // stale or overlapping text from a previous frame. The one-cell margin
   // is fixed so full-width borders do not leave an oversized right gap.
-  const int margin = term->render_margin();
+  const int margin = term ? term->render_margin() : 0;
   const int row_width = std::max(0, width - margin);
   // A pending resize forces one full paint: newly exposed cells cannot be
   // trusted to match the physical screen, and the diff would skip them.
@@ -1168,7 +1180,7 @@ void UI::cursor_park_cell(int &x, int &y) const
     x = 0;
     y = 0;
   }
-  const int margin = term->render_margin();
+  const int margin = term ? term->render_margin() : 0;
   const int park_max_x = (width > 1) ? (width - margin - 1) : (width - 1);
   x = std::clamp(x, 0, std::max(0, park_max_x));
   y = std::clamp(y, 0, std::max(0, height - 1));
@@ -1217,6 +1229,11 @@ std::string UI::cursor_sequence() const
 // unchanged and only the caret needs updating.
 void UI::flush_cursor()
 {
+  if (!term)
+  {
+    cursor_dirty = false;
+    return;
+  }
   term->disable_autowrap();
   // A caret with no placed cell (reset_cursor_state parks x/y at -1) has
   // nothing correct to show. Substituting 0,0 here put a visible caret in the

@@ -1,6 +1,7 @@
 // The editor main loop: run(), the frame render step, and idle drain.
 #include "base/signal_exit.h"
 #include "core/editor.h"
+#include "core/rpc_server.h"
 #include "lua/api/api.h"
 #include <cstdlib>
 #include <exception>
@@ -61,7 +62,7 @@ void Editor::render_frame()
   // Terminal size is authoritative in terminal mode. In GUI mode the SDL
   // window (polled by the GUI pump, including its defensive re-sync) owns
   // the grid, so the hosting terminal's SIGWINCH must not resize it.
-  if (!gui_mode)
+  if (!gui_mode && !headless_mode)
   {
     const Event rsz = terminal.check_resize_event();
     if (rsz.type == EVENT_RESIZE)
@@ -150,6 +151,32 @@ void Editor::run()
 
   event_loop_.prepare();
 
+  if (rpc_stdio_pending || !rpc_listen_pending.empty())
+  {
+    rpc_server = std::make_unique<RpcServer>(*this);
+    if (rpc_stdio_pending)
+    {
+      if (!rpc_server->start_stdio())
+      {
+        std::fprintf(stderr, "jot: failed to start MessagePack-RPC stdio transport\n");
+        running = false;
+        return;
+      }
+    }
+    if (!rpc_listen_pending.empty())
+    {
+      if (!rpc_server->start_listen(rpc_listen_pending))
+      {
+        std::fprintf(stderr, "jot: failed to listen on %s\n", rpc_listen_pending.c_str());
+        if (headless_mode)
+        {
+          running = false;
+          return;
+        }
+      }
+    }
+  }
+
   // Re-probe terminal size immediately before the first frame. The size
   // may have changed between Editor construction and run() (e.g. if the
   // window was resized during Python init), or it may still be stuck at
@@ -160,7 +187,7 @@ void Editor::run()
   // already covers (set in the constructor). Either way, we never call
   // ui->invalidate() here unconditionally - that would emit a second
   // ESC[2J and a second full-redraw pass on top of the resize path.
-  if (!gui_mode)
+  if (!gui_mode && !headless_mode)
   {
     if (terminal.refresh_size())
     {
@@ -194,7 +221,7 @@ void Editor::run()
 #ifndef _WIN32
   int stdin_fd = -1;
   int stdin_flags = 0;
-  if (!gui_mode)
+  if (!gui_mode && !headless_mode)
   {
     stdin_fd = terminal.get_input_fd();
 
@@ -318,7 +345,7 @@ void Editor::run()
   };
 
 #ifndef _WIN32
-  if (!gui_mode)
+  if (!gui_mode && !headless_mode)
   {
     event_loop_.watch_fd(stdin_fd,
                          true,
@@ -462,6 +489,11 @@ void Editor::run()
 
   event_loop_.run();
 
+  if (rpc_server)
+  {
+    rpc_server->shutdown();
+  }
+
   if (active_timer_id != 0)
   {
     event_loop_.cancel_timer(active_timer_id);
@@ -470,7 +502,7 @@ void Editor::run()
   ts_manager_.set_async_parse_ready_callback(nullptr);
 
 #ifndef _WIN32
-  if (!gui_mode)
+  if (!gui_mode && !headless_mode)
   {
     fcntl(stdin_fd, F_SETFL, stdin_flags);
   }

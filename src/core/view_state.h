@@ -19,7 +19,8 @@
 struct ViewState
 {
   bool needs_redraw = false;
-  bool gui_mode = false; // the SDL3/OpenGL frontend (jot --gui) owns the screen
+  bool gui_mode = false; // [deprecated] legacy SDL/OpenGL frontend (jot --gui)
+  bool headless_mode = false; // headless / --embed mode (no TTY, driven via msgpack-rpc)
   int status_height = 0;
   bool show_indent_guides = false;
   bool rainbow_brackets = true;

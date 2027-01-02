@@ -580,6 +580,11 @@ bool LuaAPI::init()
   field(L, "memory", l_process_memory);
   field(L, "stats", l_process_stats);
   lua_setfield(L, -2, "process");
+  lua_newtable(L);
+  field(L, "address", l_rpc_address);
+  field(L, "clients", l_rpc_clients);
+  field(L, "notify", l_rpc_notify);
+  lua_setfield(L, -2, "rpc");
   lua_getglobal(L, "jot");
   lua_getfield(L, -1, "ui");
   field(L, "show_message", l_show_message);

@@ -155,18 +155,40 @@ namespace
 
 int main(int argc, char *argv[])
 {
-  // --gui selects the SDL2/OpenGL frontend (a GPU window, vsync'd to the
-  // monitor refresh) over the terminal backend. The flag can sit anywhere
-  // in the command line; the first non-flag argument is the file or
-  // workspace to open, as usual.
+  // CLI flags:
+  //   --embed          headless MessagePack-RPC over stdin/stdout (external UIs)
+  //   --headless       headless mode without TTY (combine with --listen)
+  //   --listen <addr>  MessagePack-RPC listener (Unix socket path or host:port)
+  //   --gui            [deprecated] legacy SDL2/OpenGL frontend
+  //   --api-info       print registered Lua API and exit
   bool gui_mode = false;
+  bool embed_mode = false;
+  bool headless_mode = false;
   bool api_info = false;
+  std::string listen_addr;
   const char *target = nullptr;
   for (int i = 1; i < argc; i++)
   {
     if (std::strcmp(argv[i], "--gui") == 0)
     {
       gui_mode = true;
+    }
+    else if (std::strcmp(argv[i], "--embed") == 0)
+    {
+      embed_mode = true;
+      headless_mode = true;
+    }
+    else if (std::strcmp(argv[i], "--headless") == 0)
+    {
+      headless_mode = true;
+    }
+    else if (std::strcmp(argv[i], "--listen") == 0 && i + 1 < argc)
+    {
+      listen_addr = argv[++i];
+    }
+    else if (std::strncmp(argv[i], "--listen=", 9) == 0)
+    {
+      listen_addr = argv[i] + 9;
     }
     else if (std::strcmp(argv[i], "--api-info") == 0)
     {
@@ -176,6 +198,12 @@ int main(int argc, char *argv[])
     {
       target = argv[i];
     }
+  }
+
+  if (gui_mode)
+  {
+    std::fprintf(stderr,
+                 "jot: warning: --gui is deprecated; use MessagePack-RPC (--embed or --listen <addr>) for external UI frontends.\n");
   }
 
   // --api-info prints the registered Lua API and exits, before the graphics
@@ -189,7 +217,7 @@ int main(int argc, char *argv[])
       StdoutParked parked;
       try
       {
-        std::unique_ptr<Editor> headless = std::make_unique<Editor>(false);
+        std::unique_ptr<Editor> headless = std::make_unique<Editor>(false, true);
         lines = headless->lua_api_info_lines();
       }
       catch (const std::exception &ex)
@@ -217,7 +245,7 @@ int main(int argc, char *argv[])
   // redirection below, because after it stderr is a log file and the refusal
   // would never reach the screen. The GUI frontend is exempt: it paints its own
   // window and never asks a terminal for anything.
-  if (!gui_mode)
+  if (!gui_mode && !headless_mode)
   {
     const bool kitty = Terminal::kitty_graphics_probe();
     Terminal::remember_kitty_graphics(kitty);
@@ -232,29 +260,33 @@ int main(int argc, char *argv[])
     }
   }
 
-  // GUI mode owns no alternate screen: stderr stays on the terminal so
-  // startup errors are visible. Terminal mode routes stderr to a log file
-  // so nothing can corrupt the live screen (see above).
-  if (!gui_mode)
+  // GUI and headless/embed modes own no alternate screen: keep stderr intact.
+  if (!gui_mode && !headless_mode)
   {
     route_stderr_away_from_terminal();
   }
   // Remember how jot was launched so a later :update restart can replay the
-  // same executable + file/workspace arguments (self-restart support). The
-  // --gui flag rides along in argv, so a GUI session restarts as a GUI.
+  // same executable + file/workspace arguments (self-restart support).
   relaunch::capture_startup(argc, argv);
 
   std::unique_ptr<Editor> editor;
   try
   {
-    // gui_mode: SDL2 window + OpenGL instead of a TTY. The GUI backend
-    // throws std::runtime_error when the display or a font is missing.
-    editor = std::make_unique<Editor>(gui_mode);
+    editor = std::make_unique<Editor>(gui_mode, headless_mode);
   }
   catch (const std::exception &ex)
   {
     std::fprintf(stderr, "jot: %s\n", ex.what());
     return 1;
+  }
+
+  if (embed_mode)
+  {
+    editor->enable_rpc_stdio();
+  }
+  if (!listen_addr.empty())
+  {
+    editor->enable_rpc_listen(listen_addr);
   }
 
   // A target opens it; a bare `jot` lands on the home screen. The last

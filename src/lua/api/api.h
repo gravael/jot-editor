@@ -18,6 +18,10 @@
 #include <vector>
 
 class PreviewServer;
+namespace jot_msgpack
+{
+struct Value;
+}
 
 #include "lua/view/plugins.h"
 #include "lua/view/shared.h"
@@ -727,6 +731,11 @@ public:
   long long process_memory_bytes();
   // Live process, render-frame, and editor-subsystem telemetry (jot.process.stats).
   void push_process_stats(lua_State *L);
+  // MessagePack-RPC bridge (jot_eval_lua + jot.rpc.*).
+  bool eval_msgpack(const std::string &code, jot_msgpack::Value &result, std::string &error);
+  void push_rpc_address(lua_State *L);
+  void push_rpc_clients(lua_State *L);
+  void rpc_notify_from_lua(lua_State *L);
   void lsp_set_enabled_from_lua(lua_State *L);
   void lsp_install_from_lua(lua_State *L);
   void lsp_remove_from_lua(lua_State *L);

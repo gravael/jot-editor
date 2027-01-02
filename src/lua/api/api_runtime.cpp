@@ -1,8 +1,10 @@
 // LuaAPI runtime lifecycle: state cleanup, config and plugin loading,
 // callback dispatch, the UI-kit runtime bootstrap, and process-memory
 // reporting.
+#include "base/msgpack.h"
 #include "core/editor.h"
 #include "core/host_api.h"
+#include "core/rpc_server.h"
 #include "lua/api/api.h"
 #include "lua/api/api_internal.h"
 
@@ -836,6 +838,167 @@ void LuaAPI::push_process_stats(lua_State *L)
     lua_pushinteger(L, static_cast<lua_Integer>(file_watch_refs_.size()));
     lua_setfield(L, -2, "watches");
   }
+}
+
+namespace
+{
+  jot_msgpack::Value lua_to_msgpack(lua_State *L, int idx, int depth)
+  {
+    using jot_msgpack::Value;
+    if (depth > 32)
+      return Value::nil();
+    if (idx < 0)
+      idx = lua_gettop(L) + idx + 1;
+    switch (lua_type(L, idx))
+    {
+    case LUA_TNIL:
+    case LUA_TNONE:
+      return Value::nil();
+    case LUA_TBOOLEAN:
+      return Value::boolean(lua_toboolean(L, idx) != 0);
+    case LUA_TNUMBER:
+    {
+      const double n = lua_tonumber(L, idx);
+      const auto iv = static_cast<int64_t>(n);
+      if (static_cast<double>(iv) == n)
+        return Value::integer(iv);
+      return Value::floating(n);
+    }
+    case LUA_TSTRING:
+    {
+      size_t len = 0;
+      const char *s = lua_tolstring(L, idx, &len);
+      return Value::str(s ? std::string(s, len) : std::string());
+    }
+    case LUA_TTABLE:
+    {
+      // Treat dense 1..N integer-keyed tables as arrays, everything else as maps.
+      size_t count = 0;
+      size_t max_int_key = 0;
+      bool array_like = true;
+      lua_pushnil(L);
+      while (lua_next(L, idx) != 0)
+      {
+        if (lua_type(L, -2) == LUA_TNUMBER)
+        {
+          const double k = lua_tonumber(L, -2);
+          const auto ki = static_cast<int64_t>(k);
+          if (ki >= 1 && static_cast<double>(ki) == k)
+          {
+            if (static_cast<size_t>(ki) > max_int_key)
+              max_int_key = static_cast<size_t>(ki);
+          }
+          else
+          {
+            array_like = false;
+          }
+        }
+        else
+        {
+          array_like = false;
+        }
+        count++;
+        lua_pop(L, 1);
+      }
+      if (array_like && count == max_int_key)
+      {
+        Value arr = Value::array();
+        arr.arr.reserve(count);
+        for (size_t i = 1; i <= count; i++)
+        {
+          lua_rawgeti(L, idx, static_cast<int>(i));
+          arr.arr.push_back(lua_to_msgpack(L, -1, depth + 1));
+          lua_pop(L, 1);
+        }
+        return arr;
+      }
+      Value obj = Value::object();
+      lua_pushnil(L);
+      while (lua_next(L, idx) != 0)
+      {
+        Value k = lua_to_msgpack(L, -2, depth + 1);
+        Value v = lua_to_msgpack(L, -1, depth + 1);
+        obj.map.emplace_back(std::move(k), std::move(v));
+        lua_pop(L, 1);
+      }
+      return obj;
+    }
+    default:
+      return Value::nil();
+    }
+  }
+} // namespace
+
+bool LuaAPI::eval_msgpack(const std::string &code, jot_msgpack::Value &result, std::string &error)
+{
+  if (!lua_state)
+  {
+    error = "Lua runtime not initialized";
+    return false;
+  }
+  lua_State *L = static_cast<lua_State *>(lua_state);
+  const int top = lua_gettop(L);
+
+  // Support both expression form ("1 + 2") and full statement chunks ("return 1 + 2").
+  const std::string expr_chunk = "return " + code;
+  int load_rc = luaL_loadbuffer(L, expr_chunk.data(), expr_chunk.size(), "=rpc");
+  if (load_rc != LUA_OK)
+  {
+    lua_pop(L, 1);
+    load_rc = luaL_loadbuffer(L, code.data(), code.size(), "=rpc");
+  }
+  if (load_rc != LUA_OK)
+  {
+    const char *msg = lua_tostring(L, -1);
+    error = msg ? msg : "Lua syntax error";
+    lua_settop(L, top);
+    return false;
+  }
+  if (lua_pcall(L, 0, 1, 0) != LUA_OK)
+  {
+    const char *msg = lua_tostring(L, -1);
+    error = msg ? msg : "Lua runtime error";
+    lua_settop(L, top);
+    return false;
+  }
+  result = lua_to_msgpack(L, -1, 0);
+  lua_settop(L, top);
+  return true;
+}
+
+void LuaAPI::push_rpc_address(lua_State *L)
+{
+  if (!editor || !editor->rpc_server || !editor->rpc_server->active())
+  {
+    lua_pushnil(L);
+    return;
+  }
+  lua_pushstring(L, editor->rpc_server->address().c_str());
+}
+
+void LuaAPI::push_rpc_clients(lua_State *L)
+{
+  const size_t n = (editor && editor->rpc_server) ? editor->rpc_server->client_count() : 0;
+  lua_pushinteger(L, static_cast<lua_Integer>(n));
+}
+
+void LuaAPI::rpc_notify_from_lua(lua_State *L)
+{
+  if (!editor || !editor->rpc_server || !editor->rpc_server->active())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const char *method = luaL_checkstring(L, 1);
+  const int n = lua_gettop(L);
+  std::vector<jot_msgpack::Value> params;
+  params.reserve(n > 1 ? static_cast<size_t>(n - 1) : 0);
+  for (int i = 2; i <= n; i++)
+  {
+    params.push_back(lua_to_msgpack(L, i, 0));
+  }
+  editor->rpc_server->broadcast_notification(method, params);
+  lua_pushboolean(L, 1);
 }
 
 bool LuaAPI::load_ui_kit_runtime(lua_State *L)

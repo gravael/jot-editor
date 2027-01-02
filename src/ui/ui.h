@@ -425,6 +425,18 @@ public:
   {
     return height;
   }
+  int get_default_fg() const
+  {
+    return default_fg;
+  }
+  int get_default_bg() const
+  {
+    return default_bg;
+  }
+  UICursorShape get_cursor_shape() const
+  {
+    return cursor_shape;
+  }
   const UICell *cell_at(int x, int y) const;
 
   // Paintable width: the physical terminal width minus the fixed one-cell

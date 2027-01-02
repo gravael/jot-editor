@@ -136,6 +136,21 @@ namespace lua_bind
     api(L).push_process_stats(L);
     return 1;
   }
+  int l_rpc_address(lua_State *L)
+  {
+    api(L).push_rpc_address(L);
+    return 1;
+  }
+  int l_rpc_clients(lua_State *L)
+  {
+    api(L).push_rpc_clients(L);
+    return 1;
+  }
+  int l_rpc_notify(lua_State *L)
+  {
+    api(L).rpc_notify_from_lua(L);
+    return 1;
+  }
   int l_motion_word_next(lua_State *L)
   {
     api(L).motion_from_lua(L, 0);

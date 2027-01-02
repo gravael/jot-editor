@@ -75,8 +75,8 @@ void load_runtime_config();
 void initialize_state_defaults();
 void initialize_lua_runtime();
 void initialize_terminal_ui();
-// GUI frontend (jot --gui): builds the SDL3/OpenGL UIGui and the initial
-// pane. Throws std::runtime_error when the display or font is missing.
+void initialize_headless_ui();
+// [Deprecated] Legacy SDL/OpenGL GUI frontend (jot --gui).
 void initialize_gui_ui();
 void initialize_placeholder_buffer();
 // Re-reads every config key that maps to live editor state and applies it

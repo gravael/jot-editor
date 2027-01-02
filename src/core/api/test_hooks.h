@@ -10,10 +10,12 @@
 // not a standalone header: no include guard, no includes, and the members
 // sit in class scope exactly as if they were written in editor.h.
 public:
-// gui_mode selects the SDL3/OpenGL frontend (jot --gui) over the terminal
-// backend; the editor logic is identical either way.
-Editor(bool gui_mode = false);
+// gui_mode selects the deprecated legacy SDL/OpenGL frontend (jot --gui);
+// headless_mode skips TTY setup for --embed / --headless MessagePack-RPC.
+Editor(bool gui_mode = false, bool headless_mode = false);
 ~Editor();
+bool enable_rpc_stdio();
+bool enable_rpc_listen(const std::string &address);
 bool multicursor_active();
 void clear_extra_carets();
 bool add_caret_at(int line_y, int x);

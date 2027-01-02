@@ -1,6 +1,7 @@
 #include "bracket.h"
 #include "column_utils.h"
 #include "core/editor.h"
+#include "core/rpc_server.h"
 #include "core/file_icons.h"
 #include "folding.h"
 #include "lua/api/api.h"
@@ -191,6 +192,10 @@ void Editor::render()
   if (show_home_menu)
     ui->hide_cursor();
   ui->render();
+  if (rpc_server && rpc_server->has_ui_clients())
+  {
+    rpc_server->notify_frame_rendered();
+  }
 
   const auto frame_end = std::chrono::steady_clock::now();
   const auto dt_us =

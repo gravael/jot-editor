@@ -11,6 +11,7 @@ set(JOT_CORE_SOURCES
   core/host_api.cpp
   core/relaunch.cpp
   core/resize.cpp
+  core/rpc_server.cpp
   core/smooth_scroll.cpp
   core/test_hooks.cpp
   core/utils.cpp

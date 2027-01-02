@@ -76,6 +76,7 @@ class Editor : private EditorState
   friend class DiscordController;
   friend class RestClient;
   friend class SearchController;
+  friend class RpcServer;
 
 private:
   // Zen focus mode's layout: sidebar, right dock, status line and tab strip off,

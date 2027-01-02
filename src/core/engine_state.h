@@ -38,6 +38,7 @@ struct FramePerfTracker
 class DebuggerClient;
 class EditorHostAPI;
 class LuaAPI;
+class RpcServer;
 
 // The long-lived subsystem objects the editor drives: the syntax highlighter,
 // the config overlay, the image viewer, the integrated terminals and their
@@ -84,6 +85,9 @@ struct EngineState
 
   LuaAPI *lua_api;
   std::unique_ptr<EditorHostAPI> host_api;
+  std::unique_ptr<RpcServer> rpc_server;
+  bool rpc_stdio_pending = false;
+  std::string rpc_listen_pending;
 
   FramePerfTracker frame_perf;
 };

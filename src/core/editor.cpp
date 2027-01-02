@@ -1,4 +1,5 @@
 #include "core/editor.h"
+#include "core/rpc_server.h"
 #include "core/relaunch.h"
 #include "core/host_api.h"
 #include "lua/api/api.h"
@@ -678,14 +679,19 @@ void Editor::initialize_placeholder_buffer()
   panes[0].buffer_id = 0;
 }
 
-Editor::Editor(bool gui_mode)
+Editor::Editor(bool gui_mode, bool headless_mode)
 {
   this->gui_mode = gui_mode;
+  this->headless_mode = headless_mode;
   load_runtime_config();
   initialize_state_defaults();
   if (gui_mode)
   {
     initialize_gui_ui();
+  }
+  else if (headless_mode)
+  {
+    initialize_headless_ui();
   }
   else
   {
@@ -693,6 +699,31 @@ Editor::Editor(bool gui_mode)
   }
   initialize_placeholder_buffer();
   initialize_lua_runtime();
+}
+
+void Editor::initialize_headless_ui()
+{
+  ui = new UI(nullptr);
+  ui->resize(80, 24);
+  ui->set_default_colors(theme.fg_default, theme.bg_default);
+  ui->set_cursor_colors(theme.fg_cursor, theme.bg_cursor);
+  const int h = ui->get_height();
+  const int w = ui->get_render_width();
+  create_pane(0, 0, w - minimap_width, h - status_height, -1);
+}
+
+bool Editor::enable_rpc_stdio()
+{
+  rpc_stdio_pending = true;
+  return true;
+}
+
+bool Editor::enable_rpc_listen(const std::string &address)
+{
+  if (address.empty())
+    return false;
+  rpc_listen_pending = address;
+  return true;
 }
 
 // The single place the GUI frontend is found by downcast. Two builds exist: one
@@ -744,7 +775,8 @@ void Editor::initialize_gui_ui()
   // --gui on a build configured without SDL2/freetype. main() turns the throw
   // into an error message and a non-zero exit, which is the right outcome: the
   // flag was honoured by the command line but this binary cannot serve it.
-  throw std::runtime_error("this build has no GUI frontend (configured without SDL2/freetype)");
+  throw std::runtime_error(
+      "--gui is deprecated and disabled in this build; use MessagePack-RPC (--embed or --listen <addr>) for external UIs, or rebuild with -DJOT_GUI=ON");
 #endif
 }
 
@@ -789,13 +821,21 @@ Editor::~Editor()
       term->close_shell();
     }
   }
+  if (rpc_server)
+  {
+    rpc_server->shutdown();
+    rpc_server.reset();
+  }
   if (lua_api)
   {
     lua_api->cleanup();
     delete lua_api;
   }
   delete ui;
-  terminal.cleanup();
+  if (!headless_mode && !gui_mode)
+  {
+    terminal.cleanup();
+  }
 #ifdef JOT_TREESITTER
   // Last, so nothing above can be looking at a tree: every still-open buffer
   // owns a parse tree and parser as raw pointers, and only the close and
