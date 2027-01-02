@@ -174,16 +174,16 @@ local function floating_terminal(p)
   local right, bottom = p.x + p.w - 1, p.y + p.h - 1
   if p.w > 2 and p.h > 2 then
     screen.fill(p.x + 1, p.y + 1, p.w - 2, p.h - 2, { fg = p.fg, bg = p.bg })
+    screen.fill(p.x + 1, p.y, p.w - 2, 1, "▁", border)
+    screen.fill(p.x + 1, bottom, p.w - 2, 1, "▔", border)
+    screen.fill(p.x, p.y + 1, 1, p.h - 2, "▕", border)
+    screen.fill(right, p.y + 1, 1, p.h - 2, "▏", border)
   end
-  screen.fill(p.x, p.y, p.w, 1, "─", border)
-  screen.fill(p.x, bottom, p.w, 1, "─", border)
-  screen.fill(p.x, p.y + 1, 1, p.h - 2, "│", border)
-  screen.fill(right, p.y + 1, 1, p.h - 2, "│", border)
-  screen.write(p.x, p.y, "╭", border)
-  screen.write(p.x, bottom, "╰", border)
+  screen.write(p.x, p.y, " ", border)
+  screen.write(p.x, bottom, " ", border)
   if p.w > 1 then
-    screen.write(right, p.y, "╮", border)
-    screen.write(right, bottom, "╯", border)
+    screen.write(right, p.y, " ", border)
+    screen.write(right, bottom, " ", border)
   end
   if p.w > 8 then
     local raw_title = (p.title and p.title ~= "") and p.title or "Floating terminal"

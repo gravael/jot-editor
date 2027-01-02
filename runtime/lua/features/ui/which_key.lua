@@ -99,7 +99,8 @@ local function which_key(p)
   local sh = math.max(8, p.screen_h or 24)
   local status_h = p.status_h or 1
 
-  local bg = colors.default_bg or colors.panel_bg or colors.bg or 0
+  local ground_bg = colors.default_bg or colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or ground_bg
   local fg = colors.default_fg or colors.fg or 7
   local comment = colors.comment or 8
   local border_fg = colors["function"] or colors.active_border or colors.border or 6
@@ -147,15 +148,20 @@ local function which_key(p)
   local box_y = math.max(1, sh - status_h - box_h - (sh >= 16 and 1 or 0))
 
   local plain = { fg = fg, bg = bg }
-  local border_style = { fg = border_fg, bg = bg }
+  local border_style = { fg = border_fg, bg = ground_bg }
+  local corner_style = { fg = border_fg, bg = ground_bg }
 
-  -- Fill panel background and draw rounded frame.
-  screen.fill(box_x, box_y, box_w, box_h, plain)
-  screen.write(box_x, box_y, "╭" .. string.rep("─", inner_w) .. "╮", border_style)
-  screen.write(box_x, box_y + box_h - 1, "╰" .. string.rep("─", inner_w) .. "╯", border_style)
+  -- Fill interior with float surface and draw flush 1/8-block hairlines on ground.
+  screen.fill(box_x + 1, box_y + 1, inner_w, box_h - 2, plain)
+  screen.write(box_x, box_y, " ", corner_style)
+  screen.write(box_x + 1, box_y, string.rep("▁", inner_w), border_style)
+  screen.write(box_x + box_w - 1, box_y, " ", corner_style)
+  screen.write(box_x, box_y + box_h - 1, " ", corner_style)
+  screen.write(box_x + 1, box_y + box_h - 1, string.rep("▔", inner_w), border_style)
+  screen.write(box_x + box_w - 1, box_y + box_h - 1, " ", corner_style)
   for r = 1, box_h - 2 do
-    screen.write(box_x, box_y + r, "│", border_style)
-    screen.write(box_x + box_w - 1, box_y + r, "│", border_style)
+    screen.write(box_x, box_y + r, "▕", border_style)
+    screen.write(box_x + box_w - 1, box_y + r, "▏", border_style)
   end
 
   -- Centered top border breadcrumb (e.g. ` ␣ ` or ` ␣ › g (+Git) `).
@@ -174,7 +180,7 @@ local function which_key(p)
   local crumb_w = ui.width(crumb_badge)
   if crumb_w < inner_w - 2 then
     local cx = box_x + 1 + math.floor((inner_w - crumb_w) / 2)
-    screen.write(cx, box_y, crumb_badge, { fg = fg, bg = bg, bold = true })
+    screen.write(cx, box_y, crumb_badge, { fg = fg, bg = ground_bg, bold = true })
   end
 
   -- Measure per-column key width for crisp arrow alignment.
