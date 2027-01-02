@@ -2,6 +2,8 @@
 -- line or visual selection in try/catch (Space s t) or if (Space s i) with
 -- automatic inner indentation.
 
+local langs = require("jot.lib.langs")
+
 local function indent_step(buf)
   local w = 2
   pcall(function()
@@ -12,30 +14,7 @@ local function indent_step(buf)
 end
 
 local function wrap_templates(kind, ft, ind, step)
-  ft = (ft or ""):gsub("^%.", ""):lower()
-  if kind == "try" then
-    if ft == "py" or ft == "python" then
-      return { ind .. "try:" }, { ind .. "except Exception as err:", ind .. step .. "raise" }
-    elseif ft == "lua" then
-      return { ind .. "local ok, err = pcall(function()" }, { ind .. "end)", ind .. "if not ok then", ind .. step .. "error(err)", ind .. "end" }
-    elseif ft == "cpp" or ft == "cc" or ft == "cxx" or ft == "hpp" or ft == "h" then
-      return { ind .. "try {" }, { ind .. "} catch (const std::exception &err) {", ind .. "}" }
-    elseif ft == "go" then
-      return { ind .. "if err != nil {" }, { ind .. "}" }
-    else
-      return { ind .. "try {" }, { ind .. "} catch (err) {", ind .. "}" }
-    end
-  else
-    if ft == "py" or ft == "python" then
-      return { ind .. "if condition:" }, {}
-    elseif ft == "lua" then
-      return { ind .. "if condition then" }, { ind .. "end" }
-    elseif ft == "rs" or ft == "rust" or ft == "go" then
-      return { ind .. "if condition {" }, { ind .. "}" }
-    else
-      return { ind .. "if (condition) {" }, { ind .. "}" }
-    end
-  end
+  return langs.wrap_templates(kind, ft, ind, step)
 end
 
 local function wrap_selection(kind)

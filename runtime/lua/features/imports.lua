@@ -25,6 +25,12 @@ local function extract_target(line, col)
   -- #include "foo/bar.h" or #include <foo/bar.h>
   local inc = line:match('#include%s*["<]([^">]+)[">]')
   if inc then return inc, "include" end
+  -- Zig @import("path.zig")
+  local zig = line:match('@import%s*%(%s*"([^"]+)"%s*%)')
+  if zig then return zig, "path" end
+  -- Ruby require_relative "path"
+  local rb = line:match('require_relative%s*%(?%s*["\']([^"\']+)["\']')
+  if rb then return rb .. ".rb", "path" end
   -- Lua require("a.b.c") or require 'a.b.c'
   local req = line:match('require%s*%(?%s*["\']([^"\']+)["\']%s*%)?')
   if req then return req, "lua" end
@@ -116,7 +122,14 @@ local function is_import_line(line)
   return line:match("^%s*#include%s+") ~= nil
     or line:match("^%s*import%s+") ~= nil
     or line:match("^%s*from%s+[%w_%.]+%s+import%s+") ~= nil
-    or line:match("^%s*use%s+[%w_:]+") ~= nil
+    or line:match("^%s*use%s+[%w_:\\]+") ~= nil
+    or line:match("^%s*using%s+[%w_%.]+") ~= nil
+    or line:match("^%s*open%s+[%u][%w_%.]*") ~= nil
+    or line:match("^%s*alias%s+[%u][%w_%.]*") ~= nil
+    or line:match("^%s*require_relative%s+") ~= nil
+    or line:match("^%s*require%s+[\"']") ~= nil
+    or line:match("^%s*require_once%s+") ~= nil
+    or line:match("^%s*const%s+[%w_]+%s*=%s*@import%s*%(") ~= nil
     or line:match("^%s*local%s+[%w_]+%s*=%s*require%s*%(") ~= nil
 end
 

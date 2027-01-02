@@ -2,6 +2,26 @@
 -- ] f / [ f jump to next/prev function or class definition,
 -- Space s Shift+C comments out line/selection and duplicates active copy below.
 
+local langs = require("jot.lib.langs")
+
+local DEFAULT_DEF_PATTERNS = {
+  "^%s*def%s+[%a_]",
+  "^%s*async%s+def%s+[%a_]",
+  "^%s*class%s+[%a_]",
+  "^%s*local%s+function%s+[%a_]",
+  "^%s*function%s+[%a_]",
+  "^%s*export%s+function%s+[%a_]",
+  "^%s*export%s+async%s+function%s+[%a_]",
+  "^%s*pub%s+fn%s+[%a_]",
+  "^%s*fn%s+[%a_]",
+  "^%s*fun%s+[%a_]",
+  "^%s*func%s+[%a_%(]",
+  "^%s*sub%s+[%a_]",
+  "^%s*proc%s+[%a_]",
+  "^%s*defmodule%s+[%a_]",
+  "^%s*defp%s+[%a_]",
+}
+
 local function collect_def_lines(buf)
   local lines_set = {}
   local ok, syms = pcall(jot.symbols.list)
@@ -14,20 +34,16 @@ local function collect_def_lines(buf)
   end
   -- Regex fallback when native symbol list is empty for the buffer language.
   if next(lines_set) == nil then
+    local spec = langs.for_buffer(buf)
+    local pats = (spec and spec.def_patterns) or DEFAULT_DEF_PATTERNS
     local total = jot.buffer.line_count(buf)
     for r = 1, math.min(total, 10000) do
       local l = jot.buffer.get_line(r, buf) or ""
-      if l:match("^%s*def%s+[%a_]")
-          or l:match("^%s*async%s+def%s+[%a_]")
-          or l:match("^%s*class%s+[%a_]")
-          or l:match("^%s*local%s+function%s+[%a_]")
-          or l:match("^%s*function%s+[%a_]")
-          or l:match("^%s*export%s+function%s+[%a_]")
-          or l:match("^%s*export%s+async%s+function%s+[%a_]")
-          or l:match("^%s*pub%s+fn%s+[%a_]")
-          or l:match("^%s*fn%s+[%a_]")
-          or l:match("^%s*func%s+[%a_%(]") then
-        lines_set[r] = true
+      for _, pat in ipairs(pats) do
+        if l:match(pat) then
+          lines_set[r] = true
+          break
+        end
       end
     end
   end
@@ -65,14 +81,7 @@ local function jump_def(delta)
 end
 
 local function comment_prefix_for(ft)
-  ft = (ft or ""):gsub("^%.", ""):lower()
-  if ft == "py" or ft == "python" or ft == "sh" or ft == "bash" or ft == "zsh"
-      or ft == "rb" or ft == "ruby" or ft == "yaml" or ft == "yml" or ft == "toml" then
-    return "# "
-  elseif ft == "lua" or ft == "sql" or ft == "hs" then
-    return "-- "
-  end
-  return "// "
+  return langs.comment_prefix(ft)
 end
 
 local function duplicate_and_comment()

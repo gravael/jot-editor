@@ -2,6 +2,7 @@
 -- tests for the current file in a scrollable pass/fail float, Space r t.
 
 local fs = require("jot.lib.fs")
+local langs = require("jot.lib.langs")
 
 local state = {
   win = nil,
@@ -34,33 +35,11 @@ local function resolve_root(path)
 end
 
 local function detect_test_command(path, root)
-  local name = fs.name(path)
-  local ext = (name:match("%.([^%.]+)$") or ""):lower()
-  if ext == "py" then
-    if name:match("_probe%.py$") then
-      return "python3 " .. shell_quote(path), root
-    end
-    return "pytest -q " .. shell_quote(path) .. " 2>&1 || python3 -m unittest " .. shell_quote(path), root
-  elseif ext == "go" then
-    return "go test -v ./...", fs.parent(path) or root
-  elseif ext == "rs" then
-    return "cargo test", root
-  elseif ext == "ts" or ext == "tsx" or ext == "js" or ext == "jsx" then
-    if file_exists(fs.join(root, "package.json")) then
-      return "npm test -- " .. shell_quote(path), root
-    end
-    return "node --test " .. shell_quote(path), root
-  elseif ext == "lua" then
-    local stem = name:gsub("%.lua$", "")
-    local probe = fs.join(fs.join(root, "test"), stem .. "_probe.py")
-    if file_exists(probe) then
-      return "python3 " .. shell_quote(probe), root
-    end
-    return "lua " .. shell_quote(path), root
-  elseif ext == "sh" then
-    return "bash " .. shell_quote(path), root
-  end
-  return nil, root
+  return langs.test_cmd(path, root)
+end
+
+local function detect_run_command(path, root)
+  return langs.run_cmd(path, root)
 end
 
 local function palette()
@@ -246,11 +225,37 @@ local function run_test(custom_cmd)
   return true
 end
 
+local function run_file(custom_cmd)
+  local path = jot.buffer.current_file() or ""
+  local root = resolve_root(path)
+  if type(custom_cmd) == "string" and custom_cmd:match("%S") then
+    state.cmd = custom_cmd:match("^%s*(.-)%s*$")
+    state.dir = root
+  else
+    if path == "" then
+      jot.notify("RunFile: save file or pass :RunFile <cmd>")
+      return false
+    end
+    local cmd, dir = detect_run_command(path, root)
+    if not cmd then
+      jot.notify("RunFile: no runner for " .. fs.name(path))
+      return false
+    end
+    state.cmd = cmd
+    state.dir = dir
+  end
+  execute_cmd()
+  return true
+end
+
 jot.command("RunTest", run_test, "Run test suite for current file (or custom command)")
+jot.command("RunFile", run_file, "Run current file with language runner (or custom command)")
 jot.keymap.set("n", "Space r t", function() run_test("") end, "Run test for file")
+jot.keymap.set("n", "Space r r", function() run_file("") end, "Run current file")
 
 jot.quick_test = {
   run = run_test,
+  run_file = run_file,
   close = close_runner,
 }
 

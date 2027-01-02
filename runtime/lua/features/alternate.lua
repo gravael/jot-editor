@@ -62,20 +62,89 @@ local function find_alternates(path)
     end
   end
 
-  -- JS / TS source <-> .test / .spec pairs.
-  if ext == "ts" or ext == "tsx" or ext == "js" or ext == "jsx" then
+  -- JS / TS / Vue / Svelte / Astro source <-> .test / .spec pairs.
+  if ext == "ts" or ext == "tsx" or ext == "js" or ext == "jsx"
+      or ext == "vue" or ext == "svelte" or ext == "astro" then
     local base = stem:match("^(.+)%.test$") or stem:match("^(.+)%.spec$")
     if base then
-      for _, e in ipairs({ ext, "ts", "tsx", "js", "jsx" }) do
+      for _, e in ipairs({ ext, "ts", "tsx", "js", "jsx", "vue", "svelte", "astro" }) do
         add(fs.join(dir, base .. "." .. e))
         add(fs.join(fs.parent(dir) or dir, base .. "." .. e))
       end
     else
+      local test_exts = (ext == "vue" or ext == "svelte" or ext == "astro") and { "ts", "js" } or { ext }
       for _, kind in ipairs({ "test", "spec" }) do
-        add(fs.join(dir, stem .. "." .. kind .. "." .. ext))
-        add(fs.join(fs.join(dir, "__tests__"), stem .. "." .. kind .. "." .. ext))
+        for _, te in ipairs(test_exts) do
+          add(fs.join(dir, stem .. "." .. kind .. "." .. te))
+          add(fs.join(fs.join(dir, "__tests__"), stem .. "." .. kind .. "." .. te))
+        end
       end
     end
+  end
+
+  -- Java / Kotlin / Scala / C# / PHP / Swift: Foo.<ext> <-> FooTest / FooTests / FooSpec.
+  if ext == "java" or ext == "kt" or ext == "scala" or ext == "cs" or ext == "php" or ext == "swift" then
+    local base = stem:match("^(.+)Tests$") or stem:match("^(.+)Test$") or stem:match("^(.+)Spec$")
+    if base then
+      add(fs.join(dir, base .. "." .. ext))
+      local main_dir = dir:gsub("/test/", "/main/"):gsub("/tests/", "/src/")
+      add(fs.join(main_dir, base .. "." .. ext))
+    else
+      local test_dir = dir:gsub("/main/", "/test/"):gsub("/src/", "/tests/")
+      for _, suf in ipairs({ "Test", "Tests", "Spec" }) do
+        add(fs.join(dir, stem .. suf .. "." .. ext))
+        add(fs.join(test_dir, stem .. suf .. "." .. ext))
+      end
+    end
+  end
+
+  -- Ruby: foo.rb <-> foo_spec.rb / foo_test.rb.
+  if ext == "rb" then
+    local base = stem:match("^(.+)_spec$") or stem:match("^(.+)_test$")
+    if base then
+      add(fs.join(dir, base .. ".rb"))
+      add(fs.join(fs.join(root, "lib"), base .. ".rb"))
+      add(fs.join(fs.join(root, "app"), base .. ".rb"))
+    else
+      add(fs.join(dir, stem .. "_spec.rb"))
+      add(fs.join(dir, stem .. "_test.rb"))
+      add(fs.join(fs.join(root, "spec"), stem .. "_spec.rb"))
+      add(fs.join(fs.join(root, "test"), stem .. "_test.rb"))
+    end
+  end
+
+  -- Elixir: lib/foo.ex <-> test/foo_test.exs.
+  if ext == "ex" then
+    add(fs.join(fs.join(root, "test"), stem .. "_test.exs"))
+    add(fs.join(dir:gsub("/lib", "/test"), stem .. "_test.exs"))
+  elseif ext == "exs" and stem:match("_test$") then
+    local base = stem:gsub("_test$", "")
+    add(fs.join(fs.join(root, "lib"), base .. ".ex"))
+    add(fs.join(dir:gsub("/test", "/lib"), base .. ".ex"))
+  end
+
+  -- Dart / Zig / Gleam / Haskell / OCaml.
+  if ext == "dart" or ext == "zig" or ext == "gleam" then
+    local base = stem:match("^(.+)_test$")
+    if base then
+      add(fs.join(dir, base .. "." .. ext))
+      add(fs.join(fs.join(root, "lib"), base .. "." .. ext))
+      add(fs.join(fs.join(root, "src"), base .. "." .. ext))
+    else
+      add(fs.join(dir, stem .. "_test." .. ext))
+      add(fs.join(fs.join(root, "test"), stem .. "_test." .. ext))
+    end
+  elseif ext == "hs" then
+    local base = stem:match("^(.+)Spec$")
+    if base then
+      add(fs.join(fs.join(root, "src"), base .. ".hs"))
+    else
+      add(fs.join(fs.join(root, "test"), stem .. "Spec.hs"))
+    end
+  elseif ext == "ml" then
+    add(fs.join(dir, stem .. ".mli"))
+  elseif ext == "mli" then
+    add(fs.join(dir, stem .. ".ml"))
   end
 
   -- Python source <-> test_<name>.py / <name>_test.py / <name>_probe.py.

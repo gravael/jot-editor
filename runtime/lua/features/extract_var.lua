@@ -2,6 +2,8 @@
 -- selection (or RHS expression on cursor line) into a language-appropriate
 -- variable declaration directly above, Space c e / :ExtractVar [name].
 
+local langs = require("jot.lib.langs")
+
 local state = {
   win = nil,
   buf = nil,
@@ -14,21 +16,7 @@ local state = {
 }
 
 local function decl_for(ft, indent, name, expr)
-  ft = (ft or ""):gsub("^%.", ""):lower()
-  if ft == "py" or ft == "python" then
-    return indent .. name .. " = " .. expr
-  elseif ft == "lua" then
-    return indent .. "local " .. name .. " = " .. expr
-  elseif ft == "js" or ft == "jsx" or ft == "ts" or ft == "tsx" or ft == "javascript" or ft == "typescript" then
-    return indent .. "const " .. name .. " = " .. expr .. ";"
-  elseif ft == "rs" or ft == "rust" then
-    return indent .. "let " .. name .. " = " .. expr .. ";"
-  elseif ft == "go" then
-    return indent .. name .. " := " .. expr
-  elseif ft == "cpp" or ft == "cc" or ft == "cxx" or ft == "hpp" or ft == "h" then
-    return indent .. "const auto " .. name .. " = " .. expr .. ";"
-  end
-  return indent .. name .. " = " .. expr
+  return langs.decl(ft, indent, name, expr)
 end
 
 local function apply_extract(buf, row, start_col, end_col, expr, var_name)

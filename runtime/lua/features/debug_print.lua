@@ -3,6 +3,7 @@
 -- Space r Shift+L) and deletes all tagged debug logs in one key (Space r d).
 
 local fs = require("jot.lib.fs")
+local langs = require("jot.lib.langs")
 
 local TAG = "DEBUGPRINT"
 
@@ -35,30 +36,7 @@ end
 
 local function build_log(ft, file_label, row, var)
   local prefix = string.format("[%s:%d %s]", file_label, row, TAG)
-  ft = (ft or ""):gsub("^%.", ""):lower()
-  if ft == "py" or ft == "python" then
-    return string.format('print(f"%s %s = {%s!r}")', prefix, var, var)
-  elseif ft == "js" or ft == "jsx" or ft == "ts" or ft == "tsx" or ft == "mjs" or ft == "cjs"
-      or ft == "javascript" or ft == "typescript" then
-    return string.format('console.log("%s %s =", %s);', prefix, var, var)
-  elseif ft == "cpp" or ft == "cc" or ft == "cxx" or ft == "hpp" or ft == "h" then
-    return string.format('std::cerr << "%s %s = " << (%s) << "\\n";', prefix, var, var)
-  elseif ft == "c" then
-    return string.format('fprintf(stderr, "%s %s = %%d\\n", %s);', prefix, var, var)
-  elseif ft == "rs" or ft == "rust" then
-    return string.format('eprintln!("%s %s = {:?}", &%s);', prefix, var, var)
-  elseif ft == "go" then
-    return string.format('fmt.Printf("%s %s = %%#v\\n", %s)', prefix, var, var)
-  elseif ft == "lua" then
-    return string.format('print("%s %s =", %s)', prefix, var, var)
-  elseif ft == "sh" or ft == "bash" or ft == "zsh" then
-    return string.format('echo "%s %s=$%s" >&2', prefix, var, var)
-  elseif ft == "rb" or ft == "ruby" then
-    return string.format('warn "%s %s = #{%s.inspect}"', prefix, var, var)
-  elseif ft == "java" then
-    return string.format('System.err.println("%s %s = " + (%s));', prefix, var, var)
-  end
-  return string.format('print("%s %s =", %s)', prefix, var, var)
+  return langs.debug_print(ft, prefix, var)
 end
 
 local function insert_debug_print(above)

@@ -2,6 +2,8 @@
 -- function signature on the cursor line and inserts a formatted JSDoc,
 -- Python docstring, Doxygen, Rustdoc, Go doc, or EmmyLua block above it.
 
+local langs = require("jot.lib.langs")
+
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
@@ -51,9 +53,9 @@ local function extract_signature(line)
 end
 
 local function build_doc(ft, indent, name, params)
-  ft = (ft or ""):gsub("^%.", ""):lower()
+  local style = langs.doc_style(ft)
   local out = {}
-  if ft == "py" or ft == "python" then
+  if style == "python" then
     local inner = indent .. "    "
     out[#out + 1] = inner .. '"""' .. name .. "."
     if #params > 0 then
@@ -65,14 +67,14 @@ local function build_doc(ft, indent, name, params)
     end
     out[#out + 1] = inner .. '"""'
     return out, "below"
-  elseif ft == "lua" then
+  elseif style == "lua" then
     out[#out + 1] = indent .. "--- " .. name
     for _, p in ipairs(params) do
       out[#out + 1] = indent .. "---@param " .. p .. " any"
     end
     out[#out + 1] = indent .. "---@return any"
     return out, "above"
-  elseif ft == "rs" or ft == "rust" then
+  elseif style == "rust" or style == "triple_slash" then
     out[#out + 1] = indent .. "/// " .. name
     if #params > 0 then
       out[#out + 1] = indent .. "///"
@@ -81,11 +83,33 @@ local function build_doc(ft, indent, name, params)
       end
     end
     return out, "above"
-  elseif ft == "go" then
+  elseif style == "csharp" then
+    out[#out + 1] = indent .. "/// <summary>" .. name .. "</summary>"
+    for _, p in ipairs(params) do
+      out[#out + 1] = indent .. '/// <param name="' .. p .. '"></param>'
+    end
+    out[#out + 1] = indent .. "/// <returns></returns>"
+    return out, "above"
+  elseif style == "elixir" then
+    out[#out + 1] = indent .. '@doc """'
+    out[#out + 1] = indent .. name .. "."
+    out[#out + 1] = indent .. '"""'
+    return out, "above"
+  elseif style == "ruby" then
+    out[#out + 1] = indent .. "# " .. name
+    for _, p in ipairs(params) do
+      out[#out + 1] = indent .. "# @param " .. p .. " [Object]"
+    end
+    out[#out + 1] = indent .. "# @return [Object]"
+    return out, "above"
+  elseif style == "haskell" then
+    out[#out + 1] = indent .. "-- | " .. name
+    return out, "above"
+  elseif style == "go" then
     out[#out + 1] = indent .. "// " .. name .. " "
     return out, "above"
   else
-    -- JS / TS / C / C++ / Java: JSDoc / Doxygen style.
+    -- JS / TS / C / C++ / Java / Kotlin / PHP / Scala / D: JSDoc / Doxygen style.
     out[#out + 1] = indent .. "/**"
     out[#out + 1] = indent .. " * " .. name
     for _, p in ipairs(params) do
