@@ -636,7 +636,7 @@ TEST_CASE("Bottom panel: the rule along its top is the dock's own row", "[jot]")
   const UICell *corner = ui->cell_at(panel_w - 1, rule_y);
   REQUIRE(corner != nullptr);
   REQUIRE(corner->ch == "┐");
-  REQUIRE(corner->bg == theme.bg_terminal);
+  REQUIRE(corner->bg == theme.bg_default);
   const UICell *dock_row = ui->cell_at(panel_w, rule_y);
   REQUIRE(dock_row != nullptr);
   REQUIRE(dock_row->ch != "─");
