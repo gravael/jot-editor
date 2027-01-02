@@ -52,6 +52,7 @@ struct LuaFloatWindow
   // being clamped above it - used by the status line UI
   int fg = 7, bg = 0;
   int border_fg = -1; // -1 = fall back to fg
+  int border_bg = -1; // -1 = editor default background (no outer panel halo)
   int title_fg = -1;  // -1 = fall back to fg
   int footer_fg = -1; // -1 = fall back to fg
   // Background for the footer row (-1 = the float's own bg). The footer shares

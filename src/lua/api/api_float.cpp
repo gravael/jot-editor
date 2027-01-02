@@ -127,6 +127,7 @@ bool LuaAPI::configure_float(int id, lua_State *L, int ti)
   f.fg = table_int(L, ti, "fg", f.fg);
   f.bg = table_int(L, ti, "bg", f.bg);
   f.border_fg = table_int(L, ti, "border_fg", f.border_fg);
+  f.border_bg = table_int(L, ti, "border_bg", f.border_bg);
   f.title_fg = table_int(L, ti, "title_fg", f.title_fg);
   f.footer_fg = table_int(L, ti, "footer_fg", f.footer_fg);
   f.footer_bg = table_int(L, ti, "footer_bg", f.footer_bg);
@@ -137,6 +138,7 @@ bool LuaAPI::configure_float(int id, lua_State *L, int ti)
     f.fg = table_int(L, -1, "fg", f.fg);
     f.bg = table_int(L, -1, "bg", f.bg);
     f.border_fg = table_int(L, -1, "border_fg", f.border_fg);
+    f.border_bg = table_int(L, -1, "border_bg", f.border_bg);
     f.title_fg = table_int(L, -1, "title_fg", f.title_fg);
     f.footer_fg = table_int(L, -1, "footer_fg", f.footer_fg);
   }
@@ -610,6 +612,9 @@ void LuaAPI::render_float_layer(int min_zindex, int max_zindex)
     const bool capture_cells = editor->ui->wants_float_cells();
     editor->ui->fill_rect(r, " ", f->fg, f->bg);
     const int border_fg = f->border_fg >= 0 ? f->border_fg : f->fg;
+    // Paint border cells over the editor ground so panel backgrounds do not
+    // bleed outside the frame line.
+    const int border_bg = f->border_bg >= 0 ? f->border_bg : editor->theme.bg_default;
     if (f->border != "none")
     {
       std::array<std::string, 8> b = {"─", "│", "─", "│", "┌", "┐", "┘", "└"};
@@ -628,16 +633,16 @@ void LuaAPI::render_float_layer(int min_zindex, int max_zindex)
       const bool right = f->border_right;
       if (top)
       {
-        editor->ui->draw_text(x, y, left ? b[4] : b[0], border_fg, f->bg);
-        editor->ui->draw_text(x + f->w - 1, y, right ? b[5] : b[0], border_fg, f->bg);
+        editor->ui->draw_text(x, y, left ? b[4] : b[0], border_fg, border_bg);
+        editor->ui->draw_text(x + f->w - 1, y, right ? b[5] : b[0], border_fg, border_bg);
         for (int i = 1; i < f->w - 1; i++)
         {
-          editor->ui->draw_text(x + i, y, b[0], border_fg, f->bg);
+          editor->ui->draw_text(x + i, y, b[0], border_fg, border_bg);
         }
       }
       if (bottom)
       {
-        const int row_bg = f->border_bottom_bg >= 0 ? f->border_bottom_bg : f->bg;
+        const int row_bg = f->border_bottom_bg >= 0 ? f->border_bottom_bg : border_bg;
         editor->ui->draw_text(x, y + f->h - 1, left ? b[7] : b[2], border_fg, row_bg);
         editor->ui->draw_text(x + f->w - 1, y + f->h - 1, right ? b[6] : b[2], border_fg, row_bg);
         for (int i = 1; i < f->w - 1; i++)
@@ -653,11 +658,11 @@ void LuaAPI::render_float_layer(int min_zindex, int max_zindex)
       {
         if (left)
         {
-          editor->ui->draw_text(x, y + i, b[3], border_fg, f->bg);
+          editor->ui->draw_text(x, y + i, b[3], border_fg, border_bg);
         }
         if (right)
         {
-          editor->ui->draw_text(x + f->w - 1, y + i, b[1], border_fg, f->bg);
+          editor->ui->draw_text(x + f->w - 1, y + i, b[1], border_fg, border_bg);
         }
       }
     }
@@ -757,17 +762,22 @@ void LuaAPI::render_float_layer(int min_zindex, int max_zindex)
         editor->ui->draw_text(ix + cell_col(pos), iy + i, clipped.substr(pos), f->fg, line_bg);
     }
     const int title_fg = f->title_fg >= 0 ? f->title_fg : f->fg;
+    const int title_bg = (bordered && f->border_top) ? border_bg : f->bg;
     if (!f->title.empty())
     {
       const std::string title_text = ui_truncate_cells(" " + f->title + " ", std::max(0, r.w - 2));
-      editor->ui->draw_text(x + 1, y, title_text, title_fg, f->bg, true);
+      editor->ui->draw_text(x + 1, y, title_text, title_fg, title_bg, true);
     }
     const int footer_fg = f->footer_fg >= 0 ? f->footer_fg : f->fg;
     if (!f->footer.empty())
     {
       const std::string footer_text =
           ui_truncate_cells(" " + f->footer + " ", std::max(0, r.w - 2));
-      const int footer_bg = f->footer_bg >= 0 ? f->footer_bg : f->bg;
+      const int default_footer_bg =
+          (bordered && f->border_bottom)
+              ? (f->border_bottom_bg >= 0 ? f->border_bottom_bg : border_bg)
+              : f->bg;
+      const int footer_bg = f->footer_bg >= 0 ? f->footer_bg : default_footer_bg;
       editor->ui->draw_text(x + 1, y + r.h - 1, footer_text, footer_fg, footer_bg);
     }
     if (modal_dim_active && !modal_surface_open(f->surface))
