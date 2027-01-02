@@ -16,7 +16,7 @@ local function tree_sitter_status(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local comment = colors.comment or 8
   local inner_w = math.max(1, p.w - 2)
 

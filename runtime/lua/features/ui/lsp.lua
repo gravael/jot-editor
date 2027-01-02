@@ -18,7 +18,7 @@ local function lsp_status(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local comment = colors.comment or 8
   local inner_w = math.max(1, p.w - 2)
 
@@ -97,7 +97,7 @@ local function lsp_manager(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local selection_fg = colors.selection_fg or 0
   local selection_bg = colors.selection_bg or 6
   local comment = colors.comment or 8
@@ -264,7 +264,7 @@ local function lsp_completion(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local selection_fg = colors.selection_fg or 0
   local selection_bg = colors.selection_bg or 6
   local comment = colors.comment or 8
@@ -379,7 +379,7 @@ local function lsp_signature(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local f = {
     x = p.x - 1,
     y = p.y - 1,

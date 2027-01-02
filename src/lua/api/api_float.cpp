@@ -617,11 +617,11 @@ void LuaAPI::render_float_layer(int min_zindex, int max_zindex)
     const int border_bg = f->border_bg >= 0 ? f->border_bg : editor->theme.bg_default;
     if (f->border != "none")
     {
-      std::array<std::string, 8> b = {"─", "│", "─", "│", "┌", "┐", "┘", "└"};
+      // Flush 1/8-block hairlines sit directly against the float interior on
+      // all four sides (zero inner gap, zero outer panel bleed).
+      std::array<std::string, 8> b = {"▁", "▏", "▔", "▕", " ", " ", " ", " "};
       if (f->border == "double")
         b = {"═", "║", "═", "║", "╔", "╗", "╝", "╚"};
-      if (f->border == "rounded")
-        b = {"─", "│", "─", "│", "╭", "╮", "╯", "╰"};
       if (f->border == "custom")
         b = f->custom_border;
       // A side that is off is skipped entirely -- including its corners, which

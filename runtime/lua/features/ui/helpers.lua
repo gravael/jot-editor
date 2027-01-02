@@ -71,7 +71,13 @@ local function present_panel(name, p, rows, opts, body_override, spans_override)
   opts = opts or {}
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local has_border = (opts.border or "single") ~= "none"
+  local any_edge = has_border and not (opts.border_edges
+    and opts.border_edges.top == false and opts.border_edges.bottom == false
+    and opts.border_edges.left == false and opts.border_edges.right == false)
+  -- Bordered modals/popups use the elevated float surface (colors.bg) inside
+  -- flush hairlines; borderless / dock-embedded surfaces keep panel_bg.
+  local bg = any_edge and (colors.bg or colors.panel_bg or 0) or (colors.panel_bg or colors.bg or 0)
   local border = colors.border or fg
   local selection_fg = colors.selection_fg or 0
   local selection_bg = colors.selection_bg or 6
@@ -80,13 +86,10 @@ local function present_panel(name, p, rows, opts, body_override, spans_override)
 
   -- Borderless floats (e.g. the statusline-integrated command palette) have
   -- no chrome rows, so content fills the whole surface instead of h-2 / w-2.
-  -- Square corners: the pane chrome is square, and one style across the whole
-  -- UI is what keeps the floats from looking like a different design.
   --
   -- A border side that is masked off is not a chrome row either: the float's
   -- own inset follows the inked sides, so a panel whose bottom edge is off (a
   -- dock panel whose last row is content) gets that row for content too.
-  local has_border = (opts.border or "single") ~= "none"
   local bottom_edge = has_border and not (opts.border_edges and opts.border_edges.bottom == false)
   local chrome_rows = (has_border and 1 or 0) + (bottom_edge and 1 or 0)
   local inner_h = math.max(1, p.h - chrome_rows)

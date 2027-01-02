@@ -17,7 +17,7 @@ local function menu_rows(p, list, selected)
   -- disabled rows are dimmed and skip the selection bar.
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local selection_fg = colors.selection_fg or 0
   local selection_bg = colors.selection_bg or 6
   local comment = colors.comment or 8
@@ -86,7 +86,7 @@ local function winbar_menu(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local selection_fg = colors.selection_fg or 0
   local selection_bg = colors.selection_bg or 6
   local accent = colors.winbar_crumb_fg or colors.accent or 6

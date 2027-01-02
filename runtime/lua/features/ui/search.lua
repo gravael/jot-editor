@@ -14,7 +14,7 @@ local present_panel = h.present_panel
 -- focused field's background fills the whole box instead of stopping at the
 -- last typed character.
 local function search_field_row(p, label, text, focused, input_w, colors)
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local comment = colors.comment or 8
   local fg = colors.fg or 7
   local selection_fg = colors.selection_fg or 0
@@ -36,7 +36,7 @@ end
 -- The toggle buttons and the match count, right-aligned on the find row. The
 -- live toggles take the accent so the row reads as three buttons, not a legend.
 local function search_chips(p, colors)
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local comment = colors.comment or 8
   local accent = colors.accent or colors.fg or 7
   local segs = {
@@ -69,7 +69,7 @@ local function search_panel(p)
     return true
   end
   local colors = p.colors or {}
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local accent = colors.accent or colors.fg or 7
 
   local inner_w = math.max(1, (p.w or 2) - 2)

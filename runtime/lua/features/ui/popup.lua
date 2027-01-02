@@ -14,7 +14,7 @@ local function popup(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local comment = colors.comment or 8
   local accent = colors.accent or 6
 
@@ -54,7 +54,7 @@ local function save_prompt(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local inner_w = math.max(1, p.w - 2)
   local rows = {
     { text = pad(truncate(" Filename: " .. (p.input or ""), inner_w), inner_w), fg = fg, bg = bg },
@@ -69,7 +69,7 @@ local function rename_prompt(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local inner_w = math.max(1, p.w - 2)
   local rows = {
     { text = pad(truncate(" New name: " .. (p.input or ""), inner_w), inner_w), fg = fg, bg = bg },
@@ -84,7 +84,7 @@ local function quit_prompt(p)
   end
   local colors = p.colors or {}
   local fg = colors.fg or 7
-  local bg = colors.panel_bg or colors.bg or 0
+  local bg = colors.bg or colors.panel_bg or 0
   local inner_w = math.max(1, p.w - 2)
   local rows = {
     {
