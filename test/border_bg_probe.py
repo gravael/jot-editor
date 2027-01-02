@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PTY probe verifying no UI border paints an outer panel/float background."""
+"""PTY probe verifying flush docked panel borders and seamless float borders."""
 import sys
 import tempfile
 from pathlib import Path
@@ -35,11 +35,11 @@ def main():
         f = ws / "main.ts"
         f.write_text("const ok = true;\n", encoding="utf-8")
 
-        # Use flexoki-dark where Normal.bg (#100F0F) differs from Terminal/Float bg (#1C1B1A).
+        # Use rose-pine where Normal.bg (#191724) differs from Terminal.bg (#1F1D2E).
         (cfg / "configs").mkdir()
-        (cfg / "configs" / "settings.conf").write_text("color_scheme = flexoki-dark\n", encoding="utf-8")
+        (cfg / "configs" / "settings.conf").write_text("color_scheme = rose-pine\n", encoding="utf-8")
 
-        # 1. Docked terminal panel: top rule '─' must carry editor ground bg, not terminal bg.
+        # 1. Docked terminal panel: top rule must use flush lower-1/8 hairline '▁' on editor bg.
         sc_dock = run_in_pty(
             str(binary), [str(f)], b"",
             phases=[(0.0, b" tt")],
@@ -47,21 +47,31 @@ def main():
             env={"JOT_SAFE_MODE": "1", "SHELL": "/bin/sh"},
         )
         editor_bg = sc_dock.bg[4][20]
-        rule_y, rule_x = find_char(sc_dock, "─", min_y=5)
+        rule_y, rule_x = find_char(sc_dock, "▁", min_y=5)
         if rule_y < 0:
-            print(f"border_bg: fail: could not find docked terminal top rule\n{sc_dock.text()}", file=sys.stderr)
+            print(f"border_bg: fail: docked terminal top rule does not use flush '▁'\n{sc_dock.text()}", file=sys.stderr)
             return 1
-        term_bg = sc_dock.bg[rule_y + 2][20]
         rule_bg = sc_dock.bg[rule_y][rule_x]
         if rule_bg != editor_bg:
-            print(
-                f"border_bg: fail: docked terminal top rule bg={rule_bg} != editor_bg={editor_bg} "
-                f"(term_bg={term_bg})",
-                file=sys.stderr,
-            )
+            print(f"border_bg: fail: docked terminal top rule bg={rule_bg} != editor_bg={editor_bg}", file=sys.stderr)
             return 1
 
-        # 2. Floating terminal: rounded corners and edges must carry editor ground bg.
+        # 2. Sidebar: right divider must use flush left-1/8 hairline '▏' on editor bg.
+        sc_sb = run_in_pty(
+            str(binary), [str(f)], b"",
+            phases=[(0.0, b"\x02")],
+            cfg=str(cfg), cwd=str(ws), cols=100, rows=26, settle=0.6, after=0.35,
+            env={"JOT_SAFE_MODE": "1"},
+        )
+        sby, sbx = find_char(sc_sb, "▏", min_y=2)
+        if sby < 0:
+            print(f"border_bg: fail: sidebar divider does not use flush '▏'\n{sc_sb.text()}", file=sys.stderr)
+            return 1
+        if sc_sb.bg[sby][sbx] != editor_bg:
+            print(f"border_bg: fail: sidebar divider bg={sc_sb.bg[sby][sbx]} != editor_bg={editor_bg}", file=sys.stderr)
+            return 1
+
+        # 3. Floating terminal: border AND interior sit on editor_bg (zero outer bleed, zero inner gap).
         sc_float = run_in_pty(
             str(binary), [str(f)], b"",
             phases=[(0.0, b" tf")],
@@ -73,16 +83,20 @@ def main():
         if fy < 0 or by < 0:
             print(f"border_bg: fail: could not find floating terminal frame\n{sc_float.text()}", file=sys.stderr)
             return 1
-        if sc_float.bg[fy][fx] != editor_bg or sc_float.bg[by][bx] != editor_bg or sc_float.bg[fy + 1][fx] != editor_bg:
+        if (
+            sc_float.bg[fy][fx] != editor_bg
+            or sc_float.bg[by][bx] != editor_bg
+            or sc_float.bg[fy + 2][fx + 2] != editor_bg
+        ):
             print(
-                f"border_bg: fail: floating terminal border bg mismatch "
-                f"(tl={sc_float.bg[fy][fx]}, bl={sc_float.bg[by][bx]}, left={sc_float.bg[fy + 1][fx]}, "
+                f"border_bg: fail: floating terminal bg mismatch "
+                f"(tl={sc_float.bg[fy][fx]}, bl={sc_float.bg[by][bx]}, inner={sc_float.bg[fy + 2][fx + 2]}, "
                 f"expected editor_bg={editor_bg})",
                 file=sys.stderr,
             )
             return 1
 
-        # 3. Bordered Lua float (:theme quick-pick): frame corners/sides must carry editor ground bg.
+        # 4. Bordered Lua float (:theme quick-pick): border AND interior match editor_bg.
         sc_qp = run_in_pty(
             str(binary), [str(f)], b"",
             phases=[(0.0, b":theme\r")],
@@ -101,7 +115,7 @@ def main():
             )
             return 1
 
-        # 4. Split pane divider (:splitright): vertical divider '│' must carry editor ground bg.
+        # 5. Split pane divider (:splitright): vertical divider '│' sits on editor_bg.
         sc_split = run_in_pty(
             str(binary), [str(f)], b"",
             phases=[(0.0, b":splitright\r")],

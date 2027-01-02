@@ -544,19 +544,17 @@ TEST_CASE("Bottom panel: one rule along its top, none at its bottom", "[jot]")
   const int panel_w = e.terminal_panel_w_for_test();
   UI *ui = e.ui_for_test();
 
-  // Exactly one rule above the panel, and it is the panel's own first row: no
-  // corner glyphs, since the panel is not a box of its own. The row being the
-  // panel's is what keeps the pane area's last row a code row (see
-  // pane_edges.h); the rule doubles as the resize handle.
+  // Exactly one flush hairline (▁) above the panel, sitting directly on top of
+  // the panel header with zero gap inside and zero panel bg leaking above.
   for (int x = 0; x < panel_w; x++)
   {
     const UICell *cell = ui->cell_at(x, panel_y - 1);
     REQUIRE(cell != nullptr);
-    REQUIRE(cell->ch == "─");
+    REQUIRE(cell->ch == "▁");
   }
   const UICell *pane_last = ui->cell_at(1, panel_y - 2);
   REQUIRE(pane_last != nullptr);
-  REQUIRE(pane_last->ch != "─");
+  REQUIRE(pane_last->ch != "▁");
 
   // The panel's first row carries the tab bar, so nothing draws a second rule
   // (or a corner) directly under the first: it leads with the Problems label.
@@ -586,11 +584,10 @@ TEST_CASE("Bottom panel: one rule along its top, none at its bottom", "[jot]")
   REQUIRE(bottom_right->ch != "─");
   const UICell *top_rule = ui->cell_at(panel_w - 1, panel_y - 1);
   REQUIRE(top_rule != nullptr);
-  REQUIRE(top_rule->ch == "─");
+  REQUIRE(top_rule->ch == "▁");
 
   // With the explorer up, the rule still runs unbroken: it is the panel's own
-  // row, and the explorer's column ends one row above it, so there is no second
-  // region inking a bottom edge on this row and no junction glyph.
+  // row, and the explorer's column ends one row above it.
   e.toggle_sidebar_for_test();
   REQUIRE(e.sidebar_visible_for_test());
   e.request_redraw_for_test();
@@ -599,7 +596,7 @@ TEST_CASE("Bottom panel: one rule along its top, none at its bottom", "[jot]")
   {
     const UICell *cell = ui->cell_at(x, panel_y - 1);
     REQUIRE(cell != nullptr);
-    REQUIRE(cell->ch == "─");
+    REQUIRE(cell->ch == "▁");
   }
   e.toggle_sidebar_for_test();
 }
@@ -627,28 +624,28 @@ TEST_CASE("Bottom panel: the rule along its top is the dock's own row", "[jot]")
   // The rule is the panel's own first row and spans exactly the panel's columns;
   // the right dock beside it makes the separator run up through the rule row, so
   // the two meet in a corner instead of the rule running into the dock.
-  for (int x = 0; x < panel_w - 1; x++)
+  for (int x = 0; x < panel_w; x++)
   {
     const UICell *cell = ui->cell_at(x, rule_y);
     REQUIRE(cell != nullptr);
-    REQUIRE(cell->ch == "─");
+    REQUIRE(cell->ch == "▁");
   }
   const UICell *corner = ui->cell_at(panel_w - 1, rule_y);
   REQUIRE(corner != nullptr);
-  REQUIRE(corner->ch == "┐");
+  REQUIRE(corner->ch == "▁");
   REQUIRE(corner->bg == theme.bg_default);
   const UICell *dock_row = ui->cell_at(panel_w, rule_y);
   REQUIRE(dock_row != nullptr);
-  REQUIRE(dock_row->ch != "─");
+  REQUIRE(dock_row->ch != "▁");
 
   // The panel's own rows start under the rule, and the dock is a region beside
-  // them, so the panel inks its right side all the way down.
+  // them, so the panel inks its flush right hairline (▕) all the way down.
   const UICell *side = ui->cell_at(panel_w - 1, panel_y);
   REQUIRE(side != nullptr);
-  REQUIRE(side->ch == "│");
+  REQUIRE(side->ch == "▕");
   const UICell *bottom_side = ui->cell_at(panel_w - 1, bottom_row);
   REQUIRE(bottom_side != nullptr);
-  REQUIRE(bottom_side->ch == "│");
+  REQUIRE(bottom_side->ch == "▕");
 
   // The panel does not end in a rule: its last row is content, marked off from
   // the status line by its own background.
