@@ -641,6 +641,7 @@ void LuaAPI::emit_bottom_panel(const BottomPanelViewState &view)
     lua_push_int_field(L, "h", view.box.h);
     lua_push_int_field(L, "fg", view.fg);
     lua_push_int_field(L, "bg", view.bg);
+    lua_push_int_field(L, "default_bg", theme.bg_default);
     lua_push_int_field(L, "header_bg", theme.bg_terminal_tab_inactive);
     lua_push_int_field(L, "active_bg", theme.bg_terminal_tab_active);
     lua_push_int_field(L, "accent", theme.fg_active_border);
@@ -703,6 +704,7 @@ void LuaAPI::emit_floating_terminal(const TerminalBox &box, int fg, int bg)
     lua_push_int_field(L, "h", box.h);
     lua_push_int_field(L, "fg", fg);
     lua_push_int_field(L, "bg", bg);
+    lua_push_int_field(L, "default_bg", theme.bg_default);
     lua_push_int_field(L, "border", theme.fg_panel_border);
     lua_push_int_field(L, "accent", theme.fg_active_border);
     lua_push_int_field(L, "focused", theme.fg_terminal_tab_focused);

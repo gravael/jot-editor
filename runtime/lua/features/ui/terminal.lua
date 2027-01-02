@@ -77,10 +77,11 @@ end
 local function bottom_panel(p)
   local screen = jot.screen
   local hbg = p.header_bg or p.bg
+  local border_bg = p.default_bg or p.bg
   local accent = p.accent or p.focused_bg or p.active
   local rule_fg = p.terminal_focused and accent or p.border
-  local rule_style = { fg = rule_fg, bg = p.bg }
-  local edge_style = { fg = p.border, bg = p.bg }
+  local rule_style = { fg = rule_fg, bg = border_bg }
+  local edge_style = { fg = p.border, bg = border_bg }
   local right = p.x + p.w - 1
 
   screen.fill(p.x, p.y, p.w, p.h, { fg = p.fg, bg = p.bg })
@@ -163,9 +164,12 @@ local function floating_terminal(p)
   local screen = jot.screen
   local accent = p.accent or p.focused_bg or p.fg
   local border_fg = p.is_focused and accent or p.border
-  local border = { fg = border_fg, bg = p.bg }
+  local border_bg = p.default_bg or p.bg
+  local border = { fg = border_fg, bg = border_bg }
   local right, bottom = p.x + p.w - 1, p.y + p.h - 1
-  screen.fill(p.x, p.y, p.w, p.h, { fg = p.fg, bg = p.bg })
+  if p.w > 2 and p.h > 2 then
+    screen.fill(p.x + 1, p.y + 1, p.w - 2, p.h - 2, { fg = p.fg, bg = p.bg })
+  end
   screen.fill(p.x, p.y, p.w, 1, "─", border)
   screen.fill(p.x, bottom, p.w, 1, "─", border)
   screen.fill(p.x, p.y + 1, 1, p.h - 2, "│", border)
@@ -188,7 +192,7 @@ local function floating_terminal(p)
   end
   if p.w >= 26 then
     local hint = p.altscreen and " Ctrl+\\ hide " or " Esc hide "
-    screen.write(right - #hint - 1, bottom, hint, { fg = p.inactive or p.border, bg = p.bg })
+    screen.write(right - #hint - 1, bottom, hint, { fg = p.inactive or p.border, bg = border_bg })
   end
   return true
 end
