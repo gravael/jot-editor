@@ -3,6 +3,7 @@
 set(JOT_BASE_SOURCES
   base/event_loop.cpp
   base/file_util.cpp
+  base/msgpack.cpp
   base/process_job.cpp
   base/task_queue.cpp
   base/text_content_validator.cpp
