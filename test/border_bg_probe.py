@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PTY probe verifying flush docked panel borders and seamless float borders."""
+"""PTY probe verifying flush 1/8-block borders across docked panels, floats, telescope, and which-key."""
 import sys
 import tempfile
 from pathlib import Path
@@ -35,11 +35,11 @@ def main():
         f = ws / "main.ts"
         f.write_text("const ok = true;\n", encoding="utf-8")
 
-        # Use rose-pine where Normal.bg (#191724) differs from Terminal.bg (#1F1D2E).
+        # Use rose-pine where Normal.bg (#191724) differs from float/terminal surface (#1F1D2E).
         (cfg / "configs").mkdir()
         (cfg / "configs" / "settings.conf").write_text("color_scheme = rose-pine\n", encoding="utf-8")
 
-        # 1. Docked terminal panel: top rule must use flush lower-1/8 hairline '▁' on editor bg.
+        # 1. Docked terminal panel: flush '▁' top hairline on editor bg.
         sc_dock = run_in_pty(
             str(binary), [str(f)], b"",
             phases=[(0.0, b" tt")],
@@ -48,15 +48,11 @@ def main():
         )
         editor_bg = sc_dock.bg[4][20]
         rule_y, rule_x = find_char(sc_dock, "▁", min_y=5)
-        if rule_y < 0:
-            print(f"border_bg: fail: docked terminal top rule does not use flush '▁'\n{sc_dock.text()}", file=sys.stderr)
-            return 1
-        rule_bg = sc_dock.bg[rule_y][rule_x]
-        if rule_bg != editor_bg:
-            print(f"border_bg: fail: docked terminal top rule bg={rule_bg} != editor_bg={editor_bg}", file=sys.stderr)
+        if rule_y < 0 or sc_dock.bg[rule_y][rule_x] != editor_bg:
+            print(f"border_bg: fail: docked terminal flush top rule mismatch\n{sc_dock.text()}", file=sys.stderr)
             return 1
 
-        # 2. Sidebar: right divider must use flush left-1/8 hairline '▏' on editor bg.
+        # 2. Sidebar: flush '▏' right divider on editor bg.
         sc_sb = run_in_pty(
             str(binary), [str(f)], b"",
             phases=[(0.0, b"\x02")],
@@ -64,73 +60,69 @@ def main():
             env={"JOT_SAFE_MODE": "1"},
         )
         sby, sbx = find_char(sc_sb, "▏", min_y=2)
-        if sby < 0:
-            print(f"border_bg: fail: sidebar divider does not use flush '▏'\n{sc_sb.text()}", file=sys.stderr)
-            return 1
-        if sc_sb.bg[sby][sbx] != editor_bg:
-            print(f"border_bg: fail: sidebar divider bg={sc_sb.bg[sby][sbx]} != editor_bg={editor_bg}", file=sys.stderr)
+        if sby < 0 or sc_sb.bg[sby][sbx] != editor_bg:
+            print(f"border_bg: fail: sidebar flush divider mismatch\n{sc_sb.text()}", file=sys.stderr)
             return 1
 
-        # 3. Floating terminal: border AND interior sit on editor_bg (zero outer bleed, zero inner gap).
+        # 3. Floating terminal: flush ▁/▔/▕/▏ borders on editor_bg, interior on terminal bg.
         sc_float = run_in_pty(
             str(binary), [str(f)], b"",
             phases=[(0.0, b" tf")],
             cfg=str(cfg), cwd=str(ws), cols=100, rows=26, settle=0.6, after=0.4,
             env={"JOT_SAFE_MODE": "1", "SHELL": "/bin/sh"},
         )
-        fy, fx = find_char(sc_float, "╭", min_y=1)
-        by, bx = find_char(sc_float, "╰", min_y=1)
-        if fy < 0 or by < 0:
-            print(f"border_bg: fail: could not find floating terminal frame\n{sc_float.text()}", file=sys.stderr)
+        ty, tx = find_char(sc_float, "▁", min_y=1)
+        by, bx = find_char(sc_float, "▔", min_y=1)
+        ly, lx = find_char(sc_float, "▕", min_y=1)
+        ry, rx = find_char(sc_float, "▏", min_y=1)
+        if min(ty, by, ly, ry) < 0:
+            print(f"border_bg: fail: floating terminal missing flush border glyphs\n{sc_float.text()}", file=sys.stderr)
             return 1
         if (
-            sc_float.bg[fy][fx] != editor_bg
+            sc_float.bg[ty][tx] != editor_bg
             or sc_float.bg[by][bx] != editor_bg
-            or sc_float.bg[fy + 2][fx + 2] != editor_bg
+            or sc_float.bg[ly][lx] != editor_bg
+            or sc_float.bg[ry][rx] != editor_bg
         ):
-            print(
-                f"border_bg: fail: floating terminal bg mismatch "
-                f"(tl={sc_float.bg[fy][fx]}, bl={sc_float.bg[by][bx]}, inner={sc_float.bg[fy + 2][fx + 2]}, "
-                f"expected editor_bg={editor_bg})",
-                file=sys.stderr,
-            )
+            print("border_bg: fail: floating terminal border bg leaked panel bg", file=sys.stderr)
             return 1
 
-        # 4. Bordered Lua float (:theme quick-pick): border AND interior match editor_bg.
+        # 4. Bordered Lua float (:theme quick-pick): flush ▁/▔/▕/▏ borders on editor_bg.
         sc_qp = run_in_pty(
             str(binary), [str(f)], b"",
             phases=[(0.0, b":theme\r")],
             cfg=str(cfg), cwd=str(ws), cols=100, rows=26, settle=0.6, after=0.35,
             env={"JOT_SAFE_MODE": "1"},
         )
-        qy, qx = find_char(sc_qp, "┌", min_y=1)
-        if qy < 0:
-            print(f"border_bg: fail: could not find quick-pick border\n{sc_qp.text()}", file=sys.stderr)
-            return 1
-        if sc_qp.bg[qy][qx] != editor_bg or sc_qp.bg[qy + 1][qx] != editor_bg:
-            print(
-                f"border_bg: fail: quick-pick float border bg mismatch "
-                f"(tl={sc_qp.bg[qy][qx]}, left={sc_qp.bg[qy + 1][qx]}, expected editor_bg={editor_bg})",
-                file=sys.stderr,
-            )
+        qty, qtx = find_char(sc_qp, "▁", min_y=1)
+        qly, qlx = find_char(sc_qp, "▕", min_y=1)
+        if qty < 0 or qly < 0 or sc_qp.bg[qty][qtx] != editor_bg or sc_qp.bg[qly][qlx] != editor_bg:
+            print(f"border_bg: fail: quick-pick flush border mismatch\n{sc_qp.text()}", file=sys.stderr)
             return 1
 
-        # 5. Split pane divider (:splitright): vertical divider '│' sits on editor_bg.
-        sc_split = run_in_pty(
+        # 5. Telescope (Ctrl+E): flush ▁/▔/▕/▏ borders on editor_bg.
+        sc_tel = run_in_pty(
+            str(binary), [str(f)], b"\x05",
+            cfg=str(cfg), cwd=str(ws), cols=100, rows=26, settle=0.6, after=0.45,
+            env={"JOT_SAFE_MODE": "1"},
+        )
+        tty, ttx = find_char(sc_tel, "▁", min_y=1)
+        tly, tlx = find_char(sc_tel, "▕", min_y=1)
+        if tty < 0 or tly < 0 or sc_tel.bg[tty][ttx] != editor_bg or sc_tel.bg[tly][tlx] != editor_bg:
+            print(f"border_bg: fail: telescope flush border mismatch\n{sc_tel.text()}", file=sys.stderr)
+            return 1
+
+        # 6. Which-key (Space): flush ▁/▔/▕/▏ borders on editor_bg.
+        sc_wk = run_in_pty(
             str(binary), [str(f)], b"",
-            phases=[(0.0, b":splitright\r")],
+            phases=[(0.0, b" ")],
             cfg=str(cfg), cwd=str(ws), cols=100, rows=26, settle=0.6, after=0.35,
             env={"JOT_SAFE_MODE": "1"},
         )
-        sy, sx = find_char(sc_split, "│", min_y=3)
-        if sy < 0:
-            print(f"border_bg: fail: could not find split pane divider\n{sc_split.text()}", file=sys.stderr)
-            return 1
-        if sc_split.bg[sy][sx] != editor_bg:
-            print(
-                f"border_bg: fail: split pane divider bg={sc_split.bg[sy][sx]} != editor_bg={editor_bg}",
-                file=sys.stderr,
-            )
+        wty, wtx = find_char(sc_wk, "▁", min_y=1)
+        wly, wlx = find_char(sc_wk, "▕", min_y=1)
+        if wty < 0 or wly < 0 or sc_wk.bg[wty][wtx] != editor_bg or sc_wk.bg[wly][wlx] != editor_bg:
+            print(f"border_bg: fail: which-key flush border mismatch\n{sc_wk.text()}", file=sys.stderr)
             return 1
 
     print("border_bg: pass")

@@ -34,7 +34,7 @@ def main():
             phases=[(0.0, b" ")],
             cfg=str(cfg), cwd=str(ws), cols=120, rows=28, settle=0.6, after=0.3, env=env,
         ).text()
-        for needle in ("╭", "╰", "␣", "→", "+Find", "+Git", "+Buffer", "+Pane", "ESC", "close", "back"):
+        for needle in ("▁", "▔", "▕", "▏", "␣", "→", "+Find", "+Git", "+Buffer", "+Pane", "ESC", "close", "back"):
             if needle not in s_top:
                 print(f"which_key: fail: missing {needle!r} in Space popup\n{s_top}", file=sys.stderr)
                 return 1
@@ -66,7 +66,7 @@ def main():
             phases=[(0.0, b" "), (0.15, b"\x1b")],
             cfg=str(cfg), cwd=str(ws), cols=120, rows=28, settle=0.6, after=0.3, env=env,
         ).text()
-        if "╭───" in s_esc or "+Find" in s_esc:
+        if "▁▁▁" in s_esc or "+Find" in s_esc:
             print(f"which_key: fail: Esc did not close popup\n{s_esc}", file=sys.stderr)
             return 1
 

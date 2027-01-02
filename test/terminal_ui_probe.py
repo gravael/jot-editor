@@ -77,14 +77,14 @@ def main():
             print(f"terminal_ui: fail: Space t x did not kill terminal\n{s_kill}", file=sys.stderr)
             return 1
 
-        # 4. Open floating terminal (Space t f), verify rounded border, title, hint.
+        # 4. Open floating terminal (Space t f), verify flush border, title, hint.
         s3 = run_in_pty(
             str(binary), [str(f)], b"",
             phases=[(0.0, b" tf")],
             cfg=str(cfg), cwd=str(ws), cols=110, rows=28, settle=0.6, after=0.45,
             env={"JOT_SAFE_MODE": "1", "SHELL": "/bin/sh"},
         ).text()
-        for expected in ("╭", "╰", "Floating terminal", "Esc hide"):
+        for expected in ("▁", "▔", "▕", "▏", "Floating terminal", "Esc hide"):
             if expected not in s3:
                 print(f"terminal_ui: fail: missing '{expected}' in floating terminal\n{s3}", file=sys.stderr)
                 return 1
