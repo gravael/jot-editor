@@ -24,28 +24,92 @@ namespace fs = std::filesystem;
 #include <string_view>
 #include <vector>
 
-void LuaAPI::register_command(const std::string &n, const std::string &c, const std::string &d)
+void LuaAPI::register_command(const std::string &n,
+                              const std::string &c,
+                              const std::string &d,
+                              int buffer)
 {
   if (n.empty() || c.empty())
     return;
+  if (buffer == -2)
+    buffer = editor ? editor->current_buffer : -1;
+  const std::string lname = lower(n);
   for (auto &x : plugin_commands)
-    if (x.name == lower(n))
+    if (x.name == lname && x.buffer == buffer)
     {
+      if (!x.callback.empty() && x.callback != c)
+        drop_callback(x.callback);
       x.callback = c;
       x.detail = d;
       return;
     }
-  plugin_commands.push_back({lower(n), c, d});
+  plugin_commands.push_back({lname, c, d, buffer});
+}
+void LuaAPI::remove_command(const std::string &n, int buffer)
+{
+  if (n.empty())
+    return;
+  if (buffer == -2)
+    buffer = editor ? editor->current_buffer : -1;
+  const std::string lname = lower(n);
+  for (auto it = plugin_commands.begin(); it != plugin_commands.end();)
+  {
+    if (it->name == lname && it->buffer == buffer)
+    {
+      if (!it->callback.empty())
+        drop_callback(it->callback);
+      it = plugin_commands.erase(it);
+      continue;
+    }
+    ++it;
+  }
+}
+void LuaAPI::push_command_list(lua_State *L)
+{
+  const int cur_buf = editor ? editor->current_buffer : -1;
+  lua_newtable(L);
+  int idx = 0;
+  for (const auto &x : plugin_commands)
+  {
+    if (x.buffer >= 0 && x.buffer != cur_buf)
+      continue;
+    lua_newtable(L);
+    lua_pushstring(L, x.name.c_str());
+    lua_setfield(L, -2, "name");
+    lua_pushstring(L, x.detail.c_str());
+    lua_setfield(L, -2, "desc");
+    if (x.buffer >= 0)
+      lua_pushinteger(L, x.buffer + 1);
+    else
+      lua_pushnil(L);
+    lua_setfield(L, -2, "buffer");
+    lua_rawseti(L, -2, ++idx);
+  }
 }
 bool LuaAPI::run_plugin_command(const std::string &n, const std::string &a)
 {
-  for (auto &x : plugin_commands)
-    if (x.name == n)
+  const int cur_buf = editor ? editor->current_buffer : -1;
+  const PluginCommand *buf_match = nullptr;
+  const PluginCommand *global_match = nullptr;
+  for (const auto &x : plugin_commands)
+  {
+    if (x.name != n)
+      continue;
+    if (x.buffer >= 0)
     {
-      call_callback_string(x.callback, a);
-      return true;
+      if (x.buffer == cur_buf && !buf_match)
+        buf_match = &x;
     }
-  return false;
+    else if (!global_match)
+    {
+      global_match = &x;
+    }
+  }
+  const PluginCommand *chosen = buf_match ? buf_match : global_match;
+  if (!chosen)
+    return false;
+  call_callback_string(chosen->callback, a);
+  return true;
 }
 void LuaAPI::set_update_handler_ref(int ref)
 {
@@ -83,6 +147,8 @@ namespace
       return "i";
     if (m == "visual" || m == "visual_line" || m == "x")
       return "v";
+    if (m == "operator" || m == "operator_pending")
+      return "o";
     return m;
   }
 
@@ -101,7 +167,8 @@ namespace
       return true;
     if (binding == active)
       return true;
-    if (active.size() == 1 && (active[0] == 'n' || active[0] == 'i' || active[0] == 'v'))
+    if (active.size() == 1
+        && (active[0] == 'n' || active[0] == 'i' || active[0] == 'v' || active[0] == 'o'))
     {
       return binding.find(active[0]) != std::string::npos;
     }
@@ -174,6 +241,369 @@ bool LuaAPI::run_plugin_keymap(const std::string &k, const std::string &m)
   {
     call_callback_string(chosen->callback, "");
   }
+  return true;
+}
+
+bool LuaAPI::run_operator_keymap(const std::string &lhs,
+                                 char op,
+                                 int count,
+                                 Cursor &out_start,
+                                 Cursor &out_end,
+                                 bool &out_inclusive,
+                                 bool &out_linewise,
+                                 bool &out_has_range)
+{
+  out_has_range = false;
+  if (!lua_state || !editor || lhs.empty())
+    return false;
+  const std::string canon = key_name(lhs);
+  const int cur_buf = editor->current_buffer;
+  const PluginKeymap *buf_match = nullptr;
+  const PluginKeymap *global_match = nullptr;
+  for (const auto &x : plugin_keymaps)
+  {
+    if (x.buffer >= 0 && x.buffer != cur_buf)
+      continue;
+    const std::string bmode = normalize_keymap_mode(x.mode);
+    if (bmode.find('o') == std::string::npos)
+      continue;
+    if (!same_keymap_key(x.key, canon) && x.key != lhs && lower(x.key) != lower(lhs))
+      continue;
+    if (x.callback.empty() && x.command.empty())
+      continue;
+    if (x.buffer >= 0)
+    {
+      if (!buf_match)
+        buf_match = &x;
+    }
+    else if (!global_match)
+    {
+      global_match = &x;
+    }
+  }
+  const PluginKeymap *chosen = buf_match ? buf_match : global_match;
+  if (!chosen)
+    return false;
+
+  if (!chosen->command.empty())
+  {
+    if (chosen->command[0] == ':')
+      editor->execute_ex_command(chosen->command);
+    else if (editor->host_api)
+      editor->host_api->io.execute_command(chosen->command);
+    return true;
+  }
+
+  auto it = lua_callbacks.find(chosen->callback);
+  if (it == lua_callbacks.end())
+    return false;
+
+  lua_State *L = static_cast<lua_State *>(lua_state);
+  const int top = lua_gettop(L);
+  lua_rawgeti(L, LUA_REGISTRYINDEX, it->second);
+  lua_newtable(L);
+  const std::string op_s(1, op);
+  lua_pushstring(L, op_s.c_str());
+  lua_setfield(L, -2, "op");
+  lua_pushinteger(L, count);
+  lua_setfield(L, -2, "count");
+  lua_pushstring(L, lhs.c_str());
+  lua_setfield(L, -2, "lhs");
+  if (cur_buf >= 0 && cur_buf < (int)editor->buffers.size())
+  {
+    const FileBuffer &fb = editor->buffers[(size_t)cur_buf];
+    lua_pushinteger(L, fb.cursor.y + 1);
+    lua_setfield(L, -2, "line");
+    lua_pushinteger(L, fb.cursor.x + 1);
+    lua_setfield(L, -2, "col");
+  }
+  if (protected_call(L, 1, 1, "Lua operator keymap error") != LUA_OK)
+  {
+    lua_settop(L, top);
+    return true;
+  }
+  if (lua_istable(L, -1))
+  {
+    auto read_int_field = [&](const char *k1, const char *k2, int arr_idx, int def_val) -> int
+    {
+      lua_getfield(L, -1, k1);
+      if (lua_isnumber(L, -1))
+      {
+        const int v = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return v;
+      }
+      lua_pop(L, 1);
+      if (k2)
+      {
+        lua_getfield(L, -1, k2);
+        if (lua_isnumber(L, -1))
+        {
+          const int v = static_cast<int>(lua_tointeger(L, -1));
+          lua_pop(L, 1);
+          return v;
+        }
+        lua_pop(L, 1);
+      }
+      lua_rawgeti(L, -1, arr_idx);
+      if (lua_isnumber(L, -1))
+      {
+        const int v = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return v;
+      }
+      lua_pop(L, 1);
+      return def_val;
+    };
+
+    const int sl = read_int_field("start_line", "line1", 1, -1);
+    const int sc = read_int_field("start_col", "col1", 2, 1);
+    const int el = read_int_field("end_line", "line2", 3, -1);
+    const int ec = read_int_field("end_col", "col2", 4, 1);
+    if (sl >= 1 && el >= 1)
+    {
+      out_start = {std::max(0, sc - 1), sl - 1};
+      out_end = {std::max(0, ec - 1), el - 1};
+      out_inclusive = table_bool(L, -1, "inclusive", false);
+      out_linewise = table_bool(L, -1, "linewise", false);
+      out_has_range = true;
+    }
+  }
+  lua_settop(L, top);
+  return true;
+}
+
+void LuaAPI::set_fold_expr_from_lua(lua_State *L)
+{
+  if (!editor)
+    return;
+  int buf_idx = editor->current_buffer;
+  if (lua_gettop(L) >= 2)
+  {
+    if (lua_isboolean(L, 2))
+    {
+      buf_idx = lua_toboolean(L, 2) ? editor->current_buffer : -1;
+    }
+    else if (lua_isnumber(L, 2))
+    {
+      const int v = static_cast<int>(lua_tointeger(L, 2));
+      if (v < 0)
+        buf_idx = -1;
+      else if (v == 0)
+        buf_idx = editor->current_buffer;
+      else
+        buf_idx = v - 1;
+    }
+  }
+
+  auto old = fold_expr_refs_.find(buf_idx);
+  if (old != fold_expr_refs_.end())
+  {
+    luaL_unref(L, LUA_REGISTRYINDEX, old->second);
+    fold_expr_refs_.erase(old);
+  }
+
+  if (!lua_isnoneornil(L, 1))
+  {
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    lua_pushvalue(L, 1);
+    fold_expr_refs_[buf_idx] = luaL_ref(L, LUA_REGISTRYINDEX);
+  }
+
+  if (buf_idx >= 0 && buf_idx < (int)editor->buffers.size())
+  {
+    editor->refresh_fold_ranges(editor->buffers[(size_t)buf_idx]);
+    editor->buffers[(size_t)buf_idx].folds_dirty = false;
+  }
+  else if (buf_idx == -1)
+  {
+    for (auto &b : editor->buffers)
+    {
+      editor->refresh_fold_ranges(b);
+      b.folds_dirty = false;
+    }
+  }
+  editor->needs_redraw = true;
+}
+
+void LuaAPI::clear_fold_expr_from_lua(lua_State *L)
+{
+  if (!editor)
+    return;
+  int buf_idx = editor->current_buffer;
+  if (lua_gettop(L) >= 1 && lua_isnumber(L, 1))
+  {
+    const int v = static_cast<int>(lua_tointeger(L, 1));
+    buf_idx = (v < 0) ? -1 : ((v == 0) ? editor->current_buffer : (v - 1));
+  }
+  auto it = fold_expr_refs_.find(buf_idx);
+  if (it != fold_expr_refs_.end())
+  {
+    luaL_unref(L, LUA_REGISTRYINDEX, it->second);
+    fold_expr_refs_.erase(it);
+  }
+  if (buf_idx >= 0 && buf_idx < (int)editor->buffers.size())
+  {
+    editor->refresh_fold_ranges(editor->buffers[(size_t)buf_idx]);
+    editor->buffers[(size_t)buf_idx].folds_dirty = false;
+  }
+  editor->needs_redraw = true;
+}
+
+void LuaAPI::refresh_folds_from_lua(lua_State *L)
+{
+  if (!editor)
+    return;
+  int buf_idx = editor->current_buffer;
+  if (lua_gettop(L) >= 1 && lua_isnumber(L, 1))
+  {
+    const int v = static_cast<int>(lua_tointeger(L, 1));
+    if (v >= 1 && v <= (int)editor->buffers.size())
+      buf_idx = v - 1;
+  }
+  if (buf_idx >= 0 && buf_idx < (int)editor->buffers.size())
+  {
+    editor->refresh_fold_ranges(editor->buffers[(size_t)buf_idx]);
+    editor->buffers[(size_t)buf_idx].folds_dirty = false;
+    editor->needs_redraw = true;
+  }
+}
+
+bool LuaAPI::compute_lua_fold_ranges(FileBuffer &buf, int buf_idx, std::vector<FoldRange> &out)
+{
+  if (!lua_state || fold_expr_refs_.empty())
+    return false;
+  auto it = fold_expr_refs_.find(buf_idx);
+  if (it == fold_expr_refs_.end())
+    it = fold_expr_refs_.find(-1);
+  if (it == fold_expr_refs_.end())
+    return false;
+
+  lua_State *L = static_cast<lua_State *>(lua_state);
+  const int top = lua_gettop(L);
+  const int n = static_cast<int>(buf.line_count());
+  out.clear();
+  if (n <= 0)
+    return true;
+
+  std::vector<int> levels(static_cast<size_t>(n), 0);
+  int prev_level = 0;
+
+  for (int i = 0; i < n; i++)
+  {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, it->second);
+    lua_pushinteger(L, i + 1);
+    const std::string &line = buf.line(i);
+    lua_pushlstring(L, line.data(), line.size());
+    lua_pushinteger(L, buf_idx + 1);
+    if (protected_call(L, 3, 1, "Lua foldexpr error") != LUA_OK)
+    {
+      lua_settop(L, top);
+      return false;
+    }
+
+    // Fast path: callback returns explicit list of {start, end} ranges on line 1.
+    if (i == 0 && lua_istable(L, -1))
+    {
+      const size_t cnt = lua_rawlen(L, -1);
+      for (size_t k = 1; k <= cnt; k++)
+      {
+        lua_rawgeti(L, -1, (int)k);
+        if (lua_istable(L, -1))
+        {
+          lua_rawgeti(L, -1, 1);
+          const int s1 = lua_isnumber(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : 0;
+          lua_pop(L, 1);
+          lua_rawgeti(L, -1, 2);
+          const int e1 = lua_isnumber(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : 0;
+          lua_pop(L, 1);
+          if (s1 >= 1 && e1 > s1 && e1 <= n)
+          {
+            out.push_back(FoldRange{s1 - 1, e1 - 1, false});
+          }
+        }
+        lua_pop(L, 1);
+      }
+      lua_settop(L, top);
+      return true;
+    }
+
+    int lvl = prev_level;
+    int close_after = -1;
+    if (lua_isnumber(L, -1))
+    {
+      lvl = std::max(0, static_cast<int>(lua_tointeger(L, -1)));
+    }
+    else if (lua_isstring(L, -1))
+    {
+      const std::string s = lua_tostring(L, -1);
+      if (s == "=")
+      {
+        lvl = prev_level;
+      }
+      else if (s.size() >= 2 && s[0] == '>')
+      {
+        lvl = std::max(0, std::atoi(s.c_str() + 1));
+      }
+      else if (s.size() >= 2 && s[0] == '<')
+      {
+        const int target = std::max(1, std::atoi(s.c_str() + 1));
+        lvl = target;
+        close_after = target - 1;
+      }
+      else if (s.size() >= 2 && s[0] == 'a')
+      {
+        lvl = prev_level + std::max(0, std::atoi(s.c_str() + 1));
+      }
+      else if (s.size() >= 2 && s[0] == 's')
+      {
+        lvl = std::max(0, prev_level - std::max(0, std::atoi(s.c_str() + 1)));
+      }
+      else if (!s.empty() && std::isdigit(static_cast<unsigned char>(s[0])))
+      {
+        lvl = std::max(0, std::atoi(s.c_str()));
+      }
+    }
+    lua_pop(L, 1);
+
+    levels[(size_t)i] = lvl;
+    prev_level = (close_after >= 0) ? close_after : lvl;
+  }
+
+  // Convert per-line fold levels into nested FoldRange intervals.
+  std::vector<std::pair<int, int>> stack; // (level, start_line)
+  for (int i = 0; i < n; i++)
+  {
+    const int lvl = levels[(size_t)i];
+    while (!stack.empty() && stack.back().first > lvl)
+    {
+      const int start = stack.back().second;
+      stack.pop_back();
+      if (i - 1 > start)
+        out.push_back(FoldRange{start, i - 1, false});
+    }
+    int cur_top = stack.empty() ? 0 : stack.back().first;
+    while (cur_top < lvl)
+    {
+      cur_top++;
+      stack.push_back({cur_top, i});
+    }
+  }
+  while (!stack.empty())
+  {
+    const int start = stack.back().second;
+    stack.pop_back();
+    if (n - 1 > start)
+      out.push_back(FoldRange{start, n - 1, false});
+  }
+  std::sort(out.begin(),
+            out.end(),
+            [](const FoldRange &a, const FoldRange &b)
+            {
+              return a.start_line != b.start_line ? a.start_line < b.start_line
+                                                  : a.end_line > b.end_line;
+            });
+  lua_settop(L, top);
   return true;
 }
 

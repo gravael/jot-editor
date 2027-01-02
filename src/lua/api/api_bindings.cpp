@@ -78,7 +78,7 @@ LuaAPI::~LuaAPI()
 
 // The version `jot.api_version` and the `--api-info` header carry. Bump it when
 // a name is removed or changes meaning; new names are additive.
-constexpr const char *kLuaApiVersion = "3.2.0";
+constexpr const char *kLuaApiVersion = "3.3.0";
 
 namespace
 {
@@ -229,7 +229,19 @@ bool LuaAPI::init()
   }
   inject(L, this, "show_message", l_show_message);
   inject(L, this, "show_transient_message", l_show_transient_message);
-  inject(L, this, "command", l_register_command);
+  // `command` is callable (command("Foo", fn, desc_or_opts)) and also a
+  // namespace with register/set/remove/list for buffer-local and global commands.
+  lua_newtable(L);
+  lua_newtable(L);
+  field(L, "__call", l_register_command);
+  lua_setmetatable(L, -2);
+  field(L, "register", l_register_command);
+  field(L, "set", l_register_command);
+  field(L, "remove", l_remove_command);
+  field(L, "list", l_command_list);
+  lua_pushvalue(L, -1);
+  lua_setglobal(L, "command");
+  lua_pop(L, 1);
   // `autocmd` is called by every bundled feature (autocmd("BufSave", fn)) and
   // is also a namespace, so it is a callable table: __call registers a hook and
   // exec/list sit beside it. The global and jot.autocmd below are that one
@@ -457,6 +469,12 @@ bool LuaAPI::init()
   field(L, "get", l_mode_get);
   field(L, "set", l_mode_set);
   lua_setfield(L, -2, "mode");
+  lua_newtable(L);
+  field(L, "set_expr", l_fold_set_expr);
+  field(L, "clear_expr", l_fold_clear_expr);
+  field(L, "refresh", l_fold_refresh);
+  field(L, "list", l_buf_folds);
+  lua_setfield(L, -2, "fold");
   lua_pop(L, 1);
 
   // Complete stable runtime surface after compatibility aliases are installed.

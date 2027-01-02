@@ -74,6 +74,8 @@ private:
   std::vector<PluginKeymap> plugin_keymaps;
   std::vector<PluginAutocmd> plugin_autocmds;
   std::vector<PluginPanel> plugin_panels;
+  // Buffer index (-1 = global default) -> Lua registry ref for foldexpr.
+  std::unordered_map<int, int> fold_expr_refs_;
   // What this build registered, as dotted names.
   std::vector<LuaApiEntry> api_entries_;
   std::vector<PluginStatusSegment> status_segments_;
@@ -444,7 +446,25 @@ public:
   // Backing of the `:reload` command together with Editor::reload_config().
   void load_config_file();
   bool run_plugin_command(const std::string &name, const std::string &arg);
+  void remove_command(const std::string &name, int buffer = -1);
+  void push_command_list(lua_State *L);
   bool run_plugin_keymap(const std::string &key, const std::string &mode = "global");
+  // Operator-pending (`o`-mode) keymap / textobject hook. Returns true when a
+  // registered `o`-mode binding handled `lhs`. Sets `out_has_range` when the
+  // callback returned a range table to apply the pending operator to.
+  bool run_operator_keymap(const std::string &lhs,
+                           char op,
+                           int count,
+                           Cursor &out_start,
+                           Cursor &out_end,
+                           bool &out_inclusive,
+                           bool &out_linewise,
+                           bool &out_has_range);
+  // Lua foldexpr hooks (jot.fold.set_expr / clear_expr / refresh).
+  void set_fold_expr_from_lua(lua_State *L);
+  void clear_fold_expr_from_lua(lua_State *L);
+  void refresh_folds_from_lua(lua_State *L);
+  bool compute_lua_fold_ranges(FileBuffer &buf, int buf_idx, std::vector<FoldRange> &out);
   // Update feature bridge: the native :update ex command dispatches into
   // features/update.lua through a handler registered with
   // jot.register_update_handler (stored under the "update.cmd" callback id).
@@ -523,8 +543,10 @@ public:
   // colour, a "#rrggbb" string or xterm index).
   std::vector<PluginPickerRow> plugin_picker_items(const std::string &callback);
   bool run_plugin_callback(const std::string &callback, const std::string &arg = "");
-  void
-  register_command(const std::string &name, const std::string &callback, const std::string &detail);
+  void register_command(const std::string &name,
+                        const std::string &callback,
+                        const std::string &detail,
+                        int buffer = -1);
   void register_keymap(const std::string &key,
                        const std::string &callback,
                        const std::string &command,
@@ -739,6 +761,8 @@ public:
   void push_process_stats(lua_State *L);
   // MessagePack-RPC bridge (jot_eval_lua + jot.rpc.*).
   bool eval_msgpack(const std::string &code, jot_msgpack::Value &result, std::string &error);
+  bool get_global_msgpack(const std::string &name, jot_msgpack::Value &result);
+  bool set_global_msgpack(const std::string &name, const jot_msgpack::Value &val);
   void push_rpc_address(lua_State *L);
   void push_rpc_clients(lua_State *L);
   void push_rpc_channels(lua_State *L);

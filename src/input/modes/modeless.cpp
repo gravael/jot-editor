@@ -1,6 +1,7 @@
 #include "autoclose.h"
 #include "bracket_text_object.h"
 #include "core/editor.h"
+#include "lua/api/api.h"
 #include "quote_text_object.h"
 #include "ui/smooth_scroll.h"
 #include "ui/text.h"
@@ -1357,7 +1358,23 @@ void Editor::handle_normal_input(int ch, bool is_ctrl, bool is_shift, bool is_al
     if (modal_textobj_mod == 'i' || modal_textobj_mod == 'a')
     {
       const bool inner = (modal_textobj_mod == 'i');
+      const char mod = modal_textobj_mod;
       reset_modal_pending();
+      if (lua_api && ch >= 32 && ch < 127)
+      {
+        Cursor o_start{}, o_end{};
+        bool o_inc = false, o_line = false, o_has_range = false;
+        std::string lhs;
+        lhs.push_back(mod);
+        lhs.push_back(static_cast<char>(ch));
+        if (lua_api->run_operator_keymap(
+                lhs, op, count, o_start, o_end, o_inc, o_line, o_has_range))
+        {
+          if (o_has_range)
+            apply_operator_range(op, o_start, o_end, o_inc, o_line);
+          return;
+        }
+      }
       apply_textobject(op, inner, ch);
       return;
     }
@@ -1411,6 +1428,21 @@ void Editor::handle_normal_input(int ch, bool is_ctrl, bool is_shift, bool is_al
       modal_textobj_mod = (char)ch;
       needs_redraw = true;
       return;
+    }
+
+    // Custom Lua operator-pending (`o`-mode) single-key motion/textobject.
+    if (lua_api && ch >= 32 && ch < 127)
+    {
+      Cursor o_start{}, o_end{};
+      bool o_inc = false, o_line = false, o_has_range = false;
+      const std::string lhs(1, static_cast<char>(ch));
+      if (lua_api->run_operator_keymap(lhs, op, count, o_start, o_end, o_inc, o_line, o_has_range))
+      {
+        reset_modal_pending();
+        if (o_has_range)
+          apply_operator_range(op, o_start, o_end, o_inc, o_line);
+        return;
+      }
     }
 
     // Operator + motion.

@@ -20,6 +20,11 @@ namespace lua_bind
   int l_show_message(lua_State *L);
   int l_show_transient_message(lua_State *L);
   int l_register_command(lua_State *L);
+  int l_remove_command(lua_State *L);
+  int l_command_list(lua_State *L);
+  int l_fold_set_expr(lua_State *L);
+  int l_fold_clear_expr(lua_State *L);
+  int l_fold_refresh(lua_State *L);
   int l_register_update_handler(lua_State *L);
   int l_register_keymap(lua_State *L);
   int l_register_autocmd(lua_State *L);

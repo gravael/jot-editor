@@ -129,7 +129,10 @@ void LuaAPI::cleanup()
       luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
     for (const auto &kv : outbound_rpc_notif_refs_)
       luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
+    for (const auto &kv : fold_expr_refs_)
+      luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
   }
+  fold_expr_refs_.clear();
   outbound_rpc_notif_refs_.clear();
   for (auto &kv : outbound_rpc_clients_)
   {
@@ -196,7 +199,10 @@ void LuaAPI::clear_runtime_state()
       luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
     for (const auto &kv : outbound_rpc_notif_refs_)
       luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
+    for (const auto &kv : fold_expr_refs_)
+      luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
   }
+  fold_expr_refs_.clear();
   outbound_rpc_notif_refs_.clear();
   for (auto &kv : outbound_rpc_clients_)
   {
@@ -1051,6 +1057,30 @@ bool LuaAPI::eval_msgpack(const std::string &code, jot_msgpack::Value &result, s
     return false;
   }
   result = lua_to_msgpack(L, -1, 0);
+  lua_settop(L, top);
+  return true;
+}
+
+bool LuaAPI::get_global_msgpack(const std::string &name, jot_msgpack::Value &result)
+{
+  if (!lua_state)
+    return false;
+  lua_State *L = static_cast<lua_State *>(lua_state);
+  const int top = lua_gettop(L);
+  lua_getglobal(L, name.c_str());
+  result = lua_to_msgpack(L, -1, 0);
+  lua_settop(L, top);
+  return true;
+}
+
+bool LuaAPI::set_global_msgpack(const std::string &name, const jot_msgpack::Value &val)
+{
+  if (!lua_state)
+    return false;
+  lua_State *L = static_cast<lua_State *>(lua_state);
+  const int top = lua_gettop(L);
+  msgpack_to_lua(L, val, 0);
+  lua_setglobal(L, name.c_str());
   lua_settop(L, top);
   return true;
 }

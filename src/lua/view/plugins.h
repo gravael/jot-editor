@@ -91,6 +91,8 @@ struct PluginCommand
   std::string name;
   std::string callback;
   std::string detail;
+  // -1 = global command; >= 0 = 0-based buffer index (buffer-local command).
+  int buffer = -1;
 };
 
 struct PluginKeymap

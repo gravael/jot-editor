@@ -1,6 +1,7 @@
 #include "base/string_util.h"
 #include "core/editor.h"
 #include "lsp_attach_data.h"
+#include "lua/api/api.h"
 #include "syntax/folding.h"
 #include "syntax/manager.h"
 #include "syntax/query_predicates.h"
@@ -1108,6 +1109,24 @@ bool Editor::query_fold_ranges(FileBuffer &buf, std::vector<FoldRange> &ranges)
 
 void Editor::refresh_fold_ranges(FileBuffer &buf)
 {
+  if (lua_api)
+  {
+    int buf_idx = -1;
+    for (int i = 0; i < (int)buffers.size(); i++)
+    {
+      if (&buffers[(size_t)i] == &buf)
+      {
+        buf_idx = i;
+        break;
+      }
+    }
+    std::vector<FoldRange> lua_ranges;
+    if (lua_api->compute_lua_fold_ranges(buf, buf_idx, lua_ranges))
+    {
+      Folding::apply_detected_ranges(buf.fold_ranges, std::move(lua_ranges));
+      return;
+    }
+  }
 #ifdef JOT_TREESITTER
   std::vector<FoldRange> query_ranges;
   if (query_fold_ranges(buf, query_ranges))

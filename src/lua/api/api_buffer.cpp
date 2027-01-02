@@ -656,10 +656,8 @@ void LuaAPI::push_buffer_bookmarks(lua_State *L)
 
 void LuaAPI::push_buffer_folds(lua_State *L)
 {
+  const int idx = editor ? resolve_buffer_arg(L, 1) : -1;
   lua_newtable(L);
-  if (!editor)
-    return;
-  const int idx = resolve_buffer_arg(L, 1);
   if (idx < 0)
     return;
   FileBuffer &buf = editor->buffers[(size_t)idx];

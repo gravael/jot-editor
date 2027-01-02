@@ -13,14 +13,91 @@ namespace lua_bind
   int l_register_command(lua_State *L)
   {
     auto &a = api(L);
-    const char *name = luaL_optstring(L, 1, "");
-    const char *detail = luaL_optstring(L, 3, "Runtime command");
-    luaL_checktype(L, 2, LUA_TFUNCTION);
-    lua_pushvalue(L, 2);
+    // Support both direct call (command(name, fn, ...)) and callable table
+    // __call (jot.command(name, fn, ...)), where arg 1 is the table itself.
+    const int self = lua_istable(L, 1) ? 1 : 0;
+    const char *name = luaL_optstring(L, 1 + self, "");
+    luaL_checktype(L, 2 + self, LUA_TFUNCTION);
+    std::string detail = "Runtime command";
+    int buf_idx = -1;
+    const int opts_idx = 3 + self;
+    if (lua_gettop(L) >= opts_idx && lua_istable(L, opts_idx))
+    {
+      lua_getfield(L, opts_idx, "desc");
+      if (lua_isstring(L, -1))
+        detail = lua_tostring(L, -1);
+      lua_pop(L, 1);
+      lua_getfield(L, opts_idx, "buffer");
+      if (lua_isboolean(L, -1))
+      {
+        if (lua_toboolean(L, -1))
+          buf_idx = -2;
+      }
+      else if (lua_isnumber(L, -1))
+      {
+        const int v = static_cast<int>(lua_tointeger(L, -1));
+        if (v == 0)
+          buf_idx = -2;
+        else if (v >= 1)
+          buf_idx = v - 1;
+      }
+      lua_pop(L, 1);
+    }
+    else if (lua_gettop(L) >= opts_idx && lua_isstring(L, opts_idx))
+    {
+      detail = lua_tostring(L, opts_idx);
+    }
+    lua_pushvalue(L, 2 + self);
     int ref = luaL_ref(L, LUA_REGISTRYINDEX);
     std::string id = "lua." + std::to_string(ref);
     a.lua_callbacks[id] = ref;
-    a.register_command(name, id, detail);
+    a.register_command(name, id, detail, buf_idx);
+    return 0;
+  }
+  int l_remove_command(lua_State *L)
+  {
+    auto &a = api(L);
+    const char *name = luaL_checkstring(L, 1);
+    int buf_idx = -1;
+    if (lua_istable(L, 2))
+    {
+      lua_getfield(L, 2, "buffer");
+      if (lua_isboolean(L, -1))
+      {
+        if (lua_toboolean(L, -1))
+          buf_idx = -2;
+      }
+      else if (lua_isnumber(L, -1))
+      {
+        const int v = static_cast<int>(lua_tointeger(L, -1));
+        if (v == 0)
+          buf_idx = -2;
+        else if (v >= 1)
+          buf_idx = v - 1;
+      }
+      lua_pop(L, 1);
+    }
+    a.remove_command(name, buf_idx);
+    return 0;
+  }
+  int l_command_list(lua_State *L)
+  {
+    api(L).push_command_list(L);
+    return 1;
+  }
+  int l_fold_set_expr(lua_State *L)
+  {
+    api(L).set_fold_expr_from_lua(L);
+    return 0;
+  }
+  int l_fold_clear_expr(lua_State *L)
+  {
+    api(L).clear_fold_expr_from_lua(L);
+    return 0;
+  }
+  int l_fold_refresh(lua_State *L)
+  {
+    api(L).refresh_folds_from_lua(L);
     return 0;
   }
   // Handler for the native :update command. Stored under the reserved
@@ -41,16 +118,17 @@ namespace lua_bind
       std::string s = raw;
       std::transform(s.begin(), s.end(), s.begin(),
                      [](unsigned char c) { return (char)std::tolower(c); });
-      if (s == "n" || s == "i" || s == "v" || s == "x" || s == "normal" || s == "insert"
-          || s == "visual" || s == "visual_line" || s == "global" || s == "editor")
+      if (s == "n" || s == "i" || s == "v" || s == "x" || s == "o" || s == "normal"
+          || s == "insert" || s == "visual" || s == "visual_line" || s == "operator"
+          || s == "operator_pending" || s == "global" || s == "editor")
       {
         return true;
       }
-      if (s.size() >= 2 && s.size() <= 3)
+      if (s.size() >= 2 && s.size() <= 4)
       {
         for (char c : s)
         {
-          if (c != 'n' && c != 'i' && c != 'v' && c != 'x')
+          if (c != 'n' && c != 'i' && c != 'v' && c != 'x' && c != 'o')
             return false;
         }
         return true;
