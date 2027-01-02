@@ -3,14 +3,23 @@
 Themes are native JSON data. The primary location is
 `~/.config/jot/configs/colors/`; legacy `~/.config/jot/themes/` is also scanned.
 
-jot ships three themes: its own scheme -- a port of gruber-darker -- and a port
-of kepano's Flexoki.
+jot ships 13 built-in 24-bit themes:
 
 | Theme | Look |
 |---|---|
-| `jot` (default) - *gruber darker* | a port of John Gruber's gruber-darker: the `#181818` ground, the `#e4e4e4` ink, yellow keywords, quartz types, wisteria numbers, green strings, niagara-blue functions, brown comments, one raised `#282828` chrome |
-| `flexoki-dark` | Flexoki's ink palette: black (`#100f0f`) paper, base-200 text, green keywords, cyan strings |
-| `flexoki-light` | the same scheme on Flexoki paper (`#fffcf0`) with the 600-step accents |
+| `jot` (default) - *gruber darker* | John Gruber's gruber-darker: `#181818` ground, `#e4e4e4` ink, yellow keywords, quartz types, wisteria numbers, green strings, niagara-blue functions, brown comments |
+| `catppuccin-mocha` | Warm dark pastel (`#1e1e2e` base, mauve keywords, green strings, sapphire functions) |
+| `catppuccin-latte` | Crisp light pastel (`#eff1f5` base, purple keywords, forest strings, blue functions) |
+| `dracula` | High-contrast purple-slate dark (`#282a36` ground, pink keywords, green functions, yellow strings) |
+| `everforest-dark` | Soft muted forest green dark (`#2d353b` ground, coral keywords, sage strings, warm sand ink) |
+| `flexoki-dark` | Flexoki ink palette on `#100f0f` black, green keywords, cyan strings |
+| `flexoki-light` | Flexoki paper (`#fffcf0`) with WCAG-AA tuned 600-step accents |
+| `gruvbox-dark` | Warm retro earthy dark (`#282828` ground, red keywords, yellow types, olive strings) |
+| `kanagawa` | Japanese sumi-ink dark (`#1f1f28` ground, violet keywords, spring-green strings, crystal-blue functions) |
+| `nord` | Arctic blue-grey dark (`#2e3440` ground, frost blue keywords/functions, aurora green strings) |
+| `one-dark` | Atom One Dark (`#282c34` ground, purple keywords, blue functions, green strings) |
+| `rose-pine` | Velvety indigo-rose dark (`#191724` ground, pine keywords, gold strings, rose functions) |
+| `tokyo-night` | Deep midnight indigo dark (`#1a1b26` ground, purple keywords, blue functions, green strings) |
 
 ### jot - gruber darker
 

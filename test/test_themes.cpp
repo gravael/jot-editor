@@ -59,7 +59,20 @@ namespace
   const std::vector<std::string> &bundled_theme_files()
   {
     static const std::vector<std::string> files = {
-        "flexoki-dark.json", "flexoki-light.json", "jot.json"};
+        "catppuccin-latte.json",
+        "catppuccin-mocha.json",
+        "dracula.json",
+        "everforest-dark.json",
+        "flexoki-dark.json",
+        "flexoki-light.json",
+        "gruvbox-dark.json",
+        "jot.json",
+        "kanagawa.json",
+        "nord.json",
+        "one-dark.json",
+        "rose-pine.json",
+        "tokyo-night.json",
+    };
     return files;
   }
 
@@ -522,8 +535,8 @@ TEST_CASE("The chooser lists the schemes jot bundles and nothing else", "[jot][t
     REQUIRE(std::find(themes.begin(), themes.end(), name) != themes.end());
   }
 
-  // None of the names the removed catalog was keyed on is listed, including the
-  // four that still resolve as aliases: a stale name must not look selectable.
+  // None of the legacy aliases or unbundled names is listed: a stale name must
+  // not look selectable.
   for (const char *gone : {"dark",
                            "light",
                            "jot-dark",
@@ -533,9 +546,7 @@ TEST_CASE("The chooser lists the schemes jot bundles and nothing else", "[jot][t
                            "catppuccin",
                            "onedark",
                            "monokai",
-                           "solarized",
-                           "dracula",
-                           "nord"})
+                           "solarized"})
   {
     INFO("removed theme still listed: " << gone);
     REQUIRE(std::find(themes.begin(), themes.end(), gone) == themes.end());

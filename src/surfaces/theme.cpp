@@ -35,9 +35,21 @@ std::vector<std::string> Editor::list_available_themes()
   {
     // No Lua runtime to read the bundled files with: still answer with every
     // scheme the install ships. `apply_theme` reports the failure itself.
-    themes.push_back("flexoki-dark");
-    themes.push_back("flexoki-light");
-    themes.push_back("jot");
+    themes = {
+        "catppuccin-latte",
+        "catppuccin-mocha",
+        "dracula",
+        "everforest-dark",
+        "flexoki-dark",
+        "flexoki-light",
+        "gruvbox-dark",
+        "jot",
+        "kanagawa",
+        "nord",
+        "one-dark",
+        "rose-pine",
+        "tokyo-night",
+    };
     return themes;
   }
 
