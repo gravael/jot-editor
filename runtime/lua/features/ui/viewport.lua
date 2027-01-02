@@ -40,11 +40,8 @@ local function paint(p)
       if band >= 0 then
         tint.bg = band
         screen.fill(x, row, p.content_width, 1, tint)
-      elseif highlight then
-        tint.bg = p.cursor_line_bg
-        screen.fill(x + 1, row, math.min(p.gutter_width, p.content_width - 1), 1, tint)
       end
-      number.bg = band >= 0 and band or (highlight and p.cursor_line_bg or p.number_bg)
+      number.bg = band >= 0 and band or p.number_bg
       number.fg = highlight and p.cursor_number_fg or (diagnostic >= 0 and diagnostic or p.number_fg)
       local display_number = line + 1
       if p.relative_numbers and not on_cursor then display_number = math.abs(line - p.cursor_line) end
