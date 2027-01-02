@@ -25,9 +25,12 @@ end
 local TAILWIND_FILES = {
   js = true, jsx = true, ts = true, tsx = true, mts = true, cts = true,
   css = true, scss = true, less = true, html = true,
+  vue = true, svelte = true, astro = true, php = true, heex = true,
+  erb = true, mdx = true, hbs = true, twig = true,
 }
 local ESLINT_FILES = {
   js = true, jsx = true, ts = true, tsx = true, mjs = true, cjs = true,
+  vue = true, svelte = true, astro = true,
 }
 
 -- Extra servers only attach when their project actually uses them, so a
@@ -119,11 +122,13 @@ local function has_eslint(root)
 end
 
 local function extras_for(primary, filepath)
-  if primary ~= "typescript" and primary ~= "css" and primary ~= "html" then
-    -- json files: tailwind config JSON gets its own server; nothing extra yet.
-    if primary ~= "json" then
-      return {}
-    end
+  local allowed = {
+    typescript = true, css = true, html = true, json = true,
+    vue = true, ["svelte-language-server"] = true, ["astro-language-server"] = true,
+    php = true, nextls = true,
+  }
+  if not allowed[primary] then
+    return {}
   end
   local ext = extension(filepath)
   local root = project_root(filepath)
@@ -151,13 +156,134 @@ local function extras_for(primary, filepath)
   return out
 end
 
--- One-shot toolkit presets consumed by `:lspinstall web` / `:tsinstall web`.
+-- One-shot toolkit presets consumed by `:lspinstall <preset>` / `:tsinstall <preset>`.
 local PRESETS = {
   web = {
     lsp = { "typescript", "html", "css", "json" },
-    parsers = { "javascript", "typescript", "tsx", "html", "css", "json" },
+    parsers = { "javascript", "typescript", "tsx", "html", "css", "scss", "json" },
+  },
+  frontend = {
+    lsp = { "typescript", "html", "css", "vue", "svelte-language-server", "astro-language-server", "tailwindcss-language-server" },
+    parsers = { "javascript", "typescript", "tsx", "html", "css", "scss", "vue", "svelte", "astro", "json" },
+  },
+  rust = {
+    lsp = { "rust", "taplo" },
+    parsers = { "rust", "toml" },
+  },
+  go = {
+    lsp = { "go" },
+    parsers = { "go", "gomod", "gosum" },
+  },
+  python = {
+    lsp = { "python", "ruff" },
+    parsers = { "python", "toml" },
+  },
+  cpp = {
+    lsp = { "cpp", "cmake-language-server" },
+    parsers = { "c", "cpp", "cmake" },
+  },
+  c = {
+    lsp = { "cpp" },
+    parsers = { "c", "make" },
+  },
+  zig = {
+    lsp = { "zls" },
+    parsers = { "zig" },
+  },
+  java = {
+    lsp = { "jdtls" },
+    parsers = { "java", "xml" },
+  },
+  kotlin = {
+    lsp = { "kotlin-lsp" },
+    parsers = { "kotlin" },
+  },
+  csharp = {
+    lsp = { "omnisharp" },
+    parsers = { "c_sharp" },
+  },
+  php = {
+    lsp = { "php" },
+    parsers = { "php", "blade", "html", "css" },
+  },
+  ruby = {
+    lsp = { "ruby-lsp" },
+    parsers = { "ruby" },
+  },
+  elixir = {
+    lsp = { "nextls" },
+    parsers = { "elixir", "heex" },
+  },
+  lua = {
+    lsp = { "lua" },
+    parsers = { "lua", "luadoc" },
+  },
+  ocaml = {
+    lsp = { "ocaml-lsp" },
+    parsers = { "ocaml" },
+  },
+  nix = {
+    lsp = { "nil" },
+    parsers = { "nix" },
+  },
+  odin = {
+    lsp = { "ols" },
+    parsers = { "odin" },
+  },
+  nim = {
+    lsp = { "nimlangserver" },
+    parsers = { "nim" },
+  },
+  perl = {
+    lsp = { "perlnavigator" },
+    parsers = { "perl" },
+  },
+  sql = {
+    lsp = { "sql" },
+    parsers = { "sql" },
+  },
+  typst = {
+    lsp = { "tinymist" },
+    parsers = { "typst" },
+  },
+  shell = {
+    lsp = { "bash" },
+    parsers = { "bash", "zsh", "fish", "nu" },
+  },
+  devops = {
+    lsp = { "dockerfile-language-server", "yaml", "terraform-ls", "bash", "taplo" },
+    parsers = { "dockerfile", "yaml", "hcl", "terraform", "bash", "toml", "json", "nginx", "just" },
+  },
+  swift = {
+    lsp = {},
+    parsers = { "swift" },
+  },
+  dart = {
+    lsp = {},
+    parsers = { "dart" },
+  },
+  gleam = {
+    lsp = {},
+    parsers = { "gleam" },
+  },
+  haskell = {
+    lsp = {},
+    parsers = { "haskell" },
+  },
+  scala = {
+    lsp = {},
+    parsers = { "scala" },
   },
 }
+
+local function preset_names()
+  local out = {}
+  for k in pairs(PRESETS) do
+    out[#out + 1] = k
+  end
+  table.sort(out)
+  return out
+end
 
 local function preset(name)
   local cfg = PRESETS[name]
@@ -188,6 +314,7 @@ if jot then
       return extras_for(primary or "", filepath or "")
     end,
     preset = preset,
+    presets = preset_names,
     set_override = M.set_override,
   }
 end
