@@ -565,7 +565,7 @@ void Editor::render_pane(const SplitPane &pane, int pane_index)
                          && pane.x + draw_w >= render_w - dock_w;
   paint_pane_border(rect, pane_layout::border_edges(rect, pane_neighbours(pane, draw_w)),
                     dock_edge ? theme.fg_active_border : theme.fg_panel_border,
-                    theme.bg_panel_border);
+                    theme.bg_default);
 
   // The pane draws no tab strip of its own: the workspace strip owns row 0
   // (render_tabline), and this pane's text starts at pane_content_top.

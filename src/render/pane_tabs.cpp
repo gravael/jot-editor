@@ -287,7 +287,7 @@ void Editor::render_pane_tab_drag_hint()
       return;
     }
   }
-  paint_pane_border(rect, edges, theme.fg_tab_drop, theme.bg_panel_border);
+  paint_pane_border(rect, edges, theme.fg_tab_drop, theme.bg_default);
 }
 
 int Editor::pane_tab_position_at(const PaneTabLayout &layout, int x) const
