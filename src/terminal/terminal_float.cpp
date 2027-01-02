@@ -74,7 +74,9 @@ void Editor::render_floating_terminal()
   }
 
   int term_fg = theme.fg_terminal;
-  int term_bg = theme.bg_terminal;
+  // Floating terminal paints on editor ground (like telescope/which-key) so
+  // its rounded frame has neither an outer halo nor an empty inner gap.
+  int term_bg = theme.bg_default;
   if (term_fg == term_bg)
   {
     term_fg = (theme.fg_default == term_bg) ? 15 : theme.fg_default;
