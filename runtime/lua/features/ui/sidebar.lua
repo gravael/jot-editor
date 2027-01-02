@@ -68,12 +68,12 @@ local function sidebar(p)
   -- break against the status line is the background change. A rule there was a
   -- file row spent on chrome, and its T pointed at an editor bottom border that
   -- no longer exists.
-  -- Paint the right divider over the editor background so sidebar_bg does not
-  -- bleed past the vertical bar onto its right edge.
+  -- Paint the right divider as a flush left hairline (▏) over the editor
+  -- background so there is zero empty gap inside and zero sidebar bleed outside.
   local border_bg_is_default = colors.default_bg ~= nil and colors.default_bg < 0
   local border_bg = (colors.default_bg ~= nil and colors.default_bg >= 0) and colors.default_bg or bg
   for i = 1, h do
-    place(x + w - 1, y + i - 1, "│", border_fg, border_bg, false, border_bg_is_default)
+    place(x + w - 1, y + i - 1, "▏", border_fg, border_bg, false, border_bg_is_default)
   end
 
   -- Activity rail (left, inside the frame): active view marker + label, and

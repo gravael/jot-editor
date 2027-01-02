@@ -87,10 +87,15 @@ local function bottom_panel(p)
   screen.fill(p.x, p.y, p.w, p.h, { fg = p.fg, bg = p.bg })
   screen.fill(p.x, p.header_y, p.w, 1, { fg = p.fg, bg = hbg })
   if p.rule then
-    screen.fill(p.x, p.y - 1, p.w, 1, "─", rule_style)
-    if p.right_edge then screen.write(right, p.y - 1, "┐", edge_style) end
+    -- Flush bottom hairline (▁) sits directly on top of the panel header with
+    -- zero empty gap inside and zero panel background leaking above.
+    screen.fill(p.x, p.y - 1, p.w, 1, "▁", rule_style)
+    local sw = p.sidebar_w or 0
+    if sw > 1 and p.sidebar_bg then
+      screen.fill(p.x, p.y - 1, math.min(sw - 1, p.w), 1, "▁", { fg = rule_fg, bg = p.sidebar_bg })
+    end
   end
-  if p.right_edge then screen.fill(right, p.y, 1, p.h, "│", edge_style) end
+  if p.right_edge then screen.fill(right, p.y, 1, p.h, "▕", { fg = p.border, bg = p.bg }) end
 
   for _, tab in ipairs(p.tabs) do
     local bright = tab.active or tab.hovered

@@ -59,7 +59,7 @@ local function pane_border(p)
   local start_row = p.y + (p.top and 1 or 0)
   local height = p.h - (p.top and 1 or 0) - (p.bottom and 1 or 0)
   if p.left then screen.fill(p.x, start_row, 1, height, "│", style) end
-  if p.right then screen.fill(right, start_row, 1, height, "│", style) end
+  if p.right then screen.fill(right, start_row, 1, height, p.flush_right and "▕" or "│", style) end
   return true
 end
 

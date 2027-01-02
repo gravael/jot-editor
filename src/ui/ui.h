@@ -34,6 +34,9 @@ struct UIBorderEdges
   // separator runs across the row instead of appearing to break at each box.
   bool join_left = false;
   bool join_right = false;
+  // Right edge faces a tinted right dock: draw a flush right hairline (▕) so
+  // no empty gap sits between the line and the dock background.
+  bool flush_right = false;
 };
 
 struct UICell;

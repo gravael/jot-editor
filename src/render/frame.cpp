@@ -561,9 +561,11 @@ void Editor::render_pane(const SplitPane &pane, int pane_index)
   // lights up the way the sidebar's border does (sidebar.cpp).
   const int dock_w = effective_right_panel_width();
   const int render_w = ui ? ui->get_render_width() : 0;
-  const bool dock_edge = right_panel_resize_dragging && dock_w > 0
-                         && pane.x + draw_w >= render_w - dock_w;
-  paint_pane_border(rect, pane_layout::border_edges(rect, pane_neighbours(pane, draw_w)),
+  const bool touches_right_dock = dock_w > 0 && pane.x + draw_w >= render_w - dock_w;
+  const bool dock_edge = right_panel_resize_dragging && touches_right_dock;
+  UIBorderEdges edges = pane_layout::border_edges(rect, pane_neighbours(pane, draw_w));
+  edges.flush_right = touches_right_dock;
+  paint_pane_border(rect, edges,
                     dock_edge ? theme.fg_active_border : theme.fg_panel_border,
                     theme.bg_default);
 

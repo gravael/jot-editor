@@ -592,6 +592,7 @@ void LuaAPI::emit_pane_border(const UIRect &rect, const UIBorderEdges &edges, in
     lua_push_bool_field(L, "right", edges.right);
     lua_push_bool_field(L, "join_left", edges.join_left);
     lua_push_bool_field(L, "join_right", edges.join_right);
+    lua_push_bool_field(L, "flush_right", edges.flush_right);
   });
 }
 
@@ -642,6 +643,10 @@ void LuaAPI::emit_bottom_panel(const BottomPanelViewState &view)
     lua_push_int_field(L, "fg", view.fg);
     lua_push_int_field(L, "bg", view.bg);
     lua_push_int_field(L, "default_bg", theme.bg_default);
+    lua_push_int_field(L, "sidebar_bg", theme.bg_sidebar);
+    lua_push_int_field(L, "sidebar_w",
+                       (!view.zoomed && editor->show_sidebar) ? editor->effective_sidebar_width()
+                                                              : 0);
     lua_push_int_field(L, "header_bg", theme.bg_terminal_tab_inactive);
     lua_push_int_field(L, "active_bg", theme.bg_terminal_tab_active);
     lua_push_int_field(L, "accent", theme.fg_active_border);
