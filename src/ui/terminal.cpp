@@ -1576,6 +1576,10 @@ void Terminal::set_color(int fg, int bg, std::uint32_t fg_rgb, std::uint32_t bg_
     }
     buffer += buf;
   }
+  else if (fg < 0)
+  {
+    buffer += "\x1b[39m";
+  }
   else
   {
     snprintf(buf, sizeof(buf), "\x1b[38;5;%dm", fg);
@@ -1602,6 +1606,10 @@ void Terminal::set_color(int fg, int bg, std::uint32_t fg_rgb, std::uint32_t bg_
       snprintf(buf, sizeof(buf), "\x1b[48;5;%dm", bg);
     }
     buffer += buf;
+  }
+  else if (bg < 0)
+  {
+    buffer += "\x1b[49m";
   }
   else
   {

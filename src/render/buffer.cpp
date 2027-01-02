@@ -114,6 +114,10 @@ namespace
   public:
     int mix(int ink, int background, int percent = kGuideInkPercent)
     {
+      if (background < 0)
+      {
+        return ink;
+      }
       if (ink == cached_ink_ && background == cached_background_ && percent == cached_percent_)
       {
         return cached_;

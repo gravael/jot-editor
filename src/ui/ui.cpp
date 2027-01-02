@@ -157,13 +157,9 @@ namespace
     };
     if (idx < 0)
     {
-      if (!is_bg)
-      {
-        return idx;
-      }
-      // Default background: a muted dark gray, not black, so the theme frame
-      // stays visible behind the scrim.
-      return 233;
+      // Preserve terminal default / transparent background so modal scrims
+      // dim foreground text via SGR 2 instead of painting an opaque box.
+      return idx;
     }
     int rgb[3];
     XtermPalette::decode(idx, rgb);
