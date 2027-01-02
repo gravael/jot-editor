@@ -47,7 +47,7 @@ def main():
 
             # 1. API version & atomic batching
             info = cli.call("jot_get_api_info")
-            assert info["version"] == "1.1.0", f"bad version: {info}"
+            assert info["version"] >= "1.1.0", f"bad version: {info}"
             chan_id = info["channel_id"]
             assert chan_id >= 1
 

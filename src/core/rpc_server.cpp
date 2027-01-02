@@ -365,10 +365,14 @@ struct RpcServer::Client
   uint64_t next_req_id = 1;
   std::unordered_map<uint64_t, RpcServer::ResponseCallback> pending_requests;
 
-  // UI frontend attachment state (jot_ui_attach).
+  // UI frontend attachment state (jot_ui_attach / nvim_ui_attach).
   bool ui_attached = false;
   bool ext_hlstate = false;
   bool ext_multigrid = true;
+  bool ext_cmdline = false;
+  bool ext_popupmenu = false;
+  bool ext_messages = false;
+  bool ext_tabline = false;
   bool mode_info_sent = false;
   int last_w = 0;
   int last_h = 0;
@@ -383,6 +387,15 @@ struct RpcServer::Client
   bool last_busy = false;
   int last_scroll_buf = -1;
   int last_scroll_offset = -1;
+  bool last_cmdline_visible = false;
+  std::string last_cmdline_query;
+  bool last_pum_visible = false;
+  int last_pum_selected = -1;
+  size_t last_pum_count = 0;
+  std::string last_pum_first;
+  uint64_t last_msg_gen = 0;
+  int last_tab_cur = -1;
+  std::vector<std::string> last_tab_names;
   uint32_t next_hl_id = 1;
   std::unordered_map<HlKey, uint32_t, HlKeyHash> hl_table;
   std::vector<std::vector<RpcCellSnapshot>> last_rows;
@@ -395,6 +408,7 @@ struct RpcServer::Impl
   bool listener_is_tcp = false;
   uint64_t next_chan_id = 1;
   std::unordered_map<int, uint64_t> buf_ticks;
+  std::unordered_map<int, std::vector<std::string>> buf_snapshots;
   std::vector<std::unique_ptr<Client>> clients;
 };
 
@@ -898,11 +912,54 @@ void RpcServer::notify_buf_changed(int buf_idx)
     return;
 
   const FileBuffer &b = editor_.buffers[(size_t)buf_idx];
-  Value lines = Value::array();
-  lines.arr.reserve(b.line_count());
+  std::vector<std::string> cur;
+  cur.reserve(b.line_count());
   for (size_t i = 0; i < b.line_count(); i++)
   {
-    lines.arr.push_back(Value::str(b.line((int)i)));
+    cur.push_back(b.line((int)i));
+  }
+
+  int64_t firstline = 0;
+  int64_t lastline = -1;
+  Value lines = Value::array();
+
+  auto snap_it = impl_->buf_snapshots.find(buf_idx);
+  if (snap_it != impl_->buf_snapshots.end())
+  {
+    const auto &old = snap_it->second;
+    const size_t old_n = old.size();
+    const size_t new_n = cur.size();
+    size_t first = 0;
+    while (first < old_n && first < new_n && old[first] == cur[first])
+      first++;
+    size_t old_end = old_n;
+    size_t new_end = new_n;
+    while (old_end > first && new_end > first && old[old_end - 1] == cur[new_end - 1])
+    {
+      old_end--;
+      new_end--;
+    }
+    if (first == old_n && first == new_n)
+    {
+      return;
+    }
+    firstline = static_cast<int64_t>(first);
+    lastline = static_cast<int64_t>(old_end);
+    lines.arr.reserve(new_end - first);
+    for (size_t i = first; i < new_end; i++)
+    {
+      lines.arr.push_back(Value::str(cur[i]));
+    }
+    snap_it->second = std::move(cur);
+  }
+  else
+  {
+    lines.arr.reserve(cur.size());
+    for (const auto &s : cur)
+    {
+      lines.arr.push_back(Value::str(s));
+    }
+    impl_->buf_snapshots[buf_idx] = std::move(cur);
   }
 
   Value msg = Value::array({
@@ -911,9 +968,10 @@ void RpcServer::notify_buf_changed(int buf_idx)
       Value::array({
           Value::integer(buf_id),
           Value::uinteger(tick),
-          Value::integer(0),
-          Value::integer(-1),
+          Value::integer(firstline),
+          Value::integer(lastline),
           std::move(lines),
+          Value::boolean(false),
       }),
   });
   for (const auto &c : impl_->clients)
@@ -1039,6 +1097,160 @@ Value RpcServer::dispatch_method(Client *client,
     return idx;
   };
 
+  // Neovim `nvim_*` RPC compatibility shim so stock Neovide / Neovim msgpack-rpc
+  // clients can connect directly without a Jot-specific adapter.
+  if (method.rfind("nvim_", 0) == 0)
+  {
+    if (method == "nvim_get_api_info")
+    {
+      Value jot_meta = dispatch_method(client, "jot_get_api_info", {}, error_out);
+      Value ver = Value::object();
+      ver.map_set("major", Value::integer(0));
+      ver.map_set("minor", Value::integer(10));
+      ver.map_set("patch", Value::integer(0));
+      ver.map_set("api_level", Value::integer(12));
+      ver.map_set("api_compatible", Value::integer(0));
+      ver.map_set("api_prerelease", Value::boolean(false));
+      Value meta = Value::object();
+      meta.map_set("version", std::move(ver));
+      meta.map_set("jot_version", Value::str("1.2.0"));
+      meta.map_set("protocol", Value::str("msgpack-rpc"));
+      meta.map_set("ui_options",
+                   Value::array({
+                       Value::str("rgb"),
+                       Value::str("ext_linegrid"),
+                       Value::str("ext_hlstate"),
+                       Value::str("ext_multigrid"),
+                       Value::str("ext_cmdline"),
+                       Value::str("ext_popupmenu"),
+                       Value::str("ext_messages"),
+                       Value::str("ext_tabline"),
+                   }));
+      if (const Value *ue = jot_meta.map_get("ui_events"))
+        meta.map_set("ui_events", *ue);
+      if (const Value *ms = jot_meta.map_get("methods"))
+        meta.map_set("functions", *ms);
+      return Value::array({Value::uinteger(client ? client->id : 0), std::move(meta)});
+    }
+    if (method == "nvim_exec_lua" || method == "nvim_eval")
+    {
+      std::vector<Value> fwd;
+      if (!params.empty())
+        fwd.push_back(params[0]);
+      return dispatch_method(client, "jot_eval_lua", fwd, error_out);
+    }
+    if (method == "nvim_feedkeys")
+    {
+      std::vector<Value> fwd;
+      if (!params.empty())
+        fwd.push_back(params[0]);
+      return dispatch_method(client, "jot_input", fwd, error_out);
+    }
+    if (method == "nvim_win_get_cursor")
+    {
+      const int widx = resolve_win(params.empty() ? 0 : params[0].as_int(0));
+      if (widx < 0)
+      {
+        error_out = "invalid window id";
+        return Value::nil();
+      }
+      const int bidx = editor_.panes[(size_t)widx].buffer_id;
+      if (bidx < 0 || bidx >= (int)editor_.buffers.size())
+      {
+        error_out = "invalid window buffer";
+        return Value::nil();
+      }
+      const Cursor c = editor_.buffers[(size_t)bidx].cursor;
+      return Value::array({Value::integer(c.y + 1), Value::integer(c.x)});
+    }
+    if (method == "nvim_win_set_cursor")
+    {
+      if (params.size() < 2 || !params[1].is_array() || params[1].arr.size() < 2)
+      {
+        error_out = "nvim_win_set_cursor(win, [row, col]) requires 2 args";
+        return Value::nil();
+      }
+      const int widx = resolve_win(params[0].as_int(0));
+      if (widx < 0)
+      {
+        error_out = "invalid window id";
+        return Value::nil();
+      }
+      const int bidx = editor_.panes[(size_t)widx].buffer_id;
+      if (bidx < 0 || bidx >= (int)editor_.buffers.size())
+      {
+        error_out = "invalid window buffer";
+        return Value::nil();
+      }
+      FileBuffer &b = editor_.buffers[(size_t)bidx];
+      const int row = std::clamp<int>(
+          static_cast<int>(params[1].arr[0].as_int(1)) - 1, 0, std::max(0, (int)b.line_count() - 1));
+      const int col = std::clamp<int>(
+          static_cast<int>(params[1].arr[1].as_int(0)), 0, (int)b.line(row).size());
+      b.cursor = {col, row};
+      b.preferred_x = col;
+      editor_.needs_redraw = true;
+      return Value::nil();
+    }
+    if (method == "nvim_get_option_value" || method == "nvim_get_option")
+    {
+      std::vector<Value> fwd;
+      if (!params.empty())
+        fwd.push_back(params[0]);
+      return dispatch_method(client, "jot_get_option", fwd, error_out);
+    }
+    if (method == "nvim_set_option_value" || method == "nvim_set_option")
+    {
+      std::vector<Value> fwd;
+      if (params.size() >= 2)
+      {
+        fwd.push_back(params[0]);
+        fwd.push_back(params[1]);
+      }
+      return dispatch_method(client, "jot_set_option", fwd, error_out);
+    }
+    if (method == "nvim_out_write" || method == "nvim_err_writeln")
+    {
+      if (!params.empty() && params[0].is_str())
+      {
+        editor_.set_message(params[0].s);
+        editor_.needs_redraw = true;
+        editor_.render_frame();
+      }
+      return Value::nil();
+    }
+    if (method == "nvim_get_var")
+    {
+      if (params.empty() || !params[0].is_str())
+      {
+        error_out = "nvim_get_var requires variable name";
+        return Value::nil();
+      }
+      Value res;
+      if (!editor_.lua_api || !editor_.lua_api->get_global_msgpack(params[0].s, res))
+      {
+        error_out = "Lua runtime unavailable";
+        return Value::nil();
+      }
+      return res;
+    }
+    if (method == "nvim_set_var")
+    {
+      if (params.size() < 2 || !params[0].is_str())
+      {
+        error_out = "nvim_set_var requires name and value";
+        return Value::nil();
+      }
+      if (!editor_.lua_api || !editor_.lua_api->set_global_msgpack(params[0].s, params[1]))
+      {
+        error_out = "Lua runtime unavailable";
+        return Value::nil();
+      }
+      return Value::nil();
+    }
+    return dispatch_method(client, "jot_" + method.substr(5), params, error_out);
+  }
+
   if (method == "jot_ping")
   {
     return Value::str("pong");
@@ -1047,8 +1259,9 @@ Value RpcServer::dispatch_method(Client *client,
   if (method == "jot_get_api_info")
   {
     Value info = Value::object();
-    info.map_set("version", Value::str("1.1.0"));
+    info.map_set("version", Value::str("1.2.0"));
     info.map_set("protocol", Value::str("msgpack-rpc"));
+    info.map_set("nvim_compat", Value::boolean(true));
     info.map_set("address", Value::str(address_));
     if (client)
       info.map_set("channel_id", Value::uinteger(client->id));
@@ -1099,6 +1312,7 @@ Value RpcServer::dispatch_method(Client *client,
                      Value::str("jot_get_stats"),
                      Value::str("jot_ui_attach"),
                      Value::str("jot_ui_try_resize"),
+                     Value::str("jot_ui_set_option"),
                      Value::str("jot_ui_detach"),
                      Value::str("jot_ui_get_grid"),
                      Value::str("jot_quit"),
@@ -1115,6 +1329,14 @@ Value RpcServer::dispatch_method(Client *client,
                      Value::str("grid_scroll"),
                      Value::str("grid_line"),
                      Value::str("win_float_pos"),
+                     Value::str("cmdline_show"),
+                     Value::str("cmdline_hide"),
+                     Value::str("popupmenu_show"),
+                     Value::str("popupmenu_select"),
+                     Value::str("popupmenu_hide"),
+                     Value::str("msg_show"),
+                     Value::str("msg_clear"),
+                     Value::str("tabline_update"),
                      Value::str("busy_start"),
                      Value::str("busy_stop"),
                      Value::str("grid_cursor_goto"),
@@ -1142,7 +1364,7 @@ Value RpcServer::dispatch_method(Client *client,
         break;
       }
       const std::string sub_method = calls[i].arr[0].s;
-      if (sub_method == "jot_call_atomic")
+      if (sub_method == "jot_call_atomic" || sub_method == "nvim_call_atomic")
       {
         err_tuple = Value::array(
             {Value::integer(static_cast<int64_t>(i)), Value::str("nested jot_call_atomic forbidden")});
@@ -1576,14 +1798,21 @@ Value RpcServer::dispatch_method(Client *client,
     const bool send_buf = params.size() >= 2 && params[1].as_bool(false);
     const int buf_id = idx + 1;
     client->attached_bufs.insert(buf_id);
+    const FileBuffer &b = editor_.buffers[(size_t)idx];
+    std::vector<std::string> snap;
+    snap.reserve(b.line_count());
+    for (size_t i = 0; i < b.line_count(); i++)
+    {
+      snap.push_back(b.line((int)i));
+    }
+    impl_->buf_snapshots[idx] = snap;
     if (send_buf)
     {
-      const FileBuffer &b = editor_.buffers[(size_t)idx];
       Value lines = Value::array();
-      lines.arr.reserve(b.line_count());
-      for (size_t i = 0; i < b.line_count(); i++)
+      lines.arr.reserve(snap.size());
+      for (const auto &s : snap)
       {
-        lines.arr.push_back(Value::str(b.line((int)i)));
+        lines.arr.push_back(Value::str(s));
       }
       const uint64_t tick = impl_->buf_ticks[idx];
       editor_.event_loop_.post(
@@ -1600,6 +1829,7 @@ Value RpcServer::dispatch_method(Client *client,
                     Value::integer(0),
                     Value::integer(-1),
                     std::move(lines),
+                    Value::boolean(false),
                 }),
             });
             send_value(client, msg);
@@ -1616,7 +1846,21 @@ Value RpcServer::dispatch_method(Client *client,
       error_out = "invalid buffer id";
       return Value::nil();
     }
-    client->attached_bufs.erase(idx + 1);
+    const int buf_id = idx + 1;
+    client->attached_bufs.erase(buf_id);
+    bool still_attached = false;
+    for (const auto &c : impl_->clients)
+    {
+      if (c && !c->closed && c->attached_bufs.count(buf_id) > 0)
+      {
+        still_attached = true;
+        break;
+      }
+    }
+    if (!still_attached)
+    {
+      impl_->buf_snapshots.erase(idx);
+    }
     return Value::boolean(true);
   }
 
@@ -1874,12 +2118,24 @@ Value RpcServer::dispatch_method(Client *client,
       client->ui_attached = true;
       client->ext_hlstate = false;
       client->ext_multigrid = true;
+      client->ext_cmdline = false;
+      client->ext_popupmenu = false;
+      client->ext_messages = false;
+      client->ext_tabline = false;
       if (params.size() >= 3 && params[2].is_map())
       {
         if (const Value *v = params[2].map_get("ext_hlstate"))
           client->ext_hlstate = v->as_bool(false);
         if (const Value *v = params[2].map_get("ext_multigrid"))
           client->ext_multigrid = v->as_bool(true);
+        if (const Value *v = params[2].map_get("ext_cmdline"))
+          client->ext_cmdline = v->as_bool(false);
+        if (const Value *v = params[2].map_get("ext_popupmenu"))
+          client->ext_popupmenu = v->as_bool(false);
+        if (const Value *v = params[2].map_get("ext_messages"))
+          client->ext_messages = v->as_bool(false);
+        if (const Value *v = params[2].map_get("ext_tabline"))
+          client->ext_tabline = v->as_bool(false);
       }
       client->mode_info_sent = false;
       client->last_w = 0;
@@ -1888,6 +2144,15 @@ Value RpcServer::dispatch_method(Client *client,
       client->last_title.clear();
       client->last_scroll_buf = -1;
       client->last_scroll_offset = -1;
+      client->last_cmdline_visible = false;
+      client->last_cmdline_query.clear();
+      client->last_pum_visible = false;
+      client->last_pum_selected = -1;
+      client->last_pum_count = 0;
+      client->last_pum_first.clear();
+      client->last_msg_gen = editor_.message_generation;
+      client->last_tab_cur = -1;
+      client->last_tab_names.clear();
       client->hl_table.clear();
       client->next_hl_id = 1;
       client->last_rows.clear();
@@ -1904,6 +2169,40 @@ Value RpcServer::dispatch_method(Client *client,
             push_ui_redraw(client, true);
           }
         });
+    return Value::boolean(true);
+  }
+
+  if (method == "jot_ui_set_option")
+  {
+    if (!client || params.size() < 2 || !params[0].is_str())
+    {
+      error_out = "jot_ui_set_option(name, value) requires 2 args";
+      return Value::nil();
+    }
+    const std::string &opt = params[0].s;
+    const bool on = params[1].as_bool(false);
+    if (opt == "ext_hlstate")
+      client->ext_hlstate = on;
+    else if (opt == "ext_multigrid")
+      client->ext_multigrid = on;
+    else if (opt == "ext_cmdline")
+      client->ext_cmdline = on;
+    else if (opt == "ext_popupmenu")
+      client->ext_popupmenu = on;
+    else if (opt == "ext_messages")
+      client->ext_messages = on;
+    else if (opt == "ext_tabline")
+      client->ext_tabline = on;
+    else if (opt == "rgb" || opt == "ext_linegrid")
+    {
+      // Always truecolor linegrid; accepted for Neovim client compatibility.
+    }
+    else
+    {
+      error_out = "unknown UI option: " + opt;
+      return Value::nil();
+    }
+    editor_.needs_redraw = true;
     return Value::boolean(true);
   }
 
@@ -2250,6 +2549,150 @@ void RpcServer::push_ui_redraw(Client *client, bool force_full)
       events.push_back(
           Value::array({Value::str("win_float_pos"), Value::array({std::move(flist)})}));
       client->last_floats = std::move(cur_floats);
+    }
+  }
+
+  // Externalized command-line UI (ext_cmdline).
+  if (client->ext_cmdline)
+  {
+    const bool open = editor_.show_command_palette;
+    const std::string &query = editor_.command_palette_query;
+    if (open && (!client->last_cmdline_visible || query != client->last_cmdline_query))
+    {
+      Value content = Value::array({Value::array({Value::integer(0), Value::str(query)})});
+      events.push_back(Value::array({
+          Value::str("cmdline_show"),
+          Value::array({
+              std::move(content),
+              Value::integer(static_cast<int64_t>(query.size())),
+              Value::str(":"),
+              Value::str(""),
+              Value::integer(0),
+              Value::integer(1),
+          }),
+      }));
+      client->last_cmdline_visible = true;
+      client->last_cmdline_query = query;
+    }
+    else if (!open && client->last_cmdline_visible)
+    {
+      events.push_back(Value::array({Value::str("cmdline_hide"), Value::array({Value::integer(1)})}));
+      client->last_cmdline_visible = false;
+      client->last_cmdline_query.clear();
+    }
+  }
+
+  // Externalized completion popupmenu (ext_popupmenu).
+  if (client->ext_popupmenu)
+  {
+    const bool pum_vis = editor_.lsp_completion_visible && !editor_.lsp_completion_items.empty();
+    if (pum_vis)
+    {
+      const size_t cnt = editor_.lsp_completion_items.size();
+      const std::string &first_lbl = editor_.lsp_completion_items.front().label;
+      const int sel = editor_.lsp_completion_selected;
+      if (!client->last_pum_visible || cnt != client->last_pum_count
+          || first_lbl != client->last_pum_first)
+      {
+        Value items = Value::array();
+        items.arr.reserve(cnt);
+        for (const auto &it : editor_.lsp_completion_items)
+        {
+          items.arr.push_back(Value::array({
+              Value::str(it.label),
+              Value::str(std::to_string(it.kind)),
+              Value::str(it.detail),
+              Value::str(""),
+          }));
+        }
+        events.push_back(Value::array({
+            Value::str("popupmenu_show"),
+            Value::array({
+                std::move(items),
+                Value::integer(sel),
+                Value::integer(std::max(0, editor_.lsp_completion_box_y)),
+                Value::integer(std::max(0, editor_.lsp_completion_box_x)),
+                Value::integer(1),
+            }),
+        }));
+      }
+      else if (sel != client->last_pum_selected)
+      {
+        events.push_back(
+            Value::array({Value::str("popupmenu_select"), Value::array({Value::integer(sel)})}));
+      }
+      client->last_pum_visible = true;
+      client->last_pum_selected = sel;
+      client->last_pum_count = cnt;
+      client->last_pum_first = first_lbl;
+    }
+    else if (client->last_pum_visible)
+    {
+      events.push_back(Value::array({Value::str("popupmenu_hide"), Value::array()}));
+      client->last_pum_visible = false;
+      client->last_pum_selected = -1;
+      client->last_pum_count = 0;
+      client->last_pum_first.clear();
+    }
+  }
+
+  // Externalized message stream (ext_messages).
+  if (client->ext_messages && editor_.message_generation != client->last_msg_gen)
+  {
+    client->last_msg_gen = editor_.message_generation;
+    if (!editor_.last_message.empty())
+    {
+      Value chunks =
+          Value::array({Value::array({Value::integer(0), Value::str(editor_.last_message)})});
+      events.push_back(Value::array({
+          Value::str("msg_show"),
+          Value::array({Value::str(""), std::move(chunks), Value::boolean(false)}),
+      }));
+    }
+    else
+    {
+      events.push_back(Value::array({Value::str("msg_clear"), Value::array()}));
+    }
+  }
+
+  // Externalized tabline / open buffer strip (ext_tabline).
+  if (client->ext_tabline)
+  {
+    std::vector<std::string> cur_names;
+    cur_names.reserve(editor_.buffers.size());
+    for (const auto &b : editor_.buffers)
+    {
+      cur_names.push_back(
+          b.filepath.empty() ? "[No Name]" : std::filesystem::path(b.filepath).filename().string());
+    }
+    const int cur_buf_id = editor_.current_buffer + 1;
+    if (resized || cur_buf_id != client->last_tab_cur || cur_names != client->last_tab_names)
+    {
+      Value tabs = Value::array();
+      Value tab0 = Value::object();
+      tab0.map_set("tab", Value::integer(1));
+      tab0.map_set("name", Value::str(client->last_title.empty() ? "jot" : client->last_title));
+      tabs.arr.push_back(std::move(tab0));
+
+      Value bufs = Value::array();
+      for (size_t i = 0; i < cur_names.size(); i++)
+      {
+        Value bm = Value::object();
+        bm.map_set("buffer", Value::integer(static_cast<int64_t>(i + 1)));
+        bm.map_set("name", Value::str(cur_names[i]));
+        bufs.arr.push_back(std::move(bm));
+      }
+      events.push_back(Value::array({
+          Value::str("tabline_update"),
+          Value::array({
+              Value::integer(1),
+              std::move(tabs),
+              Value::integer(cur_buf_id),
+              std::move(bufs),
+          }),
+      }));
+      client->last_tab_cur = cur_buf_id;
+      client->last_tab_names = std::move(cur_names);
     }
   }
 
