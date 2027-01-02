@@ -150,7 +150,17 @@ if(JOT_FETCH_DEPS)
     GIT_TAG 3.1.2
     GIT_SHALLOW TRUE
   )
+  # Upstream miniz 3.1.2 declares cmake_minimum_required(VERSION 3.5);
+  # raise only its policy floor to 3.10 per CMake 4.x docs.
+  set(_jot_prev_policy_min "${CMAKE_POLICY_VERSION_MINIMUM}")
+  set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
   FetchContent_MakeAvailable(miniz)
+  if(_jot_prev_policy_min STREQUAL "")
+    unset(CMAKE_POLICY_VERSION_MINIMUM)
+  else()
+    set(CMAKE_POLICY_VERSION_MINIMUM "${_jot_prev_policy_min}")
+  endif()
+  unset(_jot_prev_policy_min)
 else()
   find_package(miniz 3.1.2 CONFIG REQUIRED)
 endif()
