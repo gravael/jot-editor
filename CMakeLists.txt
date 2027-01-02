@@ -51,7 +51,7 @@ endif()
 option(JOT_SANITIZE "Build with AddressSanitizer + UBSan" OFF)
 option(JOT_TREESITTER "Enable Tree-sitter parser-based syntax highlighting when dependencies are available" ON)
 option(JOT_BUILD_BENCHMARKS "Build the opt-in jot benchmark suite" OFF)
-option(JOT_GUI "Compile the SDL2/OpenGL GUI frontend into the engine (available via 'jot --gui') when SDL2 + FreeType are available" ON)
+option(JOT_GUI "[DEPRECATED] Compile legacy SDL2/OpenGL GUI frontend (prefer MessagePack-RPC via --embed / --listen)" OFF)
 option(JOT_ENABLE_CCACHE "Use ccache as the C/C++ compiler launcher when available" ON)
 option(JOT_FETCH_DEPS "Fetch missing third-party dependencies when CMake packages are unavailable" ON)
 # Precompiled headers: each object library parses the standard headers its

@@ -43,10 +43,33 @@ jot path/to/project # open a folder as the workspace root
 Workspace sessions are stored under `~/.config/jot/workspaces/`, so jot can
 pick up where you left off.
 
-### GUI frontend (`jot --gui`)
+### MessagePack-RPC (`jot --embed` / `jot --listen`)
 
 ```bash
-jot --gui           # same editor, but in a GPU window
+jot --embed                         # headless MessagePack-RPC over stdin/stdout (external GUIs)
+jot --listen /tmp/jot.sock file.cpp # TUI + Unix socket MessagePack-RPC server
+jot --headless --listen 127.0.0.1:7777
+```
+
+Jot exposes a Neovim-style MessagePack-RPC API (standard 4-tuple requests
+`[0, msgid, method, params]`, responses `[1, msgid, error, result]`, and
+notifications `[2, method, params]`) over stdio (`--embed`), Unix domain
+sockets, or TCP (`--listen`). External GUI frontends and automation scripts can
+attach via `jot_ui_attach(width, height, opts)` to receive cell-diffed
+`redraw` notifications (`grid_resize`, `default_colors_set`, `grid_line`,
+`grid_cursor_goto`, `flush`) and drive the editor via `jot_input`,
+`jot_input_mouse`, `jot_command`, `jot_eval_lua`, buffer APIs, and `jot.rpc`.
+
+### GUI frontend (`jot --gui`) [Deprecated]
+
+> **Deprecated:** The built-in SDL2/OpenGL GUI frontend (`--gui`) is deprecated
+> and disabled by default (`JOT_GUI=OFF`). Build external UI frontends against
+> the MessagePack-RPC server (`jot --embed` / `jot --listen`) instead. To build
+> the legacy in-process GUI during migration, pass `-DJOT_GUI=ON` (or
+> `JOT_GUI=ON ./install.sh`).
+
+```bash
+jot --gui           # legacy in-process GPU window (requires -DJOT_GUI=ON)
 jot --gui file.cpp
 ```
 

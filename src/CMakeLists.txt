@@ -475,7 +475,9 @@ include(ui/sources.cmake)
 # JOT_GUI_ENABLED is recorded in the cache so install.sh can tell whether
 # the installed binary supports --gui.
 set(JOT_GUI_ENABLED FALSE)
+set(JOT_GUI_ENABLED FALSE CACHE INTERNAL "GUI frontend compiled into the engine" FORCE)
 if(JOT_GUI AND NOT WIN32)
+  message(DEPRECATION "JOT_GUI / 'jot --gui' is deprecated. Use MessagePack-RPC (--embed / --listen) to attach external UI frontends.")
   pkg_check_modules(SDL2 QUIET sdl2)
   pkg_check_modules(FREETYPE2 QUIET freetype2)
   # Ligature shaping (gui/gui_ligatures.cpp): optional, like the rest of the

@@ -1047,6 +1047,7 @@ CMAKE_ARGS=(
   -G Ninja
   -DCMAKE_BUILD_TYPE="${BUILD_TYPE}"
   -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}"
+  -DJOT_GUI="${JOT_GUI:-OFF}"
 )
 
 BUILD_ARGS=(--build "${BUILD_DIR}" --parallel "${JOBS}")
@@ -1081,9 +1082,9 @@ else
   INSTALL_OUTPUT="$(cmake --install "${BUILD_DIR}" 2>&1)" || { printf '%s\n' "${INSTALL_OUTPUT}"; exit 1; }
 fi
 if grep -q "JOT_GUI_ENABLED:INTERNAL=TRUE" "${BUILD_DIR}/CMakeCache.txt" 2>/dev/null; then
-  log_ok "Installed jot (GUI frontend via 'jot --gui', binary/configs/themes/bundled files) into ${INSTALL_PREFIX}"
+  log_ok "Installed jot (msgpack-rpc via --embed/--listen; deprecated --gui enabled) into ${INSTALL_PREFIX}"
 else
-  log_ok "Installed jot (binary, configs, themes and bundled language files) into ${INSTALL_PREFIX}"
+  log_ok "Installed jot (terminal + msgpack-rpc via --embed/--listen, configs, themes, bundled files) into ${INSTALL_PREFIX}"
 fi
 
 EXPECTED_BIN="${INSTALL_PREFIX}/bin/jot"
