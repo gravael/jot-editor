@@ -187,6 +187,7 @@ class RpcClient:
         self.buf = bytearray()
         self.next_id = 1
         self.notifications = []
+        self.requests = []
 
     def _read_some(self, timeout=3.0):
         r, _, _ = select.select([self.rfd], [], [], timeout)
@@ -222,6 +223,9 @@ class RpcClient:
             if isinstance(msg, list) and len(msg) >= 3 and msg[0] == 2:
                 self.notifications.append(msg)
                 continue
+            if isinstance(msg, list) and len(msg) == 4 and msg[0] == 0:
+                self.requests.append(msg)
+                continue
             if isinstance(msg, list) and len(msg) == 4 and msg[0] == 1 and msg[1] == mid:
                 if msg[2] is not None:
                     raise RuntimeError(f"RPC error on {method}: {msg[2]}")
@@ -238,6 +242,8 @@ class RpcClient:
                 if msg[1] == name:
                     return msg
                 self.notifications.append(msg)
+            elif isinstance(msg, list) and len(msg) == 4 and msg[0] == 0:
+                self.requests.append(msg)
 
 
 def main():

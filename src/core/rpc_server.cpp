@@ -12,6 +12,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <unordered_map>
+#include <unordered_set>
 #include <uv.h>
 
 #ifndef _WIN32
@@ -52,7 +54,6 @@ namespace
     buf->len = static_cast<decltype(buf->len)>(n);
   }
 
-  // Resolve a cell color index/24-bit rgb to an int64 RGB (0xRRGGBB) or -1 (transparent/default).
   int64_t cell_color_rgb(int idx, std::uint32_t rgb)
   {
     if (rgb != kNoRgb)
@@ -99,15 +100,69 @@ namespace
     }
   }
 
+  int mode_index(EditorMode m)
+  {
+    switch (m)
+    {
+    case EditorMode::Insert:
+      return 1;
+    case EditorMode::Visual:
+      return 2;
+    case EditorMode::VisualLine:
+      return 3;
+    case EditorMode::Normal:
+    default:
+      return 0;
+    }
+  }
+
+  struct HlKey
+  {
+    int64_t fg = -1;
+    int64_t bg = -1;
+    uint8_t attrs = 0;
+    bool operator==(const HlKey &o) const
+    {
+      return fg == o.fg && bg == o.bg && attrs == o.attrs;
+    }
+  };
+
+  struct HlKeyHash
+  {
+    size_t operator()(const HlKey &k) const
+    {
+      size_t h = static_cast<size_t>(k.fg + 2);
+      h ^= static_cast<size_t>(k.bg + 2) * 2654435761u;
+      h ^= static_cast<size_t>(k.attrs) * 40503u;
+      return h;
+    }
+  };
+
   struct RpcCellSnapshot
   {
     std::string ch;
     int64_t fg = -1;
     int64_t bg = -1;
     uint8_t attrs = 0;
+    uint32_t hl_id = 0;
     bool operator==(const RpcCellSnapshot &o) const
     {
       return fg == o.fg && bg == o.bg && attrs == o.attrs && ch == o.ch;
+    }
+  };
+
+  struct FloatRectSnapshot
+  {
+    int handle = 0;
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    std::string surface;
+    bool operator==(const FloatRectSnapshot &o) const
+    {
+      return handle == o.handle && x == o.x && y == o.y && w == o.w && h == o.h
+             && surface == o.surface;
     }
   };
 
@@ -148,7 +203,6 @@ namespace
     return true;
   }
 
-  // Parses Neovim-style key notation (<Esc>, <CR>, <C-c>, <M-x>, plain UTF-8) into Events.
   std::vector<Event> parse_input_keys(const std::string &keys)
   {
     std::vector<Event> out;
@@ -236,7 +290,6 @@ namespace
         }
       }
 
-      // Decode one UTF-8 codepoint.
       const unsigned char b0 = static_cast<unsigned char>(keys[i]);
       int cp = b0;
       size_t step = 1;
@@ -270,10 +323,32 @@ namespace
     }
     return out;
   }
+
+  Value hl_attrs_map(const HlKey &k)
+  {
+    Value m = Value::object();
+    if (k.fg >= 0)
+      m.map_set("foreground", Value::integer(k.fg));
+    if (k.bg >= 0)
+      m.map_set("background", Value::integer(k.bg));
+    if (k.attrs & 1u)
+      m.map_set("bold", Value::boolean(true));
+    if (k.attrs & 2u)
+      m.map_set("italic", Value::boolean(true));
+    if (k.attrs & 4u)
+      m.map_set("underline", Value::boolean(true));
+    if (k.attrs & 8u)
+      m.map_set("dim", Value::boolean(true));
+    if (k.attrs & 16u)
+      m.map_set("reverse", Value::boolean(true));
+    return m;
+  }
 } // namespace
 
 struct RpcServer::Client
 {
+  uint64_t id = 0;
+  std::string stream_kind = "socket";
   RpcServer *owner = nullptr;
   uv_stream_t *read_stream = nullptr;
   uv_stream_t *write_stream = nullptr;
@@ -281,8 +356,20 @@ struct RpcServer::Client
   bool closed = false;
   std::vector<uint8_t> rx_buf;
 
+  // Client metadata & pub/sub.
+  Value client_info = Value::object();
+  std::unordered_set<std::string> subscriptions;
+  std::unordered_set<int> attached_bufs;
+
+  // Bidirectional server -> client pending requests.
+  uint64_t next_req_id = 1;
+  std::unordered_map<uint64_t, RpcServer::ResponseCallback> pending_requests;
+
   // UI frontend attachment state (jot_ui_attach).
   bool ui_attached = false;
+  bool ext_hlstate = false;
+  bool ext_multigrid = true;
+  bool mode_info_sent = false;
   int last_w = 0;
   int last_h = 0;
   int64_t last_def_fg = -2;
@@ -291,13 +378,23 @@ struct RpcServer::Client
   int last_cy = -1;
   bool last_cvis = false;
   UICursorShape last_cshape = UICursorShape::Block;
+  int last_mode_idx = -1;
+  std::string last_title;
+  bool last_busy = false;
+  int last_scroll_buf = -1;
+  int last_scroll_offset = -1;
+  uint32_t next_hl_id = 1;
+  std::unordered_map<HlKey, uint32_t, HlKeyHash> hl_table;
   std::vector<std::vector<RpcCellSnapshot>> last_rows;
+  std::vector<FloatRectSnapshot> last_floats;
 };
 
 struct RpcServer::Impl
 {
   uv_stream_t *listener = nullptr;
   bool listener_is_tcp = false;
+  uint64_t next_chan_id = 1;
+  std::unordered_map<int, uint64_t> buf_ticks;
   std::vector<std::unique_ptr<Client>> clients;
 };
 
@@ -327,6 +424,37 @@ bool RpcServer::has_ui_clients() const
   return false;
 }
 
+Value RpcServer::channel_info_value(const Client &c) const
+{
+  Value out = Value::object();
+  out.map_set("id", Value::uinteger(c.id));
+  out.map_set("stream", Value::str(c.stream_kind));
+  out.map_set("ui_attached", Value::boolean(c.ui_attached));
+  Value subs = Value::array();
+  for (const auto &s : c.subscriptions)
+  {
+    subs.arr.push_back(Value::str(s));
+  }
+  out.map_set("subscriptions", std::move(subs));
+  out.map_set("client", c.client_info);
+  return out;
+}
+
+Value RpcServer::list_channels_value() const
+{
+  Value out = Value::array();
+  if (!impl_)
+    return out;
+  for (const auto &c : impl_->clients)
+  {
+    if (c && !c->closed)
+    {
+      out.arr.push_back(channel_info_value(*c));
+    }
+  }
+  return out;
+}
+
 bool RpcServer::start_stdio()
 {
   uv_loop_t *loop = editor_.event_loop_.raw_loop();
@@ -336,8 +464,6 @@ bool RpcServer::start_stdio()
   int in_fd = 0;
   int out_fd = 1;
 #ifndef _WIN32
-  // Duplicate stdin/stdout and park fd 1 on /dev/null so no stray library
-  // stdout writes can ever corrupt the binary MessagePack-RPC stream.
   in_fd = ::dup(STDIN_FILENO);
   out_fd = ::dup(STDOUT_FILENO);
   if (in_fd < 0 || out_fd < 0)
@@ -372,6 +498,8 @@ bool RpcServer::start_stdio()
   }
 
   auto client = std::make_unique<Client>();
+  client->id = impl_->next_chan_id++;
+  client->stream_kind = "stdio";
   client->owner = this;
   client->read_stream = reinterpret_cast<uv_stream_t *>(in_pipe);
   client->write_stream = reinterpret_cast<uv_stream_t *>(out_pipe);
@@ -458,7 +586,7 @@ bool RpcServer::start_listen(const std::string &address)
           if (uv_accept(server, reinterpret_cast<uv_stream_t *>(client_tcp)) == 0)
           {
             uv_tcp_nodelay(client_tcp, 1);
-            self->accept_stream_client(client_tcp, false);
+            self->accept_stream_client(client_tcp, "tcp", false);
           }
           else
           {
@@ -470,7 +598,6 @@ bool RpcServer::start_listen(const std::string &address)
       uv_close(reinterpret_cast<uv_handle_t *>(tcp), on_close_free_handle);
       return false;
     }
-    // Resolve actual bound port (supports port 0 for ephemeral test sockets).
     struct sockaddr_storage bound{};
     int namelen = sizeof(bound);
     if (uv_tcp_getsockname(tcp, reinterpret_cast<struct sockaddr *>(&bound), &namelen) == 0
@@ -491,7 +618,6 @@ bool RpcServer::start_listen(const std::string &address)
     return true;
   }
 
-  // Unix domain socket (POSIX) or Windows named pipe.
 #ifndef _WIN32
   {
     std::error_code ec;
@@ -529,7 +655,7 @@ bool RpcServer::start_listen(const std::string &address)
         uv_pipe_init(server->loop, client_pipe, 0);
         if (uv_accept(server, reinterpret_cast<uv_stream_t *>(client_pipe)) == 0)
         {
-          self->accept_stream_client(client_pipe, false);
+          self->accept_stream_client(client_pipe, "socket", false);
         }
         else
         {
@@ -549,10 +675,14 @@ bool RpcServer::start_listen(const std::string &address)
   return true;
 }
 
-void RpcServer::accept_stream_client(void *stream_ptr, bool is_stdio)
+void RpcServer::accept_stream_client(void *stream_ptr,
+                                     const std::string &stream_kind,
+                                     bool is_stdio)
 {
   auto *stream = static_cast<uv_stream_t *>(stream_ptr);
   auto client = std::make_unique<Client>();
+  client->id = impl_->next_chan_id++;
+  client->stream_kind = stream_kind;
   client->owner = this;
   client->read_stream = stream;
   client->write_stream = stream;
@@ -593,6 +723,17 @@ void RpcServer::close_client(Client *client)
   client->ui_attached = false;
   const bool was_stdio = client->is_stdio;
 
+  // Fail any pending bidirectional requests cleanly.
+  auto pending = std::move(client->pending_requests);
+  client->pending_requests.clear();
+  for (auto &kv : pending)
+  {
+    if (kv.second)
+    {
+      kv.second(Value::str("client disconnected"), Value::nil());
+    }
+  }
+
   if (client->read_stream)
   {
     uv_read_stop(client->read_stream);
@@ -622,7 +763,6 @@ void RpcServer::close_client(Client *client)
         impl_->clients.end());
   }
 
-  // Embedded stdio client disconnected: exit the editor cleanly like `nvim --embed`.
   if (was_stdio && !shutting_down_)
   {
     editor_.running = false;
@@ -684,8 +824,7 @@ void RpcServer::send_value(Client *client, const Value &value)
   }
 }
 
-void RpcServer::broadcast_notification(const std::string &method,
-                                       const std::vector<Value> &params)
+void RpcServer::broadcast_notification(const std::string &method, const std::vector<Value> &params)
 {
   if (!impl_ || impl_->clients.empty())
     return;
@@ -693,6 +832,93 @@ void RpcServer::broadcast_notification(const std::string &method,
   for (const auto &c : impl_->clients)
   {
     if (c && !c->closed)
+    {
+      send_value(c.get(), msg);
+    }
+  }
+}
+
+void RpcServer::publish_event(const std::string &event, const std::vector<Value> &params)
+{
+  if (!impl_ || impl_->clients.empty())
+    return;
+  Value msg = Value::array({Value::uinteger(2), Value::str(event), Value::array(params)});
+  for (const auto &c : impl_->clients)
+  {
+    if (c && !c->closed && c->subscriptions.count(event) > 0)
+    {
+      send_value(c.get(), msg);
+    }
+  }
+}
+
+bool RpcServer::request_client(uint64_t chan_id,
+                               const std::string &method,
+                               const std::vector<Value> &params,
+                               ResponseCallback cb)
+{
+  if (!impl_)
+    return false;
+  Client *target = nullptr;
+  for (const auto &c : impl_->clients)
+  {
+    if (c && !c->closed && c->id == chan_id)
+    {
+      target = c.get();
+      break;
+    }
+  }
+  if (!target)
+    return false;
+  const uint64_t mid = target->next_req_id++;
+  target->pending_requests[mid] = std::move(cb);
+  Value req = Value::array(
+      {Value::uinteger(0), Value::uinteger(mid), Value::str(method), Value::array(params)});
+  send_value(target, req);
+  return true;
+}
+
+void RpcServer::notify_buf_changed(int buf_idx)
+{
+  if (!impl_ || shutting_down_ || buf_idx < 0 || buf_idx >= (int)editor_.buffers.size())
+    return;
+  const uint64_t tick = ++impl_->buf_ticks[buf_idx];
+  const int buf_id = buf_idx + 1;
+
+  bool any_attached = false;
+  for (const auto &c : impl_->clients)
+  {
+    if (c && !c->closed && c->attached_bufs.count(buf_id) > 0)
+    {
+      any_attached = true;
+      break;
+    }
+  }
+  if (!any_attached)
+    return;
+
+  const FileBuffer &b = editor_.buffers[(size_t)buf_idx];
+  Value lines = Value::array();
+  lines.arr.reserve(b.line_count());
+  for (size_t i = 0; i < b.line_count(); i++)
+  {
+    lines.arr.push_back(Value::str(b.line((int)i)));
+  }
+
+  Value msg = Value::array({
+      Value::uinteger(2),
+      Value::str("jot_buf_lines_event"),
+      Value::array({
+          Value::integer(buf_id),
+          Value::uinteger(tick),
+          Value::integer(0),
+          Value::integer(-1),
+          std::move(lines),
+      }),
+  });
+  for (const auto &c : impl_->clients)
+  {
+    if (c && !c->closed && c->attached_bufs.count(buf_id) > 0)
     {
       send_value(c.get(), msg);
     }
@@ -735,7 +961,6 @@ void RpcServer::handle_frame(Client *client, const Value &frame)
 
   if (msg_type == 0)
   {
-    // Request: [0, msgid, method, params]
     if (frame.arr.size() < 4)
       return;
     const Value &msgid = frame.arr[1];
@@ -754,9 +979,25 @@ void RpcServer::handle_frame(Client *client, const Value &frame)
     });
     send_value(client, resp);
   }
+  else if (msg_type == 1)
+  {
+    // Response from client to a bidirectional server -> client request: [1, msgid, err, res]
+    if (frame.arr.size() < 4 || !client)
+      return;
+    const uint64_t msgid = frame.arr[1].as_uint(0);
+    auto it = client->pending_requests.find(msgid);
+    if (it != client->pending_requests.end())
+    {
+      ResponseCallback cb = std::move(it->second);
+      client->pending_requests.erase(it);
+      if (cb)
+      {
+        cb(frame.arr[2], frame.arr[3]);
+      }
+    }
+  }
   else if (msg_type == 2)
   {
-    // Notification: [2, method, params]
     const std::string method = frame.arr[1].as_str();
     const std::vector<Value> params =
         frame.arr[2].is_array() ? frame.arr[2].arr : std::vector<Value>{};
@@ -784,6 +1025,20 @@ Value RpcServer::dispatch_method(Client *client,
     return idx;
   };
 
+  auto resolve_win = [&](int64_t win_id) -> int
+  {
+    if (win_id <= 0)
+    {
+      return editor_.current_pane;
+    }
+    const int idx = static_cast<int>(win_id - 1);
+    if (idx < 0 || idx >= static_cast<int>(editor_.panes.size()))
+    {
+      return -1;
+    }
+    return idx;
+  };
+
   if (method == "jot_ping")
   {
     return Value::str("pong");
@@ -792,9 +1047,11 @@ Value RpcServer::dispatch_method(Client *client,
   if (method == "jot_get_api_info")
   {
     Value info = Value::object();
-    info.map_set("version", Value::str("1.0.0"));
+    info.map_set("version", Value::str("1.1.0"));
     info.map_set("protocol", Value::str("msgpack-rpc"));
     info.map_set("address", Value::str(address_));
+    if (client)
+      info.map_set("channel_id", Value::uinteger(client->id));
 #ifndef _WIN32
     info.map_set("pid", Value::integer(static_cast<int64_t>(getpid())));
 #endif
@@ -803,6 +1060,12 @@ Value RpcServer::dispatch_method(Client *client,
                      Value::str("jot_ping"),
                      Value::str("jot_get_api_info"),
                      Value::str("jot_get_mode"),
+                     Value::str("jot_call_atomic"),
+                     Value::str("jot_get_chan_info"),
+                     Value::str("jot_list_chans"),
+                     Value::str("jot_set_client_info"),
+                     Value::str("jot_subscribe"),
+                     Value::str("jot_unsubscribe"),
                      Value::str("jot_command"),
                      Value::str("jot_input"),
                      Value::str("jot_input_mouse"),
@@ -810,14 +1073,29 @@ Value RpcServer::dispatch_method(Client *client,
                      Value::str("jot_list_bufs"),
                      Value::str("jot_get_current_buf"),
                      Value::str("jot_set_current_buf"),
+                     Value::str("jot_create_buf"),
+                     Value::str("jot_buf_delete"),
                      Value::str("jot_buf_get_lines"),
                      Value::str("jot_buf_set_lines"),
                      Value::str("jot_buf_get_name"),
                      Value::str("jot_buf_line_count"),
+                     Value::str("jot_buf_get_changedtick"),
+                     Value::str("jot_buf_get_option"),
+                     Value::str("jot_buf_set_option"),
+                     Value::str("jot_buf_attach"),
+                     Value::str("jot_buf_detach"),
+                     Value::str("jot_list_wins"),
+                     Value::str("jot_get_current_win"),
+                     Value::str("jot_set_current_win"),
+                     Value::str("jot_win_get_buf"),
+                     Value::str("jot_win_get_config"),
+                     Value::str("jot_win_close"),
                      Value::str("jot_get_cursor"),
                      Value::str("jot_set_cursor"),
                      Value::str("jot_get_option"),
                      Value::str("jot_set_option"),
+                     Value::str("jot_get_diagnostics"),
+                     Value::str("jot_list_lsp_clients"),
                      Value::str("jot_get_stats"),
                      Value::str("jot_ui_attach"),
                      Value::str("jot_ui_try_resize"),
@@ -829,11 +1107,125 @@ Value RpcServer::dispatch_method(Client *client,
                  Value::array({
                      Value::str("grid_resize"),
                      Value::str("default_colors_set"),
+                     Value::str("hl_attr_define"),
+                     Value::str("mode_info_set"),
+                     Value::str("mode_change"),
+                     Value::str("set_title"),
+                     Value::str("mouse_on"),
+                     Value::str("grid_scroll"),
                      Value::str("grid_line"),
+                     Value::str("win_float_pos"),
+                     Value::str("busy_start"),
+                     Value::str("busy_stop"),
                      Value::str("grid_cursor_goto"),
                      Value::str("flush"),
                  }));
     return info;
+  }
+
+  if (method == "jot_call_atomic")
+  {
+    if (params.empty() || !params[0].is_array())
+    {
+      error_out = "jot_call_atomic requires an array of [method, args] calls";
+      return Value::nil();
+    }
+    Value results = Value::array();
+    Value err_tuple = Value::nil();
+    const auto &calls = params[0].arr;
+    for (size_t i = 0; i < calls.size(); i++)
+    {
+      if (!calls[i].is_array() || calls[i].arr.empty() || !calls[i].arr[0].is_str())
+      {
+        err_tuple = Value::array(
+            {Value::integer(static_cast<int64_t>(i)), Value::str("malformed atomic call entry")});
+        break;
+      }
+      const std::string sub_method = calls[i].arr[0].s;
+      if (sub_method == "jot_call_atomic")
+      {
+        err_tuple = Value::array(
+            {Value::integer(static_cast<int64_t>(i)), Value::str("nested jot_call_atomic forbidden")});
+        break;
+      }
+      const std::vector<Value> sub_params =
+          (calls[i].arr.size() >= 2 && calls[i].arr[1].is_array()) ? calls[i].arr[1].arr
+                                                                   : std::vector<Value>{};
+      std::string sub_err;
+      Value sub_res = dispatch_method(client, sub_method, sub_params, sub_err);
+      if (!sub_err.empty())
+      {
+        err_tuple =
+            Value::array({Value::integer(static_cast<int64_t>(i)), Value::str(sub_err)});
+        break;
+      }
+      results.arr.push_back(std::move(sub_res));
+    }
+    return Value::array({std::move(results), std::move(err_tuple)});
+  }
+
+  if (method == "jot_get_chan_info")
+  {
+    const uint64_t want =
+        (!params.empty() && params[0].as_uint(0) > 0) ? params[0].as_uint(0)
+                                                      : (client ? client->id : 0);
+    for (const auto &c : impl_->clients)
+    {
+      if (c && !c->closed && c->id == want)
+      {
+        return channel_info_value(*c);
+      }
+    }
+    error_out = "unknown channel id";
+    return Value::nil();
+  }
+
+  if (method == "jot_list_chans")
+  {
+    return list_channels_value();
+  }
+
+  if (method == "jot_set_client_info")
+  {
+    if (!client || params.empty() || !params[0].is_str())
+    {
+      error_out = "jot_set_client_info(name, [version, type, methods, attrs]) requires name";
+      return Value::nil();
+    }
+    Value info = Value::object();
+    info.map_set("name", params[0]);
+    if (params.size() >= 2)
+      info.map_set("version", params[1]);
+    if (params.size() >= 3)
+      info.map_set("type", params[2]);
+    if (params.size() >= 4)
+      info.map_set("methods", params[3]);
+    if (params.size() >= 5)
+      info.map_set("attributes", params[4]);
+    client->client_info = std::move(info);
+    return Value::boolean(true);
+  }
+
+  if (method == "jot_subscribe")
+  {
+    if (!client || params.empty() || !params[0].is_str())
+    {
+      error_out = "jot_subscribe requires an event name string";
+      return Value::nil();
+    }
+    client->subscriptions.insert(params[0].s);
+    return Value::boolean(true);
+  }
+
+  if (method == "jot_unsubscribe")
+  {
+    if (!client || params.empty() || !params[0].is_str())
+    {
+      error_out = "jot_unsubscribe requires an event name string";
+      return Value::nil();
+    }
+    client->subscriptions.erase(params[0].s);
+    return Value::boolean(true);
   }
 
   if (method == "jot_get_mode")
@@ -982,6 +1374,46 @@ Value RpcServer::dispatch_method(Client *client,
     return Value::boolean(ok);
   }
 
+  if (method == "jot_create_buf")
+  {
+    FileBuffer fb;
+    fb.lines.push_back("");
+    fb.cursor = {0, 0};
+    fb.preferred_x = 0;
+    fb.selection = {{0, 0}, {0, 0}, false};
+    fb.modified = false;
+    editor_.buffers.push_back(std::move(fb));
+    const int new_id = static_cast<int>(editor_.buffers.size());
+    editor_.needs_redraw = true;
+    return Value::integer(new_id);
+  }
+
+  if (method == "jot_buf_delete")
+  {
+    const int idx = resolve_buf(params.empty() ? 0 : params[0].as_int(0));
+    if (idx < 0)
+    {
+      error_out = "invalid buffer id";
+      return Value::nil();
+    }
+    if (editor_.buffers.size() <= 1)
+    {
+      error_out = "cannot delete last buffer";
+      return Value::nil();
+    }
+    const int prev = editor_.current_buffer;
+    editor_.current_buffer = idx;
+    editor_.close_buffer();
+    if (editor_.current_buffer >= static_cast<int>(editor_.buffers.size()))
+    {
+      editor_.current_buffer = std::max(0, static_cast<int>(editor_.buffers.size()) - 1);
+    }
+    (void)prev;
+    editor_.needs_redraw = true;
+    editor_.render_frame();
+    return Value::boolean(true);
+  }
+
   if (method == "jot_buf_get_lines")
   {
     const int64_t bid = params.size() >= 1 ? params[0].as_int(0) : 0;
@@ -1048,6 +1480,7 @@ Value RpcServer::dispatch_method(Client *client,
     }
     b.modified = true;
     editor_.clamp_cursor(idx);
+    notify_buf_changed(idx);
     editor_.needs_redraw = true;
     editor_.render_frame();
     return Value::boolean(true);
@@ -1073,6 +1506,221 @@ Value RpcServer::dispatch_method(Client *client,
       return Value::nil();
     }
     return Value::integer(static_cast<int64_t>(editor_.buffers[(size_t)idx].line_count()));
+  }
+
+  if (method == "jot_buf_get_changedtick")
+  {
+    const int idx = resolve_buf(params.empty() ? 0 : params[0].as_int(0));
+    if (idx < 0)
+    {
+      error_out = "invalid buffer id";
+      return Value::nil();
+    }
+    return Value::uinteger(impl_->buf_ticks[idx]);
+  }
+
+  if (method == "jot_buf_get_option")
+  {
+    if (params.size() < 2 || !params[1].is_str())
+    {
+      error_out = "jot_buf_get_option(buf_id, key) requires 2 args";
+      return Value::nil();
+    }
+    const int idx = resolve_buf(params[0].as_int(0));
+    if (idx < 0)
+    {
+      error_out = "invalid buffer id";
+      return Value::nil();
+    }
+    const auto &opts = editor_.buffers[(size_t)idx].options;
+    auto it = opts.find(params[1].s);
+    if (it != opts.end())
+      return Value::str(it->second);
+    return Value::str(editor_.config.get(params[1].s, ""));
+  }
+
+  if (method == "jot_buf_set_option")
+  {
+    if (params.size() < 3 || !params[1].is_str())
+    {
+      error_out = "jot_buf_set_option(buf_id, key, value) requires 3 args";
+      return Value::nil();
+    }
+    const int idx = resolve_buf(params[0].as_int(0));
+    if (idx < 0)
+    {
+      error_out = "invalid buffer id";
+      return Value::nil();
+    }
+    std::string val;
+    if (params[2].is_bool())
+      val = params[2].b ? "true" : "false";
+    else if (params[2].is_int())
+      val = std::to_string(params[2].as_int());
+    else
+      val = params[2].as_str();
+    editor_.buffers[(size_t)idx].options[params[1].s] = val;
+    editor_.needs_redraw = true;
+    editor_.render_frame();
+    return Value::boolean(true);
+  }
+
+  if (method == "jot_buf_attach")
+  {
+    const int idx = resolve_buf(params.empty() ? 0 : params[0].as_int(0));
+    if (idx < 0 || !client)
+    {
+      error_out = "invalid buffer id";
+      return Value::nil();
+    }
+    const bool send_buf = params.size() >= 2 && params[1].as_bool(false);
+    const int buf_id = idx + 1;
+    client->attached_bufs.insert(buf_id);
+    if (send_buf)
+    {
+      const FileBuffer &b = editor_.buffers[(size_t)idx];
+      Value lines = Value::array();
+      lines.arr.reserve(b.line_count());
+      for (size_t i = 0; i < b.line_count(); i++)
+      {
+        lines.arr.push_back(Value::str(b.line((int)i)));
+      }
+      const uint64_t tick = impl_->buf_ticks[idx];
+      editor_.event_loop_.post(
+          [this, client, buf_id, tick, lines = std::move(lines)]() mutable
+          {
+            if (!client || client->closed || client->attached_bufs.count(buf_id) == 0)
+              return;
+            Value msg = Value::array({
+                Value::uinteger(2),
+                Value::str("jot_buf_lines_event"),
+                Value::array({
+                    Value::integer(buf_id),
+                    Value::uinteger(tick),
+                    Value::integer(0),
+                    Value::integer(-1),
+                    std::move(lines),
+                }),
+            });
+            send_value(client, msg);
+          });
+    }
+    return Value::boolean(true);
+  }
+
+  if (method == "jot_buf_detach")
+  {
+    const int idx = resolve_buf(params.empty() ? 0 : params[0].as_int(0));
+    if (idx < 0 || !client)
+    {
+      error_out = "invalid buffer id";
+      return Value::nil();
+    }
+    client->attached_bufs.erase(idx + 1);
+    return Value::boolean(true);
+  }
+
+  if (method == "jot_list_wins")
+  {
+    Value list = Value::array();
+    for (size_t i = 0; i < editor_.panes.size(); i++)
+    {
+      const SplitPane &p = editor_.panes[i];
+      Value item = Value::object();
+      item.map_set("id", Value::integer(static_cast<int64_t>(i + 1)));
+      item.map_set("buffer_id", Value::integer(static_cast<int64_t>(p.buffer_id + 1)));
+      item.map_set("x", Value::integer(p.x));
+      item.map_set("y", Value::integer(p.y));
+      item.map_set("width", Value::integer(p.w));
+      item.map_set("height", Value::integer(p.h));
+      item.map_set("active", Value::boolean(static_cast<int>(i) == editor_.current_pane));
+      list.arr.push_back(std::move(item));
+    }
+    return list;
+  }
+
+  if (method == "jot_get_current_win")
+  {
+    return Value::integer(static_cast<int64_t>(editor_.current_pane + 1));
+  }
+
+  if (method == "jot_set_current_win")
+  {
+    if (params.empty() || !params[0].is_int())
+    {
+      error_out = "jot_set_current_win requires a 1-based window id";
+      return Value::nil();
+    }
+    const int idx = resolve_win(params[0].as_int());
+    if (idx < 0)
+    {
+      error_out = "invalid window id";
+      return Value::nil();
+    }
+    editor_.current_pane = idx;
+    for (size_t i = 0; i < editor_.panes.size(); i++)
+    {
+      editor_.panes[i].active = (static_cast<int>(i) == idx);
+    }
+    if (editor_.panes[(size_t)idx].buffer_id >= 0
+        && editor_.panes[(size_t)idx].buffer_id < static_cast<int>(editor_.buffers.size()))
+    {
+      editor_.current_buffer = editor_.panes[(size_t)idx].buffer_id;
+    }
+    editor_.needs_redraw = true;
+    editor_.render_frame();
+    return Value::boolean(true);
+  }
+
+  if (method == "jot_win_get_buf")
+  {
+    const int idx = resolve_win(params.empty() ? 0 : params[0].as_int(0));
+    if (idx < 0)
+    {
+      error_out = "invalid window id";
+      return Value::nil();
+    }
+    return Value::integer(static_cast<int64_t>(editor_.panes[(size_t)idx].buffer_id + 1));
+  }
+
+  if (method == "jot_win_get_config")
+  {
+    const int idx = resolve_win(params.empty() ? 0 : params[0].as_int(0));
+    if (idx < 0)
+    {
+      error_out = "invalid window id";
+      return Value::nil();
+    }
+    const SplitPane &p = editor_.panes[(size_t)idx];
+    Value cfg = Value::object();
+    cfg.map_set("id", Value::integer(idx + 1));
+    cfg.map_set("buffer_id", Value::integer(p.buffer_id + 1));
+    cfg.map_set("col", Value::integer(p.x));
+    cfg.map_set("row", Value::integer(p.y));
+    cfg.map_set("width", Value::integer(p.w));
+    cfg.map_set("height", Value::integer(p.h));
+    cfg.map_set("active", Value::boolean(idx == editor_.current_pane));
+    return cfg;
+  }
+
+  if (method == "jot_win_close")
+  {
+    const int idx = resolve_win(params.empty() ? 0 : params[0].as_int(0));
+    if (idx < 0)
+    {
+      error_out = "invalid window id";
+      return Value::nil();
+    }
+    if (editor_.panes.size() <= 1)
+    {
+      error_out = "cannot close last window";
+      return Value::nil();
+    }
+    editor_.current_pane = idx;
+    editor_.execute_command(":close");
+    editor_.needs_redraw = true;
+    editor_.render_frame();
+    return Value::boolean(true);
   }
 
   if (method == "jot_get_cursor")
@@ -1132,6 +1780,62 @@ Value RpcServer::dispatch_method(Client *client,
     return Value::boolean(true);
   }
 
+  if (method == "jot_get_diagnostics")
+  {
+    std::string filter_path;
+    if (!params.empty() && params[0].is_int())
+    {
+      const int idx = resolve_buf(params[0].as_int(0));
+      if (idx < 0)
+      {
+        error_out = "invalid buffer id";
+        return Value::nil();
+      }
+      filter_path = editor_.buffers[(size_t)idx].filepath;
+    }
+    Value out = Value::array();
+    for (const auto &cli : editor_.lsp_clients)
+    {
+      if (!cli)
+        continue;
+      for (const auto &entry : cli->last_diagnostics())
+      {
+        if (!filter_path.empty() && entry.first != filter_path)
+          continue;
+        for (const Diagnostic &d : entry.second)
+        {
+          Value row = Value::object();
+          row.map_set("path", Value::str(entry.first));
+          row.map_set("line", Value::integer(d.line + 1));
+          row.map_set("col", Value::integer(d.col + 1));
+          row.map_set("end_line", Value::integer(d.end_line + 1));
+          row.map_set("end_col", Value::integer(d.end_col + 1));
+          row.map_set("severity", Value::integer(d.severity));
+          row.map_set("message", Value::str(d.message));
+          row.map_set("source", Value::str(cli->get_language()));
+          out.arr.push_back(std::move(row));
+        }
+      }
+    }
+    return out;
+  }
+
+  if (method == "jot_list_lsp_clients")
+  {
+    Value out = Value::array();
+    for (const auto &cli : editor_.lsp_clients)
+    {
+      if (!cli)
+        continue;
+      Value item = Value::object();
+      item.map_set("language", Value::str(cli->get_language()));
+      item.map_set("root", Value::str(cli->get_root_path()));
+      item.map_set("running", Value::boolean(cli->is_running()));
+      out.arr.push_back(std::move(item));
+    }
+    return out;
+  }
+
   if (method == "jot_get_stats")
   {
     Value out = Value::object();
@@ -1161,18 +1865,36 @@ Value RpcServer::dispatch_method(Client *client,
 
   if (method == "jot_ui_attach")
   {
-    const int w = params.size() >= 1 ? std::clamp<int>(static_cast<int>(params[0].as_int(80)), 10, 500) : 80;
-    const int h = params.size() >= 2 ? std::clamp<int>(static_cast<int>(params[1].as_int(24)), 5, 200) : 24;
+    const int w =
+        params.size() >= 1 ? std::clamp<int>(static_cast<int>(params[0].as_int(80)), 10, 500) : 80;
+    const int h =
+        params.size() >= 2 ? std::clamp<int>(static_cast<int>(params[1].as_int(24)), 5, 200) : 24;
     if (client)
     {
       client->ui_attached = true;
+      client->ext_hlstate = false;
+      client->ext_multigrid = true;
+      if (params.size() >= 3 && params[2].is_map())
+      {
+        if (const Value *v = params[2].map_get("ext_hlstate"))
+          client->ext_hlstate = v->as_bool(false);
+        if (const Value *v = params[2].map_get("ext_multigrid"))
+          client->ext_multigrid = v->as_bool(true);
+      }
+      client->mode_info_sent = false;
       client->last_w = 0;
       client->last_h = 0;
+      client->last_mode_idx = -1;
+      client->last_title.clear();
+      client->last_scroll_buf = -1;
+      client->last_scroll_offset = -1;
+      client->hl_table.clear();
+      client->next_hl_id = 1;
       client->last_rows.clear();
+      client->last_floats.clear();
     }
     editor_.apply_resize(w, h);
     editor_.needs_redraw = true;
-    // Render after returning so the response lands cleanly before or with the initial redraw.
     editor_.event_loop_.post(
         [this, client]()
         {
@@ -1206,6 +1928,7 @@ Value RpcServer::dispatch_method(Client *client,
     {
       client->ui_attached = false;
       client->last_rows.clear();
+      client->last_floats.clear();
     }
     return Value::boolean(true);
   }
@@ -1288,6 +2011,24 @@ void RpcServer::push_ui_redraw(Client *client, bool force_full)
 
   std::vector<Value> events;
 
+  if (!client->mode_info_sent)
+  {
+    client->mode_info_sent = true;
+    events.push_back(Value::array({
+        Value::str("mode_info_set"),
+        Value::array({
+            Value::boolean(true),
+            Value::array({
+                Value::array({Value::str("normal"), Value::str("block")}),
+                Value::array({Value::str("insert"), Value::str("bar")}),
+                Value::array({Value::str("visual"), Value::str("underline")}),
+                Value::array({Value::str("visual_line"), Value::str("underline")}),
+            }),
+        }),
+    }));
+    events.push_back(Value::array({Value::str("mouse_on"), Value::array()}));
+  }
+
   const bool resized = force_full || (w != client->last_w) || (h != client->last_h);
   if (resized)
   {
@@ -1309,7 +2050,84 @@ void RpcServer::push_ui_redraw(Client *client, bool force_full)
     client->last_def_bg = def_bg;
   }
 
-  // Row-level cell diff with run-length repeat compression for identical adjacent cells.
+  // Title change notification.
+  std::string title = "jot";
+  if (editor_.current_buffer >= 0 && editor_.current_buffer < (int)editor_.buffers.size())
+  {
+    const std::string &fp = editor_.buffers[(size_t)editor_.current_buffer].filepath;
+    if (!fp.empty())
+    {
+      title = std::filesystem::path(fp).filename().string() + " - jot";
+    }
+  }
+  if (resized || title != client->last_title)
+  {
+    events.push_back(Value::array({Value::str("set_title"), Value::array({Value::str(title)})}));
+    client->last_title = title;
+  }
+
+  // Mode change notification.
+  const int cur_mode = mode_index(editor_.mode);
+  if (resized || cur_mode != client->last_mode_idx)
+  {
+    events.push_back(Value::array({
+        Value::str("mode_change"),
+        Value::array({Value::str(editor_mode_name(editor_.mode)), Value::integer(cur_mode)}),
+    }));
+    client->last_mode_idx = cur_mode;
+  }
+
+  // Busy state transitions.
+  const bool cur_busy = editor_.compile.running;
+  if (cur_busy != client->last_busy)
+  {
+    events.push_back(
+        Value::array({Value::str(cur_busy ? "busy_start" : "busy_stop"), Value::array()}));
+    client->last_busy = cur_busy;
+  }
+
+  // Vertical scroll delta hint for smooth-scrolling external GUIs.
+  if (!resized && editor_.current_pane >= 0 && editor_.current_pane < (int)editor_.panes.size()
+      && editor_.current_buffer >= 0 && editor_.current_buffer < (int)editor_.buffers.size())
+  {
+    const SplitPane &pane = editor_.panes[(size_t)editor_.current_pane];
+    const int cur_scroll = editor_.buffers[(size_t)editor_.current_buffer].scroll_offset;
+    if (client->last_scroll_buf == editor_.current_buffer && client->last_scroll_offset >= 0
+        && cur_scroll != client->last_scroll_offset)
+    {
+      const int delta = cur_scroll - client->last_scroll_offset;
+      events.push_back(Value::array({
+          Value::str("grid_scroll"),
+          Value::array({
+              Value::integer(pane.y),
+              Value::integer(pane.y + pane.h),
+              Value::integer(pane.x),
+              Value::integer(pane.x + pane.w),
+              Value::integer(delta),
+          }),
+      }));
+    }
+    client->last_scroll_buf = editor_.current_buffer;
+    client->last_scroll_offset = cur_scroll;
+  }
+
+  // Collect newly introduced highlight attributes before emitting grid_line.
+  std::vector<std::pair<uint32_t, HlKey>> new_hls;
+  auto resolve_hl = [&](int64_t fg, int64_t bg, uint8_t attrs) -> uint32_t
+  {
+    if (fg == def_fg && bg == def_bg && attrs == 0)
+      return 0;
+    const HlKey key{fg, bg, attrs};
+    auto it = client->hl_table.find(key);
+    if (it != client->hl_table.end())
+      return it->second;
+    const uint32_t id = client->next_hl_id++;
+    client->hl_table.emplace(key, id);
+    new_hls.emplace_back(id, key);
+    return id;
+  };
+
+  std::vector<Value> line_events;
   std::vector<RpcCellSnapshot> cur_row(static_cast<size_t>(w));
   for (int y = 0; y < h; y++)
   {
@@ -1326,8 +2144,9 @@ void RpcServer::push_ui_redraw(Client *client, bool force_full)
       }
       else
       {
-        dst = {" ", def_fg, def_bg, 0};
+        dst = {" ", def_fg, def_bg, 0, 0};
       }
+      dst.hl_id = resolve_hl(dst.fg, dst.bg, dst.attrs);
     }
     if (!resized && client->last_rows[(size_t)y] == cur_row)
     {
@@ -1344,32 +2163,94 @@ void RpcServer::push_ui_redraw(Client *client, bool force_full)
       {
         repeat++;
       }
-      if (repeat > 1)
+      if (client->ext_hlstate)
       {
-        cells.arr.push_back(Value::array({
-            Value::str(run.ch),
-            Value::integer(run.fg),
-            Value::integer(run.bg),
-            Value::uinteger(run.attrs),
-            Value::integer(repeat),
-        }));
+        if (repeat > 1)
+        {
+          cells.arr.push_back(Value::array({
+              Value::str(run.ch),
+              Value::uinteger(run.hl_id),
+              Value::integer(repeat),
+          }));
+        }
+        else
+        {
+          cells.arr.push_back(Value::array({
+              Value::str(run.ch),
+              Value::uinteger(run.hl_id),
+          }));
+        }
       }
       else
       {
-        cells.arr.push_back(Value::array({
-            Value::str(run.ch),
-            Value::integer(run.fg),
-            Value::integer(run.bg),
-            Value::uinteger(run.attrs),
-        }));
+        if (repeat > 1)
+        {
+          cells.arr.push_back(Value::array({
+              Value::str(run.ch),
+              Value::integer(run.fg),
+              Value::integer(run.bg),
+              Value::uinteger(run.attrs),
+              Value::integer(repeat),
+          }));
+        }
+        else
+        {
+          cells.arr.push_back(Value::array({
+              Value::str(run.ch),
+              Value::integer(run.fg),
+              Value::integer(run.bg),
+              Value::uinteger(run.attrs),
+          }));
+        }
       }
       x += repeat;
     }
-    events.push_back(Value::array({
+    line_events.push_back(Value::array({
         Value::str("grid_line"),
         Value::array({Value::integer(y), Value::integer(0), std::move(cells)}),
     }));
     client->last_rows[(size_t)y] = cur_row;
+  }
+
+  for (const auto &nh : new_hls)
+  {
+    events.push_back(Value::array({
+        Value::str("hl_attr_define"),
+        Value::array({Value::uinteger(nh.first), hl_attrs_map(nh.second)}),
+    }));
+  }
+  for (auto &le : line_events)
+  {
+    events.push_back(std::move(le));
+  }
+
+  // Float overlay rects (ext_multigrid) so external GUIs can render shadows/layers.
+  if (client->ext_multigrid)
+  {
+    std::vector<FloatRectSnapshot> cur_floats;
+    cur_floats.reserve(u.float_overlays.size());
+    for (const auto &ov : u.float_overlays)
+    {
+      cur_floats.push_back({ov.handle, ov.x, ov.y, ov.w, ov.h, ov.surface});
+    }
+    if (resized || cur_floats != client->last_floats)
+    {
+      Value flist = Value::array();
+      for (const auto &f : cur_floats)
+      {
+        Value fm = Value::object();
+        fm.map_set("handle", Value::integer(f.handle));
+        fm.map_set("col", Value::integer(f.x));
+        fm.map_set("row", Value::integer(f.y));
+        fm.map_set("width", Value::integer(f.w));
+        fm.map_set("height", Value::integer(f.h));
+        fm.map_set("surface", Value::str(f.surface));
+        flist.arr.push_back(std::move(fm));
+      }
+      events.push_back(
+          Value::array({Value::str("win_float_pos"), Value::array({std::move(flist)})}));
+      client->last_floats = std::move(cur_floats);
+    }
   }
 
   int cx = 0, cy = 0;
@@ -1404,4 +2285,285 @@ void RpcServer::push_ui_redraw(Client *client, bool force_full)
       Value::array(std::move(events)),
   });
   send_value(client, notif);
+}
+
+// ---------------------------------------------------------------------------
+// RpcOutboundClient: async MessagePack-RPC client on Editor::event_loop_
+// ---------------------------------------------------------------------------
+
+struct RpcOutboundClient::Impl
+{
+  uv_stream_t *stream = nullptr;
+  uv_connect_t *connect_req = nullptr;
+  bool connected = false;
+  bool closed = false;
+  uint64_t next_id = 1;
+  std::vector<uint8_t> rx_buf;
+  std::vector<Value> queued_out;
+  std::unordered_map<uint64_t, RpcOutboundClient::ResponseCallback> pending;
+  RpcOutboundClient::NotificationCallback on_notification;
+};
+
+RpcOutboundClient::RpcOutboundClient(Editor &editor)
+    : editor_(editor), impl_(std::make_unique<Impl>())
+{
+}
+
+RpcOutboundClient::~RpcOutboundClient()
+{
+  close();
+}
+
+bool RpcOutboundClient::is_connected() const
+{
+  return impl_ && impl_->connected && !impl_->closed;
+}
+
+void RpcOutboundClient::set_notification_handler(NotificationCallback cb)
+{
+  if (impl_)
+  {
+    impl_->on_notification = std::move(cb);
+  }
+}
+
+bool RpcOutboundClient::connect(const std::string &address)
+{
+  if (!impl_ || impl_->closed || address.empty())
+    return false;
+  uv_loop_t *loop = editor_.event_loop_.raw_loop();
+  if (!loop)
+    return false;
+  address_ = address;
+
+  std::string host;
+  int port = 0;
+  if (parse_tcp_endpoint(address, host, port))
+  {
+    auto *tcp = new uv_tcp_t{};
+    if (uv_tcp_init(loop, tcp) != 0)
+    {
+      delete tcp;
+      return false;
+    }
+    struct sockaddr_in addr4{};
+    if (uv_ip4_addr(host.c_str(), port, &addr4) != 0)
+    {
+      uv_close(reinterpret_cast<uv_handle_t *>(tcp), on_close_free_handle);
+      return false;
+    }
+    tcp->data = this;
+    impl_->stream = reinterpret_cast<uv_stream_t *>(tcp);
+    impl_->connect_req = new uv_connect_t{};
+    impl_->connect_req->data = this;
+    const int rc = uv_tcp_connect(
+        impl_->connect_req,
+        tcp,
+        reinterpret_cast<const struct sockaddr *>(&addr4),
+        [](uv_connect_t *req, int status)
+        {
+          auto *self = static_cast<RpcOutboundClient *>(req->data);
+          delete req;
+          if (self && self->impl_)
+          {
+            self->impl_->connect_req = nullptr;
+            self->on_connected(status);
+          }
+        });
+    if (rc != 0)
+    {
+      delete impl_->connect_req;
+      impl_->connect_req = nullptr;
+      close();
+      return false;
+    }
+    return true;
+  }
+
+  auto *pipe = new uv_pipe_t{};
+  if (uv_pipe_init(loop, pipe, 0) != 0)
+  {
+    delete pipe;
+    return false;
+  }
+  pipe->data = this;
+  impl_->stream = reinterpret_cast<uv_stream_t *>(pipe);
+  impl_->connect_req = new uv_connect_t{};
+  impl_->connect_req->data = this;
+  uv_pipe_connect(
+      impl_->connect_req,
+      pipe,
+      address.c_str(),
+      [](uv_connect_t *req, int status)
+      {
+        auto *self = static_cast<RpcOutboundClient *>(req->data);
+        delete req;
+        if (self && self->impl_)
+        {
+          self->impl_->connect_req = nullptr;
+          self->on_connected(status);
+        }
+      });
+  return true;
+}
+
+void RpcOutboundClient::on_connected(int status)
+{
+  if (!impl_ || impl_->closed)
+    return;
+  if (status < 0)
+  {
+    close();
+    return;
+  }
+  impl_->connected = true;
+  uv_read_start(
+      impl_->stream,
+      alloc_read_buf,
+      [](uv_stream_t *s, ssize_t nread, const uv_buf_t *buf)
+      {
+        auto *self = static_cast<RpcOutboundClient *>(s->data);
+        if (nread > 0 && self && self->impl_ && !self->impl_->closed)
+        {
+          self->on_bytes(reinterpret_cast<const uint8_t *>(buf->base), static_cast<size_t>(nread));
+        }
+        delete[] buf->base;
+        if (nread < 0 && self)
+        {
+          self->close();
+        }
+      });
+  flush_queued();
+}
+
+void RpcOutboundClient::send_raw(const Value &value)
+{
+  if (!impl_ || impl_->closed || !impl_->stream)
+    return;
+  if (!impl_->connected)
+  {
+    impl_->queued_out.push_back(value);
+    return;
+  }
+  auto *wr = new WriteReq{};
+  jot_msgpack::encode(value, wr->data);
+  if (wr->data.empty())
+  {
+    delete wr;
+    return;
+  }
+  wr->buf = uv_buf_init(reinterpret_cast<char *>(wr->data.data()),
+                        static_cast<unsigned int>(wr->data.size()));
+  wr->req.data = wr;
+  if (uv_write(&wr->req, impl_->stream, &wr->buf, 1, on_write_done) != 0)
+  {
+    delete wr;
+  }
+}
+
+void RpcOutboundClient::flush_queued()
+{
+  if (!impl_ || !impl_->connected)
+    return;
+  auto q = std::move(impl_->queued_out);
+  impl_->queued_out.clear();
+  for (const auto &v : q)
+  {
+    send_raw(v);
+  }
+}
+
+bool RpcOutboundClient::request(const std::string &method,
+                                const std::vector<Value> &params,
+                                ResponseCallback cb)
+{
+  if (!impl_ || impl_->closed || !impl_->stream)
+    return false;
+  const uint64_t mid = impl_->next_id++;
+  impl_->pending[mid] = std::move(cb);
+  send_raw(Value::array(
+      {Value::uinteger(0), Value::uinteger(mid), Value::str(method), Value::array(params)}));
+  return true;
+}
+
+bool RpcOutboundClient::notify(const std::string &method, const std::vector<Value> &params)
+{
+  if (!impl_ || impl_->closed || !impl_->stream)
+    return false;
+  send_raw(Value::array({Value::uinteger(2), Value::str(method), Value::array(params)}));
+  return true;
+}
+
+void RpcOutboundClient::on_bytes(const uint8_t *data, size_t len)
+{
+  if (!impl_ || impl_->closed)
+    return;
+  impl_->rx_buf.insert(impl_->rx_buf.end(), data, data + len);
+  while (impl_ && !impl_->closed && !impl_->rx_buf.empty())
+  {
+    size_t consumed = 0;
+    Value frame;
+    const DecodeStatus st =
+        jot_msgpack::decode_one(impl_->rx_buf.data(), impl_->rx_buf.size(), consumed, frame);
+    if (st == DecodeStatus::Incomplete)
+      break;
+    if (st == DecodeStatus::Error)
+    {
+      close();
+      return;
+    }
+    impl_->rx_buf.erase(impl_->rx_buf.begin(), impl_->rx_buf.begin() + (ptrdiff_t)consumed);
+    if (!frame.is_array() || frame.arr.size() < 3)
+      continue;
+    const int64_t t = frame.arr[0].as_int(-1);
+    if (t == 1 && frame.arr.size() >= 4)
+    {
+      const uint64_t mid = frame.arr[1].as_uint(0);
+      auto it = impl_->pending.find(mid);
+      if (it != impl_->pending.end())
+      {
+        auto cb = std::move(it->second);
+        impl_->pending.erase(it);
+        if (cb)
+          cb(frame.arr[2], frame.arr[3]);
+      }
+    }
+    else if (t == 2 && impl_->on_notification)
+    {
+      const std::string method = frame.arr[1].as_str();
+      const std::vector<Value> params =
+          frame.arr[2].is_array() ? frame.arr[2].arr : std::vector<Value>{};
+      impl_->on_notification(method, params);
+    }
+  }
+}
+
+void RpcOutboundClient::close()
+{
+  if (!impl_ || impl_->closed)
+    return;
+  impl_->closed = true;
+  impl_->connected = false;
+  if (impl_->connect_req)
+  {
+    impl_->connect_req->data = nullptr;
+    impl_->connect_req = nullptr;
+  }
+  auto pending = std::move(impl_->pending);
+  impl_->pending.clear();
+  for (auto &kv : pending)
+  {
+    if (kv.second)
+      kv.second(Value::str("connection closed"), Value::nil());
+  }
+  if (impl_->stream)
+  {
+    uv_read_stop(impl_->stream);
+    impl_->stream->data = nullptr;
+    if (!uv_is_closing(reinterpret_cast<uv_handle_t *>(impl_->stream)))
+    {
+      uv_close(reinterpret_cast<uv_handle_t *>(impl_->stream), on_close_free_handle);
+    }
+    impl_->stream = nullptr;
+  }
 }

@@ -77,6 +77,7 @@ class Editor : private EditorState
   friend class RestClient;
   friend class SearchController;
   friend class RpcServer;
+  friend class RpcOutboundClient;
 
 private:
   // Zen focus mode's layout: sidebar, right dock, status line and tab strip off,

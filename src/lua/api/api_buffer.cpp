@@ -2,6 +2,7 @@
 // cursor/selection accessors, buffer vars, diagnostics, folds,
 // bookmarks, syntax tokens, and per-line text queries.
 #include "core/editor.h"
+#include "core/rpc_server.h"
 #include "core/host_api.h"
 #include "lua/api/api.h"
 #include "lua/api/api_internal.h"
@@ -336,6 +337,10 @@ void LuaAPI::on_buffer_change(const std::string &f, const std::string &)
     }
   }
   fire_autocmd("BufChange", f, index);
+  if (editor && editor->rpc_server && editor->rpc_server->active())
+  {
+    editor->rpc_server->notify_buf_changed(index);
+  }
   last_edit_ = LuaEditDelta{};
 }
 std::size_t LuaAPI::edit_snapshot_lines_for_test() const
