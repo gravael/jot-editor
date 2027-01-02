@@ -36,6 +36,13 @@ struct SurfaceState
   // visible row never shifts the grid under the pointer.
   int command_palette_scroll = 0;
   std::string command_palette_query;
+  int command_palette_cursor = 0;
+  // Active category tab (0=All, 1=File, 2=Edit, 3=Git, 4=LSP, 5=View, 6=Plugin).
+  int command_palette_tab = 0;
+  bool command_palette_arg_mode = false;
+  std::string command_palette_arg_cmd;
+  int command_palette_total_count = 0;
+  std::vector<int> command_palette_tab_counts;
   // Query text remembered when the palette closes with Esc, restored on the
   // next Ctrl+P open; cleared when the palette closes with an empty input.
   std::string command_palette_last_query;

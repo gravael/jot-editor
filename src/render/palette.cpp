@@ -1,11 +1,12 @@
-// Command palette rendering and its terminal-cursor placement.
+// Command palette layout, view emission, and terminal-cursor placement.
 //
-// The palette is Helix's command menu, bottom-anchored: the prompt row is the
-// last row of the screen (the statusline slot), the results grid sits directly
-// above it filled column by column, and the selected row's explanation box
-// floats over the space above the grid. build_command_palette_layout() is the
-// single source of that geometry, shared with the mouse hit-test and the Lua
-// view.
+// Compact, minimal centered modal:
+//   - Top border: title
+//   - Input row: `: <query>` + subtle `N/M` counter
+//   - Tab row: `All  File  Edit  Git  LSP  View  Plugin`
+//   - One single divider line
+//   - Clean single-column command list (`▸ label   description`)
+//   - Clean bottom border
 #include "core/editor.h"
 #include "lua/api/api.h"
 #include "ui/components.h"
@@ -17,56 +18,11 @@
 
 namespace
 {
-  // Content rows the explanation box reserves (description, aliases, args). The
-  // grid keeps this much headroom even when the selected row's box is shorter,
-  // so moving the selection never shifts the grid.
-  constexpr int kPaletteHelpRows = 4;
-  // The description wraps at this many cells (or the screen, on a narrow one).
-  constexpr int kPaletteHelpWrap = 76;
-  // A grid column never gets narrower than this, and a label is cut to the
-  // column minus one leading and one trailing cell.
-  constexpr int kPaletteMinCell = 12;
-
-  // Greedy wrap at cell boundaries: the widest prefix that fits, backed up to
-  // its last space, with a hard cut for a word wider than the line. Runs out of
-  // lines by ellipsizing the last one.
-  std::vector<std::string> wrap_cells(const std::string &text, int max_cells, int max_lines)
+  const std::vector<std::string> &palette_tab_names()
   {
-    std::vector<std::string> lines;
-    if (text.empty() || max_cells <= 0 || max_lines <= 0)
-    {
-      return lines;
-    }
-    std::string rest = text;
-    while (!rest.empty() && (int)lines.size() < max_lines)
-    {
-      if (ui_cell_count(rest) <= max_cells)
-      {
-        lines.push_back(rest);
-        return lines;
-      }
-      std::string head = ui_take_cells(rest, max_cells);
-      const size_t brk = head.find_last_of(' ');
-      if (brk == std::string::npos || brk == 0)
-      {
-        lines.push_back(head);
-        rest.erase(0, head.size());
-      }
-      else
-      {
-        lines.push_back(head.substr(0, brk));
-        rest.erase(0, brk + 1);
-      }
-      while (!rest.empty() && rest[0] == ' ')
-      {
-        rest.erase(0, 1);
-      }
-    }
-    if (!rest.empty() && !lines.empty())
-    {
-      lines.back() = ui_take_cells(lines.back(), std::max(1, max_cells - 1)) + "\u2026";
-    }
-    return lines;
+    static const std::vector<std::string> names = {
+        "All", "File", "Edit", "Git", "LSP", "View", "Plugin"};
+    return names;
   }
 } // namespace
 
@@ -77,116 +33,112 @@ CommandPaletteLayout Editor::build_command_palette_layout()
   {
     return layout;
   }
-  const int screen_w = std::max(1, ui->get_render_width());
-  const int screen_h = std::max(2, ui->get_height());
+  const int screen_w = std::max(20, ui->get_render_width());
+  const int screen_h = std::max(8, ui->get_height());
   layout.screen_w = screen_w;
   layout.screen_h = screen_h;
-  layout.x = 0;
-  layout.w = screen_w;
-  layout.prompt_y = screen_h - 1;
-  layout.result_count = (int)command_palette_results.size();
 
-  // The explanation box for the selected row: curated help when there is any,
-  // the one-line detail otherwise (so every command answers "what does this
-  // do"). The box is content-sized and caps its content rows.
-  std::vector<std::string> help_lines;
-  int help_for = -1;
-  if (layout.result_count > 0)
+  // Compact centered modal: uncluttered and fast to scan.
+  const int max_w = std::max(20, screen_w - 4);
+  const int target_w = std::clamp(screen_w * 64 / 100, std::min(max_w, 52), std::min(max_w, 78));
+  const int max_h = std::max(7, screen_h - 4);
+  const int target_h = std::clamp(screen_h * 56 / 100, std::min(max_h, 11), std::min(max_h, 17));
+
+  layout.w = std::min(target_w, max_w);
+  layout.h = std::min(target_h, max_h);
+  layout.x = std::max(0, (screen_w - layout.w) / 2);
+  layout.y = std::max(1, (screen_h - layout.h) / 4);
+  if (layout.y + layout.h > screen_h)
   {
-    const int sel = std::clamp(command_palette_selected, 0, layout.result_count - 1);
-    const CommandPaletteSuggestion &selected = command_palette_results[(size_t)sel];
-    const std::string &description = selected.help.empty() ? selected.detail : selected.help;
-    if (!description.empty() || !selected.aliases.empty() || !selected.args.empty())
+    layout.y = std::max(0, screen_h - layout.h);
+  }
+
+  const int inner_x = layout.x + 1;
+  const int inner_w = std::max(1, layout.w - 2);
+  const int inner_h = std::max(1, layout.h - 2);
+
+  // Interior vertical layout (minimal chrome):
+  //   0: input row (` : <query>`)
+  //   1: category tab strip (omitted only if inner_h < 5)
+  //   2: single separator line
+  //   3..end: clean single-column command list
+  layout.prompt_y = layout.y + 1;
+  layout.input_x = inner_x + 2; // after " :"
+  layout.footer_y = layout.y + layout.h - 1;
+  layout.detail_y = -1;
+
+  const bool show_tabs = (inner_h >= 5);
+  int cur_y = layout.prompt_y + 1;
+  if (show_tabs)
+  {
+    layout.tab_y = cur_y;
+    cur_y += 2; // tab row + single divider below it
+  }
+  else
+  {
+    layout.tab_y = -1;
+    cur_y += 1; // single divider below input
+  }
+
+  const int bottom_inner = layout.y + layout.h - 2;
+  layout.grid_x = inner_x;
+  layout.grid_y = cur_y;
+  layout.grid_cols = 1;
+  layout.grid_col_w = inner_w;
+  layout.result_count = static_cast<int>(command_palette_results.size());
+  layout.rows_per_col = layout.result_count;
+  layout.grid_rows = std::max(1, bottom_inner - layout.grid_y + 1);
+
+  layout.active_tab = command_palette_tab;
+  layout.arg_mode = command_palette_arg_mode;
+  layout.arg_cmd = command_palette_arg_cmd;
+  layout.total_count = command_palette_total_count;
+  layout.tab_names = palette_tab_names();
+  layout.tab_counts = command_palette_tab_counts;
+  if (layout.tab_counts.size() < layout.tab_names.size())
+  {
+    layout.tab_counts.resize(layout.tab_names.size(), 0);
+  }
+  layout.tab_spans.clear();
+  if (show_tabs && !layout.arg_mode)
+  {
+    int tx = inner_x + 1;
+    for (size_t i = 0; i < layout.tab_names.size(); i++)
     {
-      help_for = sel;
-      const int extra = (selected.aliases.empty() ? 0 : 1) + (selected.args.empty() ? 0 : 1);
-      const int desc_rows = std::max(1, kPaletteHelpRows - extra);
-      const int wrap_w = std::max(12, std::min(kPaletteHelpWrap, screen_w - 6));
-      const std::vector<std::string> desc = wrap_cells(description, wrap_w, desc_rows);
-      help_lines.insert(help_lines.end(), desc.begin(), desc.end());
-      if (!selected.aliases.empty())
+      const std::string pill = " " + layout.tab_names[i] + " ";
+      const int pw = ui_cell_count(pill);
+      if (tx + pw > inner_x + inner_w)
       {
-        help_lines.push_back("Aliases: " + selected.aliases);
+        break;
       }
-      if (!selected.args.empty())
-      {
-        help_lines.push_back("Args: " + selected.args);
-      }
+      layout.tab_spans.push_back({tx, tx + pw});
+      tx += pw + 1;
     }
   }
 
-  // The grid: uniform columns as wide as the widest label needs, filled column
-  // by column. Long labels (a path) widen the column until one fills the row.
-  int max_label = 1;
-  for (const auto &result : command_palette_results)
-  {
-    max_label = std::max(max_label, ui_cell_count(result.label));
-  }
-  layout.grid_col_w = std::clamp(max_label + 2, kPaletteMinCell, screen_w);
-  layout.grid_cols = std::max(1, screen_w / layout.grid_col_w);
-  layout.rows_per_col = layout.result_count == 0
-                            ? 0
-                            : (layout.result_count + layout.grid_cols - 1) / layout.grid_cols;
-
-  // The grid keeps the help box's headroom while results are up, so switching
-  // rows never resizes it; the window scrolls instead.
-  const int help_reserve = help_for >= 0 ? kPaletteHelpRows : 0;
-  const int max_grid_rows = std::max(1, layout.prompt_y - help_reserve);
-  layout.grid_rows = layout.result_count == 0 ? 0 : std::min(layout.rows_per_col, max_grid_rows);
-  layout.grid_x = 0;
-  layout.grid_y = layout.prompt_y - std::max(1, layout.grid_rows);
-
-  // Follow window: only move when the selected row leaves it, so a visible row
-  // never shifts under the pointer.
-  if (layout.grid_rows > 0 && layout.rows_per_col > 0)
+  // Follow-window scroll for the single-column list.
+  if (layout.result_count > 0 && layout.grid_rows > 0)
   {
     const int sel = std::clamp(command_palette_selected, 0, layout.result_count - 1);
-    const int sel_row = sel % layout.rows_per_col;
-    int first = std::clamp(command_palette_scroll, 0, std::max(0, layout.rows_per_col - 1));
-    if (sel_row < first)
+    int first = std::clamp(command_palette_scroll, 0, std::max(0, layout.result_count - 1));
+    if (sel < first)
     {
-      first = sel_row;
+      first = sel;
     }
-    else if (sel_row >= first + layout.grid_rows)
+    else if (sel >= first + layout.grid_rows)
     {
-      first = sel_row - layout.grid_rows + 1;
+      first = sel - layout.grid_rows + 1;
     }
-    first = std::clamp(first, 0, std::max(0, layout.rows_per_col - layout.grid_rows));
+    first = std::clamp(first, 0, std::max(0, layout.result_count - layout.grid_rows));
     command_palette_scroll = first;
     layout.grid_first_row = first;
   }
-
-  // The box sits directly on the grid's top, rising as far as the text needs.
-  // On a screen too short for it, the tail rows go first (aliases, args).
-  if (help_for >= 0)
+  else
   {
-    if (layout.grid_y < 2 + (int)help_lines.size())
-    {
-      const int keep = std::max(0, layout.grid_y - 2);
-      help_lines.resize(std::min((size_t)keep, help_lines.size()));
-      if (help_lines.empty())
-      {
-        help_for = -1;
-      }
-    }
-    if (help_for >= 0)
-    {
-      int max_line = 1;
-      for (const std::string &line : help_lines)
-      {
-        max_line = std::max(max_line, ui_cell_count(line));
-      }
-      layout.help_w = std::min(screen_w, std::max(kPaletteMinCell, max_line + 4));
-      layout.help_h = (int)help_lines.size() + 2;
-      layout.help_x = 0;
-      layout.help_y = std::max(0, layout.grid_y - layout.help_h);
-      layout.help_for = help_for;
-      layout.help_lines = std::move(help_lines);
-    }
+    command_palette_scroll = 0;
+    layout.grid_first_row = 0;
   }
 
-  layout.y = layout.help_for >= 0 ? layout.help_y : layout.grid_y;
-  layout.h = layout.prompt_y - layout.y + 1;
   return layout;
 }
 
@@ -200,7 +152,16 @@ void Editor::render_command_palette()
   const CommandPaletteLayout layout = build_command_palette_layout();
   PaletteView view;
   view.query = command_palette_query;
+  view.cursor =
+      std::clamp(command_palette_cursor, 0, static_cast<int>(command_palette_query.size()));
   view.selected = command_palette_selected;
+  view.active_tab = layout.active_tab;
+  view.arg_mode = layout.arg_mode;
+  view.tab_cycling = command_palette_theme_mode;
+  view.arg_cmd = layout.arg_cmd;
+  view.total_count = layout.total_count;
+  view.tab_names = layout.tab_names;
+  view.tab_counts = layout.tab_counts;
   view.x = layout.x;
   view.y = layout.y;
   view.w = layout.w;
@@ -208,6 +169,10 @@ void Editor::render_command_palette()
   view.screen_w = layout.screen_w;
   view.screen_h = layout.screen_h;
   view.prompt_y = layout.prompt_y;
+  view.input_x = layout.input_x;
+  view.tab_y = layout.tab_y;
+  view.detail_y = layout.detail_y;
+  view.footer_y = layout.footer_y;
   view.grid_x = layout.grid_x;
   view.grid_y = layout.grid_y;
   view.grid_cols = layout.grid_cols;
@@ -215,15 +180,7 @@ void Editor::render_command_palette()
   view.grid_rows = layout.grid_rows;
   view.grid_first_row = layout.grid_first_row;
   view.rows_per_col = layout.rows_per_col;
-  view.help_x = layout.help_x;
-  view.help_y = layout.help_y;
-  view.help_w = layout.help_w;
-  view.help_h = layout.help_h;
-  view.help_for = layout.help_for;
-  view.help_lines = layout.help_lines;
-  view.help_fg = theme.fg_command;
-  view.help_bg = theme.bg_command;
-  view.help_border_fg = theme.fg_panel_border;
+  view.help_for = -1;
   view.results.reserve(command_palette_results.size());
   for (const auto &r : command_palette_results)
   {
@@ -247,14 +204,16 @@ void Editor::place_command_palette_cursor()
     return;
   }
   const CommandPaletteLayout layout = build_command_palette_layout();
-  // Mirrors render_command_palette: the prompt row is the last row of the
-  // region, and the query is drawn with a leading ":" one cell in (the Lua
-  // float is borderless and draws its body from the panel's first column).
-  std::string query = command_palette_query;
-  if (query.empty() || query[0] != ':')
+  std::string display = command_palette_query;
+  int cursor_off =
+      std::clamp(command_palette_cursor, 0, static_cast<int>(command_palette_query.size()));
+  if (!display.empty() && display[0] == ':')
   {
-    query = ":" + query;
+    display.erase(0, 1);
+    cursor_off = std::max(0, cursor_off - 1);
   }
-  const std::string drawn = ui_truncate_cells(query, std::max(0, layout.w - 3));
-  ui->set_cursor(layout.x + ui_cell_count(drawn), layout.prompt_y);
+  const int max_input = std::max(1, (layout.x + layout.w - 2) - layout.input_x);
+  const std::string before =
+      ui_truncate_cells(display.substr(0, static_cast<size_t>(cursor_off)), max_input);
+  ui->set_cursor(layout.input_x + ui_cell_count(before), layout.prompt_y);
 }

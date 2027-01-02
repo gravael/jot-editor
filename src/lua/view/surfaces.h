@@ -48,19 +48,29 @@ struct PaletteItemView
 struct PaletteView
 {
   std::string query;
+  int cursor = 0;
   int selected = 0;
+  int active_tab = 0;
+  bool arg_mode = false;
+  bool tab_cycling = false;
+  std::string arg_cmd;
+  int total_count = 0;
+  std::vector<std::string> tab_names;
+  std::vector<int> tab_counts;
   std::vector<PaletteItemView> results;
   int x = 0, y = 0, w = 0, h = 0;
   int screen_w = 0, screen_h = 0;
   int prompt_y = 0;
+  int input_x = 0;
+  int tab_y = -1;
+  int detail_y = -1;
+  int footer_y = -1;
   int grid_x = 0, grid_y = 0;
   int grid_cols = 1, grid_col_w = 1;
   int grid_rows = 0, grid_first_row = 0, rows_per_col = 0;
   int help_x = 0, help_y = 0, help_w = 0, help_h = 0;
   int help_for = -1;
   std::vector<std::string> help_lines;
-  // The explanation box's ink, so the Lua kit's frame matches the native one
-  // instead of guessing a float theme slot for it.
   int help_fg = -1, help_bg = -1, help_border_fg = -1;
 };
 

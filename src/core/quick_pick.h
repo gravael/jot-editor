@@ -30,22 +30,32 @@ struct CommandPaletteSuggestion
 struct CommandPaletteLayout
 {
   int screen_w = 0, screen_h = 0;
-  // The whole painted region, from the help box's top (or the grid's when
-  // there is none) through the prompt row.
+  // Outer modal frame (including 1-cell top/bottom/left/right border).
   int x = 0, y = 0, w = 0, h = 0;
   int prompt_y = 0;
+  int input_x = 0;
+  int tab_y = -1;
+  int detail_y = -1;
+  int footer_y = -1;
   int grid_x = 0, grid_y = 0;
   int grid_cols = 1;
   int grid_col_w = 1;
-  int grid_rows = 0;      // grid rows on screen
-  int grid_first_row = 0; // first visible row (the scroll window)
-  int rows_per_col = 0;   // items in a full column: ceil(count / cols)
+  int grid_rows = 0;      // visible result rows
+  int grid_first_row = 0; // first visible row (scroll window)
+  int rows_per_col = 0;   // total results in single-column list
   int result_count = 0;
-  // The explanation box. help_for is -1 when the selected row has no help,
-  // and the box rect is empty then.
+  int active_tab = 0;
+  bool arg_mode = false;
+  std::string arg_cmd;
+  int total_count = 0;
+  std::vector<std::string> tab_names;
+  std::vector<int> tab_counts;
+  // Screen-column [start, end) hitboxes for each tab on row `tab_y`.
+  std::vector<std::pair<int, int>> tab_spans;
+  // Integrated help/detail lines for the selected row.
   int help_x = 0, help_y = 0, help_w = 0, help_h = 0;
   int help_for = -1;
-  std::vector<std::string> help_lines; // wrapped, without the border rows
+  std::vector<std::string> help_lines;
 };
 
 enum QuickPickKind

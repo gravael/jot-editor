@@ -530,6 +530,24 @@ namespace
     return s;
   }
 
+  int palette_tab_for_category(const std::string &cat)
+  {
+    if (cat == "File" || cat == "Workspace" || cat == "Session" || cat == "Path" || cat == "Buffer")
+      return 1;
+    if (cat == "Edit" || cat == "Search" || cat == "Line")
+      return 2;
+    if (cat == "Git")
+      return 3;
+    if (cat == "LSP" || cat == "Debug" || cat == "Debugger" || cat == "TreeSitter")
+      return 4;
+    if (cat == "View" || cat == "Theme" || cat == "Appearance" || cat == "Terminal"
+        || cat == "Command" || cat == "Help" || cat == "UI" || cat == "Settings")
+      return 5;
+    if (cat == "Plugin" || cat == "Plugin Panel")
+      return 6;
+    return 5;
+  }
+
 } // namespace
 
 void Editor::refresh_command_palette()
@@ -635,8 +653,13 @@ void Editor::refresh_command_palette()
   std::getline(iss, arg);
   arg = trim_copy(arg);
 
-  if (cmd.empty()
-      || (trimmed.find(' ') == std::string::npos && !(seed.size() > 0 && seed.back() == ' ')))
+  const bool in_cmd_mode =
+      cmd.empty()
+      || (trimmed.find(' ') == std::string::npos && !(seed.size() > 0 && seed.back() == ' '));
+  command_palette_arg_mode = !in_cmd_mode;
+  command_palette_arg_cmd = in_cmd_mode ? std::string() : cmd;
+
+  if (in_cmd_mode)
   {
     std::string needle = trim_copy(strip_leading_colon(seed));
     for (const auto &c : ex_commands())
@@ -661,6 +684,10 @@ void Editor::refresh_command_palette()
     {
       for (const auto &command : lua_api->commands())
       {
+        if (command.buffer >= 0 && command.buffer != current_buffer)
+        {
+          continue;
+        }
         int score = fuzzy_score(command.name, needle);
         if (needle.empty() || score >= 0)
         {
@@ -973,11 +1000,40 @@ void Editor::refresh_command_palette()
     {
       unique.push_back(std::move(result));
     }
-    if (unique.size() >= 128)
+    if (unique.size() >= 256)
     {
       break;
     }
   }
+
+  command_palette_total_count = static_cast<int>(unique.size());
+  command_palette_tab_counts.assign(7, 0);
+  command_palette_tab_counts[0] = command_palette_total_count;
+  if (!command_palette_arg_mode)
+  {
+    for (const auto &r : unique)
+    {
+      const int tab = palette_tab_for_category(r.category);
+      if (tab >= 1 && tab < 7)
+      {
+        command_palette_tab_counts[(size_t)tab]++;
+      }
+    }
+    if (command_palette_tab > 0 && command_palette_tab < 7)
+    {
+      std::vector<CommandPaletteSuggestion> filtered;
+      filtered.reserve(unique.size());
+      for (auto &r : unique)
+      {
+        if (palette_tab_for_category(r.category) == command_palette_tab)
+        {
+          filtered.push_back(std::move(r));
+        }
+      }
+      unique = std::move(filtered);
+    }
+  }
+
   command_palette_results = std::move(unique);
   if (command_palette_selected >= (int)command_palette_results.size())
   {

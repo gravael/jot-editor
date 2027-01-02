@@ -257,19 +257,21 @@ namespace
           else if (lower == "down")
             code = 1009;
           else if (lower == "left")
-            code = 1010;
-          else if (lower == "right")
             code = 1011;
+          else if (lower == "right")
+            code = 1010;
           else if (lower == "home")
             code = 1012;
           else if (lower == "end")
             code = 1013;
-          else if (lower == "pageup" || lower == "pgup")
-            code = 1014;
-          else if (lower == "pagedown" || lower == "pgdn")
-            code = 1015;
           else if (lower == "del" || lower == "delete")
+            code = 1014;
+          else if (lower == "pageup" || lower == "pgup")
+            code = 1015;
+          else if (lower == "pagedown" || lower == "pgdn")
             code = 1016;
+          else if (lower == "s-tab" || lower == "backtab")
+            code = 1017;
           else if (tok.size() == 1)
           {
             unsigned char c = static_cast<unsigned char>(tok[0]);

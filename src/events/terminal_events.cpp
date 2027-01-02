@@ -371,8 +371,10 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
     ch = ch + 96;
   }
 
-  // Global dock toggles stay active even while the integrated terminal owns focus.
-  if (is_ctrl && (ch == 'b' || ch == 'B' || original_ch == 'b' || original_ch == 'B'))
+  // Global dock toggles stay active even while the integrated terminal owns
+  // focus, but yield to the command palette so Ctrl+J/Ctrl+B navigate it.
+  if (!show_command_palette && is_ctrl
+      && (ch == 'b' || ch == 'B' || original_ch == 'b' || original_ch == 'B'))
   {
     if (is_alt || is_shift || ch == 'B' || original_ch == 'B')
     {
@@ -385,7 +387,7 @@ void Editor::handle_terminal_key_event(const KeyEvent &key)
     needs_redraw = true;
     return;
   }
-  if (is_ctrl && !is_alt && !is_shift
+  if (!show_command_palette && is_ctrl && !is_alt && !is_shift
       && (ch == 'j' || ch == 'J' || original_ch == 'j' || original_ch == 'J'))
   {
     toggle_bottom_panel();

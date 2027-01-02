@@ -15,10 +15,13 @@ void Editor::toggle_command_palette()
     // what was in the box for the next open.
     command_palette_last_query = command_palette_query;
     command_palette_query.clear();
+    command_palette_cursor = 0;
     command_palette_results.clear();
     command_palette_theme_mode = false;
     command_palette_theme_original.clear();
     command_palette_selected = 0;
+    command_palette_scroll = 0;
+    command_palette_tab = 0;
     needs_redraw = true;
   }
 }
@@ -27,8 +30,11 @@ void Editor::open_command_palette(const std::string &query)
 {
   show_command_palette = true;
   command_palette_query = query;
+  command_palette_cursor = static_cast<int>(command_palette_query.size());
   command_palette_results.clear();
   command_palette_selected = 0;
+  command_palette_scroll = 0;
+  command_palette_tab = 0;
   command_palette_theme_mode = false;
   command_palette_theme_original.clear();
   refresh_command_palette();
@@ -39,8 +45,11 @@ void Editor::open_theme_chooser()
 {
   show_command_palette = true;
   command_palette_query = "theme ";
+  command_palette_cursor = static_cast<int>(command_palette_query.size());
   command_palette_results.clear();
   command_palette_selected = 0;
+  command_palette_scroll = 0;
+  command_palette_tab = 0;
   command_palette_theme_mode = false;
   command_palette_theme_original.clear();
   refresh_command_palette();

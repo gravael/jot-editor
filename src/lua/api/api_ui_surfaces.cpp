@@ -1239,7 +1239,13 @@ bool LuaAPI::emit_command_palette(const PaletteView &view)
                      [&](lua_State *L, int t)
                      {
                        lua_set_str_field(L, t, "query", view.query);
+                       lua_set_int_field(L, t, "cursor", view.cursor);
                        lua_set_int_field(L, t, "selected", view.selected);
+                       lua_set_int_field(L, t, "active_tab", view.active_tab);
+                       lua_set_bool_field(L, t, "arg_mode", view.arg_mode);
+                       lua_set_bool_field(L, t, "tab_cycling", view.tab_cycling);
+                       lua_set_str_field(L, t, "arg_cmd", view.arg_cmd);
+                       lua_set_int_field(L, t, "total_count", view.total_count);
                        lua_set_int_field(L, t, "x", view.x);
                        lua_set_int_field(L, t, "y", view.y);
                        lua_set_int_field(L, t, "w", view.w);
@@ -1247,6 +1253,10 @@ bool LuaAPI::emit_command_palette(const PaletteView &view)
                        lua_set_int_field(L, t, "screen_w", view.screen_w);
                        lua_set_int_field(L, t, "screen_h", view.screen_h);
                        lua_set_int_field(L, t, "prompt_y", view.prompt_y);
+                       lua_set_int_field(L, t, "input_x", view.input_x);
+                       lua_set_int_field(L, t, "tab_y", view.tab_y);
+                       lua_set_int_field(L, t, "detail_y", view.detail_y);
+                       lua_set_int_field(L, t, "footer_y", view.footer_y);
                        lua_set_int_field(L, t, "grid_x", view.grid_x);
                        lua_set_int_field(L, t, "grid_y", view.grid_y);
                        lua_set_int_field(L, t, "grid_cols", view.grid_cols);
@@ -1262,6 +1272,20 @@ bool LuaAPI::emit_command_palette(const PaletteView &view)
                        lua_set_int_field(L, t, "help_fg", view.help_fg);
                        lua_set_int_field(L, t, "help_bg", view.help_bg);
                        lua_set_int_field(L, t, "help_border_fg", view.help_border_fg);
+                       lua_newtable(L);
+                       for (size_t i = 0; i < view.tab_names.size(); i++)
+                       {
+                         lua_pushstring(L, view.tab_names[i].c_str());
+                         lua_rawseti(L, -2, (lua_Integer)i + 1);
+                       }
+                       lua_setfield(L, t, "tab_names");
+                       lua_newtable(L);
+                       for (size_t i = 0; i < view.tab_counts.size(); i++)
+                       {
+                         lua_pushinteger(L, view.tab_counts[i]);
+                         lua_rawseti(L, -2, (lua_Integer)i + 1);
+                       }
+                       lua_setfield(L, t, "tab_counts");
                        lua_newtable(L);
                        for (size_t i = 0; i < view.help_lines.size(); i++)
                        {
