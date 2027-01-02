@@ -607,6 +607,237 @@ long long LuaAPI::process_memory_bytes()
   return resident;
 }
 
+void LuaAPI::push_process_stats(lua_State *L)
+{
+  lua_newtable(L);
+
+  long long rss_bytes = -1;
+  long long vsize_bytes = -1;
+  double cpu_user_ms = -1.0;
+  double cpu_sys_ms = -1.0;
+  int threads = -1;
+  int open_fds = -1;
+  long long pid = -1;
+
+#ifdef _WIN32
+  pid = static_cast<long long>(GetCurrentProcessId());
+  PROCESS_MEMORY_COUNTERS counters{};
+  if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+  {
+    rss_bytes = static_cast<long long>(counters.WorkingSetSize);
+    vsize_bytes = static_cast<long long>(counters.PagefileUsage);
+  }
+  FILETIME create_t{}, exit_t{}, kernel_t{}, user_t{};
+  if (GetProcessTimes(GetCurrentProcess(), &create_t, &exit_t, &kernel_t, &user_t))
+  {
+    auto ft_to_ms = [](const FILETIME &ft) -> double
+    {
+      ULARGE_INTEGER u{};
+      u.LowPart = ft.dwLowDateTime;
+      u.HighPart = ft.dwHighDateTime;
+      return static_cast<double>(u.QuadPart) / 10000.0;
+    };
+    cpu_sys_ms = ft_to_ms(kernel_t);
+    cpu_user_ms = ft_to_ms(user_t);
+  }
+#else
+  pid = static_cast<long long>(getpid());
+  {
+    std::ifstream statm("/proc/self/statm");
+    if (statm)
+    {
+      long long total_pages = 0;
+      long long resident_pages = 0;
+      statm >> total_pages >> resident_pages;
+      const long page_size = sysconf(_SC_PAGESIZE);
+      if (page_size > 0)
+      {
+        if (resident_pages > 0)
+        {
+          rss_bytes = resident_pages * static_cast<long long>(page_size);
+        }
+        if (total_pages > 0)
+        {
+          vsize_bytes = total_pages * static_cast<long long>(page_size);
+        }
+      }
+    }
+  }
+  struct rusage usage{};
+  if (getrusage(RUSAGE_SELF, &usage) == 0)
+  {
+    cpu_user_ms =
+        static_cast<double>(usage.ru_utime.tv_sec) * 1000.0
+        + static_cast<double>(usage.ru_utime.tv_usec) / 1000.0;
+    cpu_sys_ms =
+        static_cast<double>(usage.ru_stime.tv_sec) * 1000.0
+        + static_cast<double>(usage.ru_stime.tv_usec) / 1000.0;
+    if (rss_bytes < 0 && usage.ru_maxrss > 0)
+    {
+      rss_bytes = static_cast<long long>(usage.ru_maxrss) * 1024;
+    }
+  }
+  {
+    std::ifstream status("/proc/self/status");
+    std::string line;
+    while (status && std::getline(status, line))
+    {
+      if (line.rfind("Threads:", 0) == 0)
+      {
+        const char *p = line.c_str() + 8;
+        while (*p == ' ' || *p == '\t')
+        {
+          p++;
+        }
+        const int parsed = std::atoi(p);
+        if (parsed > 0)
+        {
+          threads = parsed;
+        }
+        break;
+      }
+    }
+  }
+  {
+    std::error_code ec;
+    int fd_count = 0;
+    for (const auto &entry : fs::directory_iterator("/proc/self/fd", ec))
+    {
+      (void)entry;
+      fd_count++;
+    }
+    if (!ec)
+    {
+      open_fds = fd_count;
+    }
+  }
+#endif
+
+  if (rss_bytes >= 0)
+  {
+    cached_process_memory_bytes_ = rss_bytes;
+    last_process_memory_read_ = std::chrono::steady_clock::now();
+    lua_pushinteger(L, rss_bytes);
+    lua_setfield(L, -2, "rss_bytes");
+  }
+  if (vsize_bytes >= 0)
+  {
+    lua_pushinteger(L, vsize_bytes);
+    lua_setfield(L, -2, "vsize_bytes");
+  }
+  if (pid >= 0)
+  {
+    lua_pushinteger(L, pid);
+    lua_setfield(L, -2, "pid");
+  }
+  if (cpu_user_ms >= 0.0)
+  {
+    lua_pushnumber(L, cpu_user_ms);
+    lua_setfield(L, -2, "cpu_user_ms");
+  }
+  if (cpu_sys_ms >= 0.0)
+  {
+    lua_pushnumber(L, cpu_sys_ms);
+    lua_setfield(L, -2, "cpu_sys_ms");
+  }
+  if (threads > 0)
+  {
+    lua_pushinteger(L, threads);
+    lua_setfield(L, -2, "threads");
+  }
+  if (open_fds >= 0)
+  {
+    lua_pushinteger(L, open_fds);
+    lua_setfield(L, -2, "open_fds");
+  }
+
+  if (editor)
+  {
+    const auto &fp = editor->frame_perf;
+    const auto now = std::chrono::steady_clock::now();
+    const long long uptime_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - fp.started_at).count();
+    lua_pushinteger(L, uptime_ms >= 0 ? uptime_ms : 0);
+    lua_setfield(L, -2, "uptime_ms");
+    lua_pushinteger(L, static_cast<lua_Integer>(fp.total_frames));
+    lua_setfield(L, -2, "frame_count");
+    lua_pushnumber(L, static_cast<double>(fp.last_frame_us) / 1000.0);
+    lua_setfield(L, -2, "frame_last_ms");
+
+    double avg_ms = 0.0;
+    double p95_ms = 0.0;
+    double max_ms = 0.0;
+    if (fp.frame_samples > 0)
+    {
+      uint32_t sorted[FramePerfTracker::kHistory];
+      uint64_t sum = 0;
+      uint32_t mx = 0;
+      for (size_t i = 0; i < fp.frame_samples; i++)
+      {
+        const uint32_t v = fp.frame_us[i];
+        sorted[i] = v;
+        sum += v;
+        if (v > mx)
+        {
+          mx = v;
+        }
+      }
+      std::sort(sorted, sorted + fp.frame_samples);
+      const size_t p95_idx =
+          std::min(fp.frame_samples - 1, (fp.frame_samples * 95) / 100);
+      avg_ms = (static_cast<double>(sum) / static_cast<double>(fp.frame_samples)) / 1000.0;
+      p95_ms = static_cast<double>(sorted[p95_idx]) / 1000.0;
+      max_ms = static_cast<double>(mx) / 1000.0;
+    }
+    lua_pushnumber(L, avg_ms);
+    lua_setfield(L, -2, "frame_avg_ms");
+    lua_pushnumber(L, p95_ms);
+    lua_setfield(L, -2, "frame_p95_ms");
+    lua_pushnumber(L, max_ms);
+    lua_setfield(L, -2, "frame_max_ms");
+
+    // Decay stale FPS readout if no frame rendered for >1.5s.
+    const int64_t now_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+    double fps = fp.last_fps;
+    if (fp.fps_window_start_ms > 0 && now_ms - fp.fps_window_start_ms > 1500)
+    {
+      fps = (static_cast<double>(fp.fps_window_frames) * 1000.0)
+            / static_cast<double>(now_ms - fp.fps_window_start_ms);
+    }
+    lua_pushnumber(L, fps);
+    lua_setfield(L, -2, "fps");
+
+    lua_pushinteger(L, static_cast<lua_Integer>(editor->buffers.size()));
+    lua_setfield(L, -2, "buffers");
+    lua_pushinteger(L, static_cast<lua_Integer>(editor->panes.size()));
+    lua_setfield(L, -2, "panes");
+    const size_t term_count =
+        editor->integrated_terminals.size() + (editor->floating_terminal ? 1u : 0u);
+    lua_pushinteger(L, static_cast<lua_Integer>(term_count));
+    lua_setfield(L, -2, "terminals");
+    lua_pushinteger(L, static_cast<lua_Integer>(editor->lsp_clients.size()));
+    lua_setfield(L, -2, "lsp_clients");
+
+    int ts_trees = 0;
+#ifdef JOT_TREESITTER
+    for (const auto &b : editor->buffers)
+    {
+      if (b.ts_tree != nullptr)
+      {
+        ts_trees++;
+      }
+    }
+#endif
+    lua_pushinteger(L, ts_trees);
+    lua_setfield(L, -2, "ts_trees");
+    lua_pushinteger(L, static_cast<lua_Integer>(timer_entries_.size()));
+    lua_setfield(L, -2, "timers");
+    lua_pushinteger(L, static_cast<lua_Integer>(file_watch_refs_.size()));
+    lua_setfield(L, -2, "watches");
+  }
+}
+
 bool LuaAPI::load_ui_kit_runtime(lua_State *L)
 {
   const int top = lua_gettop(L);

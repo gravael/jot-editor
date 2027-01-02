@@ -237,6 +237,7 @@ namespace lua_bind
   int l_dbg_cycle_thread(lua_State *L);
   int l_dbg_cycle_frame(lua_State *L);
   int l_process_memory(lua_State *L);
+  int l_process_stats(lua_State *L);
   int l_theme_palette(lua_State *L);
   int l_clip_get(lua_State *L);
   int l_motion_word_next(lua_State *L);

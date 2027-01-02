@@ -131,6 +131,11 @@ namespace lua_bind
     }
     return 1;
   }
+  int l_process_stats(lua_State *L)
+  {
+    api(L).push_process_stats(L);
+    return 1;
+  }
   int l_motion_word_next(lua_State *L)
   {
     api(L).motion_from_lua(L, 0);

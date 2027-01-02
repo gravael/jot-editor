@@ -8,6 +8,7 @@
 #include "render/pane_edges.h"
 #include "ui/text.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
@@ -170,6 +171,8 @@ void Editor::render()
     return;
   }
 
+  const auto frame_start = std::chrono::steady_clock::now();
+
   ui->clear();
 #ifdef JOT_TREESITTER
   if (!show_home_menu && !telescope.is_active())
@@ -188,6 +191,36 @@ void Editor::render()
   if (show_home_menu)
     ui->hide_cursor();
   ui->render();
+
+  const auto frame_end = std::chrono::steady_clock::now();
+  const auto dt_us =
+      std::chrono::duration_cast<std::chrono::microseconds>(frame_end - frame_start).count();
+  const uint32_t clamped_us =
+      dt_us <= 0 ? 0u : (dt_us > 60000000 ? 60000000u : static_cast<uint32_t>(dt_us));
+  frame_perf.last_frame_us = clamped_us;
+  frame_perf.frame_us[frame_perf.frame_cursor] = clamped_us;
+  frame_perf.frame_cursor = (frame_perf.frame_cursor + 1) % FramePerfTracker::kHistory;
+  if (frame_perf.frame_samples < FramePerfTracker::kHistory)
+  {
+    frame_perf.frame_samples++;
+  }
+  frame_perf.total_frames++;
+  const int64_t now_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(frame_end.time_since_epoch()).count();
+  if (frame_perf.fps_window_start_ms == 0)
+  {
+    frame_perf.fps_window_start_ms = now_ms;
+  }
+  frame_perf.fps_window_frames++;
+  const int64_t window_ms = now_ms - frame_perf.fps_window_start_ms;
+  if (window_ms >= 500)
+  {
+    frame_perf.last_fps =
+        (static_cast<double>(frame_perf.fps_window_frames) * 1000.0) / static_cast<double>(window_ms);
+    frame_perf.fps_window_start_ms = now_ms;
+    frame_perf.fps_window_frames = 0;
+  }
+
   needs_redraw = frame_needs_repaint() || raw_wants_next_frame;
 }
 

@@ -578,6 +578,7 @@ bool LuaAPI::init()
   lua_setfield(L, -2, "pane");
   lua_newtable(L);
   field(L, "memory", l_process_memory);
+  field(L, "stats", l_process_stats);
   lua_setfield(L, -2, "process");
   lua_getglobal(L, "jot");
   lua_getfield(L, -1, "ui");
@@ -1158,6 +1159,8 @@ bool LuaAPI::init()
   jot_lua::load_bundled_lua_file(L, "features/num_step.lua", "NumStep");
   // Project script runner picker (features/pkg_scripts.lua).
   jot_lua::load_bundled_lua_file(L, "features/pkg_scripts.lua", "PkgScripts");
+  // Live btop/htop-inspired performance monitor (features/perf_monitor.lua).
+  jot_lua::load_bundled_lua_file(L, "features/perf_monitor.lua", "PerfMonitor");
   // Self-update (:update + silent startup check, features/update.lua). Loaded
   // last so user config can tune update.* settings before the module boots.
   jot_lua::load_bundled_lua_file(L, "features/update.lua", "Update");

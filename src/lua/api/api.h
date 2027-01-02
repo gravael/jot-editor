@@ -725,6 +725,8 @@ public:
   // Current resident memory of the editor process in bytes (jot.process
   // .memory), cached ~1 s. -1 when the platform could not be queried.
   long long process_memory_bytes();
+  // Live process, render-frame, and editor-subsystem telemetry (jot.process.stats).
+  void push_process_stats(lua_State *L);
   void lsp_set_enabled_from_lua(lua_State *L);
   void lsp_install_from_lua(lua_State *L);
   void lsp_remove_from_lua(lua_State *L);

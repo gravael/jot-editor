@@ -13,10 +13,27 @@
 #include "terminal/integrated.h"   // IntegratedTerminal
 #include "ui.h"                    // UI
 
+#include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
+
+// Rolling render timing ring buffer for jot.process.stats().
+struct FramePerfTracker
+{
+  static constexpr size_t kHistory = 64;
+  std::chrono::steady_clock::time_point started_at = std::chrono::steady_clock::now();
+  uint32_t frame_us[kHistory]{};
+  size_t frame_cursor = 0;
+  size_t frame_samples = 0;
+  uint64_t total_frames = 0;
+  uint32_t last_frame_us = 0;
+  int64_t fps_window_start_ms = 0;
+  uint32_t fps_window_frames = 0;
+  double last_fps = 0.0;
+};
 
 class DebuggerClient;
 class EditorHostAPI;
@@ -67,6 +84,8 @@ struct EngineState
 
   LuaAPI *lua_api;
   std::unique_ptr<EditorHostAPI> host_api;
+
+  FramePerfTracker frame_perf;
 };
 
 #endif
