@@ -78,6 +78,41 @@ std::uint64_t LuaAPI::decoration_set(int buffer_idx, lua_State *L, int opts_inde
   d.sign_fg = jot_lua::table_color(L, opts_index, "sign_fg");
   d.sign_hl = jot_lua::table_string(L, opts_index, "sign_hl", "");
   d.focused_only = jot_lua::table_bool(L, opts_index, "focused_only", false);
+  // Conceal accepts either boolean true/false or a replacement glyph string (e.g. "*").
+  lua_getfield(L, opts_index, "conceal");
+  if (lua_isboolean(L, -1))
+  {
+    d.conceal = lua_toboolean(L, -1) != 0;
+  }
+  else if (lua_isstring(L, -1))
+  {
+    d.conceal = true;
+    d.conceal_char = lua_tostring(L, -1);
+  }
+  lua_pop(L, 1);
+  const std::string cchar = jot_lua::table_string(L, opts_index, "conceal_char", "");
+  if (!cchar.empty())
+  {
+    d.conceal = true;
+    d.conceal_char = cchar;
+  }
+  d.virt_lines_above = jot_lua::table_bool(L, opts_index, "virt_lines_above", false);
+  lua_getfield(L, opts_index, "virt_lines");
+  if (lua_istable(L, -1))
+  {
+    const size_t vn = lua_rawlen(L, -1);
+    d.virt_lines.reserve(vn);
+    for (size_t i = 1; i <= vn; i++)
+    {
+      lua_rawgeti(L, -1, static_cast<int>(i));
+      if (lua_isstring(L, -1))
+      {
+        d.virt_lines.emplace_back(lua_tostring(L, -1));
+      }
+      lua_pop(L, 1);
+    }
+  }
+  lua_pop(L, 1);
   if (d.row < 0 || d.col < 0 || d.width < 0)
   {
     return 0;
@@ -230,6 +265,31 @@ void LuaAPI::decoration_list(int buffer_idx, lua_State *L)
     {
       lua_pushboolean(L, 1);
       lua_setfield(L, -2, "focused_only");
+    }
+    if (d.conceal)
+    {
+      lua_pushboolean(L, 1);
+      lua_setfield(L, -2, "conceal");
+      if (!d.conceal_char.empty())
+      {
+        lua_pushstring(L, d.conceal_char.c_str());
+        lua_setfield(L, -2, "conceal_char");
+      }
+    }
+    if (!d.virt_lines.empty())
+    {
+      lua_newtable(L);
+      for (size_t vi = 0; vi < d.virt_lines.size(); vi++)
+      {
+        lua_pushstring(L, d.virt_lines[vi].c_str());
+        lua_rawseti(L, -2, static_cast<int>(vi + 1));
+      }
+      lua_setfield(L, -2, "virt_lines");
+      if (d.virt_lines_above)
+      {
+        lua_pushboolean(L, 1);
+        lua_setfield(L, -2, "virt_lines_above");
+      }
     }
     lua_rawseti(L, -2, n++);
   }

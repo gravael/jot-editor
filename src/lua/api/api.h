@@ -18,6 +18,7 @@
 #include <vector>
 
 class PreviewServer;
+class RpcOutboundClient;
 namespace jot_msgpack
 {
 struct Value;
@@ -179,6 +180,10 @@ private:
   static bool is_rapid_autocmd(const std::string &event);
   // Native timers with Lua callbacks (jot.timer).
   std::unordered_map<uint64_t, LuaTimerEntry> timer_entries_;
+  // Outbound MessagePack-RPC clients created via jot.rpc.connect().
+  uint64_t next_outbound_rpc_id_ = 1;
+  std::unordered_map<uint64_t, std::unique_ptr<RpcOutboundClient>> outbound_rpc_clients_;
+  std::unordered_map<uint64_t, int> outbound_rpc_notif_refs_;
   // Active libuv file watchers owned by Lua (jot.file.watch): watch id -> Lua ref.
   std::unordered_map<int, int> file_watch_refs_;
   // Pending custom LSP requests (jot.lsp.request): JSON-RPC id -> Lua callback ref.
@@ -453,7 +458,7 @@ public:
   // `mode` is empty). Frees the stored callback refs. Used by features that
   // register a keymap only while some condition holds (e.g. the :update
   // Ctrl+U shortcut while updates are available).
-  void remove_keymap(const std::string &key, const std::string &mode = "");
+  void remove_keymap(const std::string &key, const std::string &mode = "", int buffer = -1);
   // Whether any keymap sequence ("Ctrl+T N") starts with the given chord
   // ("Ctrl+T") - i.e. pressing the chord should reveal the which-key helper.
   bool plugin_keymap_is_prefix(const std::string &chord, const std::string &mode);
@@ -524,7 +529,8 @@ public:
                        const std::string &callback,
                        const std::string &command,
                        const std::string &detail,
-                       const std::string &mode);
+                       const std::string &mode,
+                       int buffer = -1);
   // A hook for a native event name ("BufSave", "CursorMoved"), or for a name
   // the plugin fires itself with jot.autocmd.exec ("User ready"). `pattern`
   // filters it against the event's file and `once` drops it after its first
@@ -735,7 +741,16 @@ public:
   bool eval_msgpack(const std::string &code, jot_msgpack::Value &result, std::string &error);
   void push_rpc_address(lua_State *L);
   void push_rpc_clients(lua_State *L);
+  void push_rpc_channels(lua_State *L);
   void rpc_notify_from_lua(lua_State *L);
+  void rpc_publish_from_lua(lua_State *L);
+  void rpc_request_from_lua(lua_State *L);
+  void rpc_connect_from_lua(lua_State *L);
+  void rpc_client_request_from_lua(lua_State *L);
+  void rpc_client_notify_from_lua(lua_State *L);
+  void rpc_client_on_notif_from_lua(lua_State *L);
+  void rpc_client_close_from_lua(lua_State *L);
+  void rpc_client_connected_from_lua(lua_State *L);
   void lsp_set_enabled_from_lua(lua_State *L);
   void lsp_install_from_lua(lua_State *L);
   void lsp_remove_from_lua(lua_State *L);

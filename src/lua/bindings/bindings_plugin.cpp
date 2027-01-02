@@ -64,6 +64,29 @@ namespace lua_bind
     auto &a = api(L);
     const int nargs = lua_gettop(L);
 
+    auto resolve_buf_opt = [&](int opts_idx) -> int
+    {
+      if (lua_gettop(L) < opts_idx || !lua_istable(L, opts_idx))
+        return -1;
+      lua_getfield(L, opts_idx, "buffer");
+      int buf_idx = -1;
+      if (lua_isboolean(L, -1))
+      {
+        if (lua_toboolean(L, -1))
+          buf_idx = -2;
+      }
+      else if (lua_isnumber(L, -1))
+      {
+        const int v = static_cast<int>(lua_tointeger(L, -1));
+        if (v == 0)
+          buf_idx = -2;
+        else if (v >= 1)
+          buf_idx = v - 1;
+      }
+      lua_pop(L, 1);
+      return buf_idx;
+    };
+
     auto register_one = [&](const std::string &mode, const char *key, int action_idx, int desc_idx)
     {
       std::string cb;
@@ -79,7 +102,21 @@ namespace lua_bind
       {
         cmd = luaL_optstring(L, action_idx, "");
       }
-      a.register_keymap(key, cb, cmd, luaL_optstring(L, desc_idx, ""), mode);
+      std::string desc;
+      int buf_idx = -1;
+      if (lua_gettop(L) >= desc_idx && lua_istable(L, desc_idx))
+      {
+        lua_getfield(L, desc_idx, "desc");
+        if (lua_isstring(L, -1))
+          desc = lua_tostring(L, -1);
+        lua_pop(L, 1);
+        buf_idx = resolve_buf_opt(desc_idx);
+      }
+      else
+      {
+        desc = luaL_optstring(L, desc_idx, "");
+      }
+      a.register_keymap(key, cb, cmd, desc, mode, buf_idx);
     };
 
     // Mode-aware table form: jot.keymap.set({"n", "v"}, key, action [, desc])
@@ -145,7 +182,34 @@ namespace lua_bind
   }
   int l_keymap_remove(lua_State *L)
   {
-    api(L).remove_keymap(luaL_checkstring(L, 1), luaL_optstring(L, 2, ""));
+    auto &a = api(L);
+    const char *key = luaL_checkstring(L, 1);
+    std::string mode;
+    int buf_idx = -1;
+    if (lua_isstring(L, 2))
+    {
+      mode = lua_tostring(L, 2);
+    }
+    const int opts_idx = lua_istable(L, 2) ? 2 : (lua_istable(L, 3) ? 3 : 0);
+    if (opts_idx > 0)
+    {
+      lua_getfield(L, opts_idx, "buffer");
+      if (lua_isboolean(L, -1))
+      {
+        if (lua_toboolean(L, -1))
+          buf_idx = -2;
+      }
+      else if (lua_isnumber(L, -1))
+      {
+        const int v = static_cast<int>(lua_tointeger(L, -1));
+        if (v == 0)
+          buf_idx = -2;
+        else if (v >= 1)
+          buf_idx = v - 1;
+      }
+      lua_pop(L, 1);
+    }
+    a.remove_keymap(key, mode, buf_idx);
     return 0;
   }
   int l_status_register(lua_State *L)

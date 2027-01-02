@@ -7,6 +7,7 @@
 #include "core/rpc_server.h"
 #include "lua/api/api.h"
 #include "lua/api/api_internal.h"
+#include "lua/bindings/bindings_internal.h"
 
 extern "C"
 {
@@ -126,7 +127,16 @@ void LuaAPI::cleanup()
   {
     for (const auto &kv : pending_lsp_custom_)
       luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
+    for (const auto &kv : outbound_rpc_notif_refs_)
+      luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
   }
+  outbound_rpc_notif_refs_.clear();
+  for (auto &kv : outbound_rpc_clients_)
+  {
+    if (kv.second)
+      kv.second->close();
+  }
+  outbound_rpc_clients_.clear();
   pending_lsp_custom_.clear();
   lua_ui_handlers_.clear();
   bundled_ui_handlers_.clear();
@@ -184,7 +194,16 @@ void LuaAPI::clear_runtime_state()
   {
     for (const auto &kv : pending_lsp_custom_)
       luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
+    for (const auto &kv : outbound_rpc_notif_refs_)
+      luaL_unref(static_cast<lua_State *>(lua_state), LUA_REGISTRYINDEX, kv.second);
   }
+  outbound_rpc_notif_refs_.clear();
+  for (auto &kv : outbound_rpc_clients_)
+  {
+    if (kv.second)
+      kv.second->close();
+  }
+  outbound_rpc_clients_.clear();
   pending_lsp_custom_.clear();
 }
 bool LuaAPI::load_script_path(const std::string &module, const std::string &path)
@@ -927,6 +946,76 @@ namespace
       return Value::nil();
     }
   }
+
+  void msgpack_to_lua(lua_State *L, const jot_msgpack::Value &v, int depth)
+  {
+    using jot_msgpack::Type;
+    if (depth > 32)
+    {
+      lua_pushnil(L);
+      return;
+    }
+    switch (v.type)
+    {
+    case Type::Nil:
+      lua_pushnil(L);
+      break;
+    case Type::Bool:
+      lua_pushboolean(L, v.b ? 1 : 0);
+      break;
+    case Type::Int:
+      lua_pushinteger(L, static_cast<lua_Integer>(v.i));
+      break;
+    case Type::UInt:
+      lua_pushinteger(L, static_cast<lua_Integer>(v.u));
+      break;
+    case Type::Float:
+      lua_pushnumber(L, v.f);
+      break;
+    case Type::Str:
+      lua_pushlstring(L, v.s.data(), v.s.size());
+      break;
+    case Type::Bin:
+      lua_pushlstring(L, reinterpret_cast<const char *>(v.bin.data()), v.bin.size());
+      break;
+    case Type::Array:
+      lua_newtable(L);
+      for (size_t i = 0; i < v.arr.size(); i++)
+      {
+        msgpack_to_lua(L, v.arr[i], depth + 1);
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+      }
+      break;
+    case Type::Map:
+      lua_newtable(L);
+      for (const auto &kv : v.map)
+      {
+        msgpack_to_lua(L, kv.first, depth + 1);
+        msgpack_to_lua(L, kv.second, depth + 1);
+        lua_settable(L, -3);
+      }
+      break;
+    default:
+      lua_pushnil(L);
+      break;
+    }
+  }
+
+  std::vector<jot_msgpack::Value> lua_params_to_msgpack(lua_State *L, int idx)
+  {
+    std::vector<jot_msgpack::Value> out;
+    if (lua_gettop(L) < idx || !lua_istable(L, idx))
+      return out;
+    const size_t n = lua_rawlen(L, idx);
+    out.reserve(n);
+    for (size_t i = 1; i <= n; i++)
+    {
+      lua_rawgeti(L, idx, static_cast<int>(i));
+      out.push_back(lua_to_msgpack(L, -1, 0));
+      lua_pop(L, 1);
+    }
+    return out;
+  }
 } // namespace
 
 bool LuaAPI::eval_msgpack(const std::string &code, jot_msgpack::Value &result, std::string &error)
@@ -982,6 +1071,16 @@ void LuaAPI::push_rpc_clients(lua_State *L)
   lua_pushinteger(L, static_cast<lua_Integer>(n));
 }
 
+void LuaAPI::push_rpc_channels(lua_State *L)
+{
+  if (!editor || !editor->rpc_server || !editor->rpc_server->active())
+  {
+    lua_newtable(L);
+    return;
+  }
+  msgpack_to_lua(L, editor->rpc_server->list_channels_value(), 0);
+}
+
 void LuaAPI::rpc_notify_from_lua(lua_State *L)
 {
   if (!editor || !editor->rpc_server || !editor->rpc_server->active())
@@ -999,6 +1098,236 @@ void LuaAPI::rpc_notify_from_lua(lua_State *L)
   }
   editor->rpc_server->broadcast_notification(method, params);
   lua_pushboolean(L, 1);
+}
+
+void LuaAPI::rpc_publish_from_lua(lua_State *L)
+{
+  if (!editor || !editor->rpc_server || !editor->rpc_server->active())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const char *event = luaL_checkstring(L, 1);
+  const int n = lua_gettop(L);
+  std::vector<jot_msgpack::Value> params;
+  params.reserve(n > 1 ? static_cast<size_t>(n - 1) : 0);
+  for (int i = 2; i <= n; i++)
+  {
+    params.push_back(lua_to_msgpack(L, i, 0));
+  }
+  editor->rpc_server->publish_event(event, params);
+  lua_pushboolean(L, 1);
+}
+
+void LuaAPI::rpc_request_from_lua(lua_State *L)
+{
+  if (!editor || !editor->rpc_server || !editor->rpc_server->active())
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const uint64_t chan_id = static_cast<uint64_t>(luaL_checkinteger(L, 1));
+  const char *method = luaL_checkstring(L, 2);
+  const auto params = lua_params_to_msgpack(L, 3);
+  int cb_ref = LUA_NOREF;
+  if (lua_isfunction(L, 4))
+  {
+    lua_pushvalue(L, 4);
+    cb_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  }
+  const bool ok = editor->rpc_server->request_client(
+      chan_id,
+      method,
+      params,
+      [this, cb_ref](const jot_msgpack::Value &err, const jot_msgpack::Value &res)
+      {
+        if (cb_ref == LUA_NOREF || !lua_state)
+          return;
+        lua_State *S = static_cast<lua_State *>(lua_state);
+        const int top = lua_gettop(S);
+        lua_rawgeti(S, LUA_REGISTRYINDEX, cb_ref);
+        luaL_unref(S, LUA_REGISTRYINDEX, cb_ref);
+        msgpack_to_lua(S, err, 0);
+        msgpack_to_lua(S, res, 0);
+        protected_call(S, 2, 0, "jot.rpc.request callback error");
+        lua_settop(S, top);
+      });
+  if (!ok && cb_ref != LUA_NOREF)
+  {
+    luaL_unref(L, LUA_REGISTRYINDEX, cb_ref);
+  }
+  lua_pushboolean(L, ok ? 1 : 0);
+}
+
+void LuaAPI::rpc_connect_from_lua(lua_State *L)
+{
+  if (!editor)
+  {
+    lua_pushnil(L);
+    return;
+  }
+  const std::string addr = luaL_checkstring(L, 1);
+  auto client = std::make_unique<RpcOutboundClient>(*editor);
+  if (!client->connect(addr))
+  {
+    lua_pushnil(L);
+    return;
+  }
+  const uint64_t cid = next_outbound_rpc_id_++;
+  outbound_rpc_clients_.emplace(cid, std::move(client));
+
+  // Return a Lua handle table: { id, address, request, notify, on_notification, close, is_connected }.
+  lua_newtable(L);
+  lua_pushinteger(L, static_cast<lua_Integer>(cid));
+  lua_setfield(L, -2, "id");
+  lua_pushstring(L, addr.c_str());
+  lua_setfield(L, -2, "address");
+  lua_pushcfunction(L, lua_bind::l_rpc_client_request);
+  lua_setfield(L, -2, "request");
+  lua_pushcfunction(L, lua_bind::l_rpc_client_notify);
+  lua_setfield(L, -2, "notify");
+  lua_pushcfunction(L, lua_bind::l_rpc_client_on_notif);
+  lua_setfield(L, -2, "on_notification");
+  lua_pushcfunction(L, lua_bind::l_rpc_client_close);
+  lua_setfield(L, -2, "close");
+  lua_pushcfunction(L, lua_bind::l_rpc_client_connected);
+  lua_setfield(L, -2, "is_connected");
+}
+
+static uint64_t rpc_handle_id(lua_State *L, int idx)
+{
+  if (lua_istable(L, idx))
+  {
+    lua_getfield(L, idx, "id");
+    const uint64_t id = static_cast<uint64_t>(lua_tointeger(L, -1));
+    lua_pop(L, 1);
+    return id;
+  }
+  return static_cast<uint64_t>(luaL_checkinteger(L, idx));
+}
+
+void LuaAPI::rpc_client_request_from_lua(lua_State *L)
+{
+  const uint64_t cid = rpc_handle_id(L, 1);
+  auto it = outbound_rpc_clients_.find(cid);
+  if (it == outbound_rpc_clients_.end() || !it->second)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const char *method = luaL_checkstring(L, 2);
+  const auto params = lua_params_to_msgpack(L, 3);
+  int cb_ref = LUA_NOREF;
+  if (lua_isfunction(L, 4))
+  {
+    lua_pushvalue(L, 4);
+    cb_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  }
+  const bool ok = it->second->request(
+      method,
+      params,
+      [this, cb_ref](const jot_msgpack::Value &err, const jot_msgpack::Value &res)
+      {
+        if (cb_ref == LUA_NOREF || !lua_state)
+          return;
+        lua_State *S = static_cast<lua_State *>(lua_state);
+        const int top = lua_gettop(S);
+        lua_rawgeti(S, LUA_REGISTRYINDEX, cb_ref);
+        luaL_unref(S, LUA_REGISTRYINDEX, cb_ref);
+        msgpack_to_lua(S, err, 0);
+        msgpack_to_lua(S, res, 0);
+        protected_call(S, 2, 0, "jot.rpc client request callback error");
+        lua_settop(S, top);
+      });
+  if (!ok && cb_ref != LUA_NOREF)
+  {
+    luaL_unref(L, LUA_REGISTRYINDEX, cb_ref);
+  }
+  lua_pushboolean(L, ok ? 1 : 0);
+}
+
+void LuaAPI::rpc_client_notify_from_lua(lua_State *L)
+{
+  const uint64_t cid = rpc_handle_id(L, 1);
+  auto it = outbound_rpc_clients_.find(cid);
+  if (it == outbound_rpc_clients_.end() || !it->second)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  const char *method = luaL_checkstring(L, 2);
+  const auto params = lua_params_to_msgpack(L, 3);
+  lua_pushboolean(L, it->second->notify(method, params) ? 1 : 0);
+}
+
+void LuaAPI::rpc_client_on_notif_from_lua(lua_State *L)
+{
+  const uint64_t cid = rpc_handle_id(L, 1);
+  auto it = outbound_rpc_clients_.find(cid);
+  if (it == outbound_rpc_clients_.end() || !it->second)
+  {
+    lua_pushboolean(L, 0);
+    return;
+  }
+  auto prev = outbound_rpc_notif_refs_.find(cid);
+  if (prev != outbound_rpc_notif_refs_.end())
+  {
+    luaL_unref(L, LUA_REGISTRYINDEX, prev->second);
+    outbound_rpc_notif_refs_.erase(prev);
+  }
+  if (!lua_isfunction(L, 2))
+  {
+    it->second->set_notification_handler(nullptr);
+    lua_pushboolean(L, 1);
+    return;
+  }
+  lua_pushvalue(L, 2);
+  const int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  outbound_rpc_notif_refs_[cid] = ref;
+  it->second->set_notification_handler(
+      [this, ref](const std::string &method, const std::vector<jot_msgpack::Value> &params)
+      {
+        if (!lua_state)
+          return;
+        lua_State *S = static_cast<lua_State *>(lua_state);
+        const int top = lua_gettop(S);
+        lua_rawgeti(S, LUA_REGISTRYINDEX, ref);
+        lua_pushlstring(S, method.data(), method.size());
+        jot_msgpack::Value arr = jot_msgpack::Value::array(params);
+        msgpack_to_lua(S, arr, 0);
+        protected_call(S, 2, 0, "jot.rpc client notification callback error");
+        lua_settop(S, top);
+      });
+  lua_pushboolean(L, 1);
+}
+
+void LuaAPI::rpc_client_close_from_lua(lua_State *L)
+{
+  const uint64_t cid = rpc_handle_id(L, 1);
+  auto nr = outbound_rpc_notif_refs_.find(cid);
+  if (nr != outbound_rpc_notif_refs_.end())
+  {
+    luaL_unref(L, LUA_REGISTRYINDEX, nr->second);
+    outbound_rpc_notif_refs_.erase(nr);
+  }
+  auto it = outbound_rpc_clients_.find(cid);
+  if (it != outbound_rpc_clients_.end())
+  {
+    if (it->second)
+      it->second->close();
+    outbound_rpc_clients_.erase(it);
+    lua_pushboolean(L, 1);
+    return;
+  }
+  lua_pushboolean(L, 0);
+}
+
+void LuaAPI::rpc_client_connected_from_lua(lua_State *L)
+{
+  const uint64_t cid = rpc_handle_id(L, 1);
+  auto it = outbound_rpc_clients_.find(cid);
+  const bool ok = (it != outbound_rpc_clients_.end() && it->second && it->second->is_connected());
+  lua_pushboolean(L, ok ? 1 : 0);
 }
 
 bool LuaAPI::load_ui_kit_runtime(lua_State *L)

@@ -42,6 +42,12 @@ struct Decoration
   bool dim = false;
   // When true, virtual text / signs render only while this editor pane owns focus.
   bool focused_only = false;
+  // Conceal: hides span bytes on non-cursor rows, optionally painting conceal_char at col.
+  bool conceal = false;
+  std::string conceal_char;
+  // Multi-line virtual lines rendered below (or above when virt_lines_above=true) this row.
+  std::vector<std::string> virt_lines;
+  bool virt_lines_above = false;
 };
 
 #endif

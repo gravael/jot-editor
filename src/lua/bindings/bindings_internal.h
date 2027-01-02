@@ -240,7 +240,16 @@ namespace lua_bind
   int l_process_stats(lua_State *L);
   int l_rpc_address(lua_State *L);
   int l_rpc_clients(lua_State *L);
+  int l_rpc_channels(lua_State *L);
   int l_rpc_notify(lua_State *L);
+  int l_rpc_publish(lua_State *L);
+  int l_rpc_request(lua_State *L);
+  int l_rpc_connect(lua_State *L);
+  int l_rpc_client_request(lua_State *L);
+  int l_rpc_client_notify(lua_State *L);
+  int l_rpc_client_on_notif(lua_State *L);
+  int l_rpc_client_close(lua_State *L);
+  int l_rpc_client_connected(lua_State *L);
   int l_theme_palette(lua_State *L);
   int l_clip_get(lua_State *L);
   int l_motion_word_next(lua_State *L);

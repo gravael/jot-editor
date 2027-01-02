@@ -123,15 +123,33 @@ namespace
 bool LuaAPI::run_plugin_keymap(const std::string &k, const std::string &m)
 {
   const std::string canon = key_name(k);
+  const int cur_buf = editor ? editor->current_buffer : -1;
+  const PluginKeymap *buf_exact = nullptr;
+  const PluginKeymap *buf_fallback = nullptr;
   const PluginKeymap *fallback = nullptr;
   const PluginKeymap *exact = nullptr;
   for (const auto &x : plugin_keymaps)
   {
+    if (x.buffer >= 0 && x.buffer != cur_buf)
+      continue;
     if (!same_keymap_key(x.key, canon) || !keymap_mode_matches(x.mode, m))
       continue;
     if (x.callback.empty() && x.command.empty())
       continue;
-    if (!keymap_mode_is_wildcard(normalize_keymap_mode(x.mode)))
+    const bool exact_mode = !keymap_mode_is_wildcard(normalize_keymap_mode(x.mode));
+    if (x.buffer >= 0)
+    {
+      if (exact_mode)
+      {
+        if (!buf_exact)
+          buf_exact = &x;
+      }
+      else if (!buf_fallback)
+      {
+        buf_fallback = &x;
+      }
+    }
+    else if (exact_mode)
     {
       if (!exact)
         exact = &x;
@@ -141,7 +159,8 @@ bool LuaAPI::run_plugin_keymap(const std::string &k, const std::string &m)
       fallback = &x;
     }
   }
-  const PluginKeymap *chosen = exact ? exact : fallback;
+  const PluginKeymap *chosen =
+      buf_exact ? buf_exact : (buf_fallback ? buf_fallback : (exact ? exact : fallback));
   if (!chosen)
     return false;
   if (!chosen->command.empty() && editor)
@@ -212,8 +231,13 @@ bool LuaAPI::plugin_keymap_is_prefix(const std::string &chord, const std::string
   {
     return false;
   }
+  const int cur_buf = editor ? editor->current_buffer : -1;
   for (const auto &x : plugin_keymaps)
   {
+    if (x.buffer >= 0 && x.buffer != cur_buf)
+    {
+      continue;
+    }
     if (!keymap_mode_matches(x.mode, m))
     {
       continue;
@@ -248,8 +272,11 @@ std::vector<PluginKeymapChild> LuaAPI::plugin_keymap_children(const std::string 
 {
   const auto prefix = keymap_steps(chord_path);
   std::vector<PluginKeymapChild> out;
+  const int cur_buf = editor ? editor->current_buffer : -1;
   for (const auto &x : plugin_keymaps)
   {
+    if (x.buffer >= 0 && x.buffer != cur_buf)
+      continue;
     if (!keymap_mode_matches(x.mode, m))
       continue;
     const auto steps = keymap_steps(x.key);
@@ -296,8 +323,11 @@ std::string LuaAPI::plugin_keymap_group_title(const std::string &chord_path, con
   {
     return "";
   }
+  const int cur_buf = editor ? editor->current_buffer : -1;
   for (const auto &x : plugin_keymaps)
   {
+    if (x.buffer >= 0 && x.buffer != cur_buf)
+      continue;
     if (!keymap_mode_matches(x.mode, m))
       continue;
     if (x.detail.empty())
@@ -413,13 +443,18 @@ void LuaAPI::register_keymap(const std::string &k,
                              const std::string &c,
                              const std::string &cmd,
                              const std::string &d,
-                             const std::string &m)
+                             const std::string &m,
+                             int buffer)
 {
+  if (buffer == -2)
+  {
+    buffer = editor ? editor->current_buffer : -1;
+  }
   const std::string canon_key = key_name(k);
   const std::string canon_mode = normalize_keymap_mode(m);
   for (auto &existing : plugin_keymaps)
   {
-    if (same_keymap_key(existing.key, canon_key)
+    if (existing.buffer == buffer && same_keymap_key(existing.key, canon_key)
         && normalize_keymap_mode(existing.mode) == canon_mode)
     {
       if (!existing.callback.empty() && existing.callback != c)
@@ -431,18 +466,23 @@ void LuaAPI::register_keymap(const std::string &k,
       existing.command = cmd;
       existing.detail = d;
       existing.mode = canon_mode;
+      existing.buffer = buffer;
       return;
     }
   }
-  plugin_keymaps.push_back({canon_key, c, cmd, d, canon_mode});
+  plugin_keymaps.push_back({canon_key, c, cmd, d, canon_mode, buffer});
 }
-void LuaAPI::remove_keymap(const std::string &key, const std::string &mode)
+void LuaAPI::remove_keymap(const std::string &key, const std::string &mode, int buffer)
 {
+  if (buffer == -2)
+  {
+    buffer = editor ? editor->current_buffer : -1;
+  }
   const std::string k = key_name(key);
   const std::string target_mode = mode.empty() ? std::string() : normalize_keymap_mode(mode);
   for (auto it = plugin_keymaps.begin(); it != plugin_keymaps.end();)
   {
-    if (!same_keymap_key(it->key, k)
+    if (it->buffer != buffer || !same_keymap_key(it->key, k)
         || (!target_mode.empty() && normalize_keymap_mode(it->mode) != target_mode))
     {
       ++it;

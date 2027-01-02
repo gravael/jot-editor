@@ -146,9 +146,54 @@ namespace lua_bind
     api(L).push_rpc_clients(L);
     return 1;
   }
+  int l_rpc_channels(lua_State *L)
+  {
+    api(L).push_rpc_channels(L);
+    return 1;
+  }
   int l_rpc_notify(lua_State *L)
   {
     api(L).rpc_notify_from_lua(L);
+    return 1;
+  }
+  int l_rpc_publish(lua_State *L)
+  {
+    api(L).rpc_publish_from_lua(L);
+    return 1;
+  }
+  int l_rpc_request(lua_State *L)
+  {
+    api(L).rpc_request_from_lua(L);
+    return 1;
+  }
+  int l_rpc_connect(lua_State *L)
+  {
+    api(L).rpc_connect_from_lua(L);
+    return 1;
+  }
+  int l_rpc_client_request(lua_State *L)
+  {
+    api(L).rpc_client_request_from_lua(L);
+    return 1;
+  }
+  int l_rpc_client_notify(lua_State *L)
+  {
+    api(L).rpc_client_notify_from_lua(L);
+    return 1;
+  }
+  int l_rpc_client_on_notif(lua_State *L)
+  {
+    api(L).rpc_client_on_notif_from_lua(L);
+    return 1;
+  }
+  int l_rpc_client_close(lua_State *L)
+  {
+    api(L).rpc_client_close_from_lua(L);
+    return 1;
+  }
+  int l_rpc_client_connected(lua_State *L)
+  {
+    api(L).rpc_client_connected_from_lua(L);
     return 1;
   }
   int l_motion_word_next(lua_State *L)

@@ -564,19 +564,87 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
   GuideInk plain_guide_ink;
   GuideInk active_guide_ink;
 
+  struct VirtLineRow
+  {
+    std::string text;
+    int fg = -1;
+    int bg = -1;
+    bool valid = false;
+  };
+  bool any_virt_lines = false;
+  for (const Decoration &d : buf.decorations)
+  {
+    if (!d.virt_lines.empty() && (!d.focused_only || pane_focused))
+    {
+      any_virt_lines = true;
+      break;
+    }
+  }
+  std::vector<VirtLineRow> virt_rows(any_virt_lines ? static_cast<size_t>(h) : 0);
+
   const int line_count = static_cast<int>(buf.line_count());
   viewport.rows.resize(h);
-  for (int i = 0; i < h; ++i)
+  if (!any_virt_lines)
   {
-    const int line = fold_view->buffer_line_for_visible_offset(buf.scroll_offset, i, line_count);
-    auto &row = viewport.rows[i];
-    if (line < 0 || line >= line_count || fold_view->hidden(line))
-      continue;
-    row.line = line;
-    const int severity = line_diagnostic_severity(buf, line);
-    row.band_background = severity_band_background(theme, severity);
-    if (severity > 0)
-      row.diagnostic_foreground = diagnostic_severity_color(theme, severity);
+    for (int i = 0; i < h; ++i)
+    {
+      const int line = fold_view->buffer_line_for_visible_offset(buf.scroll_offset, i, line_count);
+      auto &row = viewport.rows[i];
+      if (line < 0 || line >= line_count || fold_view->hidden(line))
+        continue;
+      row.line = line;
+      const int severity = line_diagnostic_severity(buf, line);
+      row.band_background = severity_band_background(theme, severity);
+      if (severity > 0)
+        row.diagnostic_foreground = diagnostic_severity_color(theme, severity);
+    }
+  }
+  else
+  {
+    auto emit_vlines = [&](int target_line, bool above, int &screen_row)
+    {
+      for (const Decoration &d : buf.decorations)
+      {
+        if (d.row != target_line || d.virt_lines.empty() || d.virt_lines_above != above
+            || (d.focused_only && !pane_focused))
+          continue;
+        int vfg = d.virt_fg != -1 ? d.virt_fg : theme.fg_comment;
+        int vbg = d.virt_bg != -1 ? d.virt_bg : theme.bg_default;
+        if (!d.virt_hl.empty())
+        {
+          theme_group_color(d.virt_hl, vfg, vbg);
+        }
+        for (const std::string &vl : d.virt_lines)
+        {
+          if (screen_row >= h)
+            break;
+          viewport.rows[(size_t)screen_row].line = -2;
+          virt_rows[(size_t)screen_row] = {vl, vfg, vbg, true};
+          screen_row++;
+        }
+      }
+    };
+    int screen_row = 0;
+    for (int vis_i = 0; screen_row < h; ++vis_i)
+    {
+      const int line =
+          fold_view->buffer_line_for_visible_offset(buf.scroll_offset, vis_i, line_count);
+      if (line < 0 || line >= line_count)
+        break;
+      if (fold_view->hidden(line))
+        continue;
+      emit_vlines(line, true, screen_row);
+      if (screen_row >= h)
+        break;
+      auto &row = viewport.rows[(size_t)screen_row];
+      row.line = line;
+      const int severity = line_diagnostic_severity(buf, line);
+      row.band_background = severity_band_background(theme, severity);
+      if (severity > 0)
+        row.diagnostic_foreground = diagnostic_severity_color(theme, severity);
+      screen_row++;
+      emit_vlines(line, false, screen_row);
+    }
   }
   paint_viewport(viewport);
 
@@ -676,6 +744,18 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
     }
     prev_line_idx = line_idx;
     int draw_y = y + i;
+
+    if (line_idx == -2 && any_virt_lines && virt_rows[(size_t)i].valid)
+    {
+      const int current_x = x + 1 + line_num_width;
+      const int visible_len = w - 2 - line_num_width;
+      if (visible_len > 0)
+      {
+        const auto &vr = virt_rows[(size_t)i];
+        add_text(current_x, draw_y, ui_truncate_cells(vr.text, visible_len), vr.fg, vr.bg);
+      }
+      continue;
+    }
 
     if (line_idx >= 0)
     {
@@ -1276,6 +1356,9 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
             bool deco_dim = false;
             int deco_underline = 0;
             int deco_underline_fg = -1;
+            bool concealed = false;
+            bool conceal_emit_glyph = false;
+            std::string conceal_glyph;
             if (row_deco_lo < row_deco_hi)
             {
               int best = -1;
@@ -1286,6 +1369,15 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
                 const Decoration &d = buf.decorations[di];
                 if (d.width > 0 && char_idx < d.col + d.width)
                 {
+                  if (d.conceal && line_idx != buf.cursor.y)
+                  {
+                    concealed = true;
+                    if (char_idx == d.col && !d.conceal_char.empty())
+                    {
+                      conceal_emit_glyph = true;
+                      conceal_glyph = d.conceal_char;
+                    }
+                  }
                   if (d.priority > best)
                   {
                     best = d.priority;
@@ -1353,6 +1445,26 @@ void Editor::render_buffer_content(const SplitPane &pane, int pane_index, int bu
               }
             }
 
+            if (concealed)
+            {
+              if (conceal_emit_glyph)
+              {
+                add_text(current_x + vis_idx + hint_offset,
+                         draw_y,
+                         conceal_glyph,
+                         fg,
+                         bg,
+                         false,
+                         false,
+                         deco_underline,
+                         deco_underline_fg,
+                         span_fg_rgb,
+                         span_bg_rgb,
+                         deco_dim);
+              }
+              char_idx = next_idx;
+              continue;
+            }
             if (c == '\t')
             {
               for (int fill = 0; fill < char_w && vis_idx + hint_offset + fill < visible_len; fill++)

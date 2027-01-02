@@ -30,9 +30,11 @@ local function paint(p)
   for i = 1, #p.rows, 3 do
     local row = y + (i - 1) / 3
     local line = p.rows[i]
-    if line < 0 then
+    if line == -1 then
       number.fg, number.bg = p.number_fg, bg
       screen.write(x + 1, row, "~", number)
+    elseif line < 0 then
+      -- Virtual line row (line == -2): clean blank gutter, no tilde.
     else
       local band, diagnostic = p.rows[i + 1], p.rows[i + 2]
       local on_cursor = line == p.cursor_line

@@ -100,6 +100,8 @@ struct PluginKeymap
   std::string command;
   std::string detail;
   std::string mode;
+  // -1 = global keymap; >= 0 = 0-based buffer index (buffer-local keymap).
+  int buffer = -1;
 };
 
 // One row of the which-key helper: a possible next chord under the current

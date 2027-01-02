@@ -4,6 +4,7 @@
 // jot.* namespaces. The bindings themselves live in bindings_*.cpp.
 #include "core/editor.h"
 #include "core/host_api.h"
+#include "core/rpc_server.h"
 #include "events/keybind_catalog.h"
 #include "lua/api/api.h"
 #include "lua/api/api_internal.h"
@@ -77,7 +78,7 @@ LuaAPI::~LuaAPI()
 
 // The version `jot.api_version` and the `--api-info` header carry. Bump it when
 // a name is removed or changes meaning; new names are additive.
-constexpr const char *kLuaApiVersion = "3.1.0";
+constexpr const char *kLuaApiVersion = "3.2.0";
 
 namespace
 {
@@ -583,7 +584,11 @@ bool LuaAPI::init()
   lua_newtable(L);
   field(L, "address", l_rpc_address);
   field(L, "clients", l_rpc_clients);
+  field(L, "channels", l_rpc_channels);
   field(L, "notify", l_rpc_notify);
+  field(L, "publish", l_rpc_publish);
+  field(L, "request", l_rpc_request);
+  field(L, "connect", l_rpc_connect);
   lua_setfield(L, -2, "rpc");
   lua_getglobal(L, "jot");
   lua_getfield(L, -1, "ui");
