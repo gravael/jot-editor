@@ -192,10 +192,12 @@ end
 jot.command("UnsavedDiff", show_unsaved_diff, "Show diff between unsaved buffer edits and disk")
 jot.command("ToggleRelativeNumbers", function() toggle_bool_config("relative_line_numbers", "Relative numbers") end, "Toggle relative line numbers")
 jot.command("ToggleWordWrap", function() toggle_bool_config("word_wrap", "Word wrap") end, "Toggle word wrap")
+jot.command("Transparent", function() toggle_bool_config("transparent_background", "Transparent background") end, "Toggle transparent background")
 
 jot.keymap.set("n", "Space g Shift+D", show_unsaved_diff, "Diff unsaved vs disk")
 jot.keymap.set("n", "Space u n", function() toggle_bool_config("relative_line_numbers", "Relative numbers") end, "Toggle relative numbers")
 jot.keymap.set("n", "Space u l", function() toggle_bool_config("word_wrap", "Word wrap") end, "Toggle word wrap")
+jot.keymap.set("n", "Space u Shift+T", function() toggle_bool_config("transparent_background", "Transparent background") end, "Toggle transparent background")
 
 jot.unsaved_diff = {
   open = show_unsaved_diff,

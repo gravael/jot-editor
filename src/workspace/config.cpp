@@ -220,6 +220,7 @@ void Config::load_defaults()
   // scales through gui_font_size instead.
   settings["tui_text_scale"] = "1";
   settings["highlight_cursor_line"] = "true";
+  settings["transparent_background"] = "false";
   // Tint every place the identifier under the caret shows in the viewport, VS
   // Code's occurrencesHighlight: a rename's blast radius without a search.
   settings["word_highlight"] = "true";

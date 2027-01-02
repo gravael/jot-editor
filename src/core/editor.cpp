@@ -104,6 +104,16 @@ void Editor::apply_config_live()
   rainbow_brackets = config.get_bool("rainbow_brackets", true);
   relative_line_numbers = config.get_bool("relative_line_numbers", false);
   highlight_cursor_line = config.get_bool("highlight_cursor_line", true);
+  {
+    const bool transparent_wanted = config.get_bool("transparent_background", false);
+    if (transparent_wanted != transparent_background)
+    {
+      transparent_background = transparent_wanted;
+      const std::string scheme =
+          current_theme_name.empty() ? config.get("color_scheme", "jot") : current_theme_name;
+      apply_theme(scheme, false, false);
+    }
+  }
   auto_indent = config.get_bool("auto_indent", true);
   smart_paste_indent = config.get_bool("smart_paste_indent", true);
   set_auto_save(config.get_bool("auto_save", false), false);
@@ -458,6 +468,7 @@ void Editor::initialize_state_defaults()
   rainbow_brackets = config.get_bool("rainbow_brackets", true);
   relative_line_numbers = config.get_bool("relative_line_numbers", false);
   highlight_cursor_line = config.get_bool("highlight_cursor_line", true);
+  transparent_background = config.get_bool("transparent_background", false);
   tab_scroll_index = 0;
   preview_buffer_index = -1;
   last_sidebar_click_ms = 0;

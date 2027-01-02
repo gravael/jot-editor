@@ -201,6 +201,7 @@ local M = {
   treesitter_library_paths = { label = "Tree-sitter library paths", type = "string" },
   treesitter_query_paths = { label = "Tree-sitter query paths", type = "string" },
   trim_trailing_whitespace_on_save = { label = "Trim trailing whitespace on save", type = "bool" },
+  transparent_background = { label = "Transparent background", type = "bool" },
   truecolor = { label = "24-bit color (auto/on/off)", type = "enum", options = {"auto", "on", "off"} },
   tui_text_scale = { label = "Terminal text scale", type = "int", step = 1, min = 1, max = 4 },
   ["update.build_dir"] = { label = "Update build dir", type = "string" },

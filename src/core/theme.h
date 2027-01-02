@@ -239,6 +239,62 @@ struct Theme
   int fg_git_conflict = 1;
   int bg_git_conflict = 52;
 
+  // Clear canvas/surface backgrounds to -1 (ANSI SGR 49 terminal default)
+  // so transparent terminals show through while selections and badges keep
+  // their contrast highlights.
+  void apply_transparent_background()
+  {
+    bg_default = -1;
+    bg_keyword = -1;
+    bg_string = -1;
+    bg_comment = -1;
+    bg_number = -1;
+    bg_function = -1;
+    bg_type = -1;
+    bg_variable = -1;
+    bg_constant = -1;
+    bg_builtin = -1;
+    bg_operator = -1;
+    bg_punctuation = -1;
+    bg_tag = -1;
+    bg_attribute = -1;
+    bg_namespace = -1;
+    bg_module = -1;
+    bg_parameter = -1;
+    bg_field = -1;
+    bg_keyword_control = -1;
+    bg_keyword_storage = -1;
+    bg_keyword_preproc = -1;
+    bg_function_method = -1;
+    bg_function_constructor = -1;
+    bg_type_builtin = -1;
+    bg_constant_macro = -1;
+    bg_string_escape = -1;
+    bg_punctuation_bracket = -1;
+    bg_punctuation_delimiter = -1;
+    bg_line_num = -1;
+    bg_panel_border = -1;
+    bg_active_border = -1;
+    bg_image_border = -1;
+    bg_sidebar = -1;
+    bg_minimap = -1;
+    bg_terminal = -1;
+    bg_terminal_tab_inactive = -1;
+    bg_terminal_tab_active = -1;
+    bg_terminal_tab_plus = -1;
+    bg_tab_inactive = -1;
+    bg_winbar = -1;
+    bg_winbar_crumb = -1;
+    bg_winbar_separator = -1;
+    bg_status = -1;
+    bg_status_muted = -1;
+    bg_command = -1;
+    bg_telescope = -1;
+    bg_telescope_preview = -1;
+    bg_telescope_query = -1;
+    bg_bracket_match = -1;
+  }
+
   void mark_syntax_slot_explicit(SyntaxThemeSlot slot)
   {
     switch (slot)

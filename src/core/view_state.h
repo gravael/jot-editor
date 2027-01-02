@@ -25,6 +25,7 @@ struct ViewState
   bool rainbow_brackets = true;
   bool relative_line_numbers = false;
   bool highlight_cursor_line = false;
+  bool transparent_background = false;
   bool auto_indent = false;
   bool smart_paste_indent = false;
   int render_fps = 0;

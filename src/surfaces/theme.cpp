@@ -134,6 +134,10 @@ bool Editor::apply_theme(const std::string &name, bool persist, bool announce)
     return false;
   }
   theme.normalize_syntax_palette();
+  if (transparent_background)
+  {
+    theme.apply_transparent_background();
+  }
 
   current_theme_name = resolved;
   if (persist)
